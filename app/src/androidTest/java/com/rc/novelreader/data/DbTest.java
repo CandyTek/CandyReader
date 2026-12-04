@@ -4,6 +4,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+
+import com.rc.novelreader.App;
 import org.junit.After;
 import org.junit.Test;
 
@@ -17,6 +21,61 @@ public class DbTest {
     public void clean() {
         Db.clearHistory();
         for (String[] b : Db.bookmarks()) Db.removeBookmark(b[0]);
+    }
+
+    @Test
+    public void oldBooksKeepProgressAndStartUnclassified() {
+        try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
+            helper.onConfigure(old);
+            old.execSQL("CREATE TABLE books(id INTEGER PRIMARY KEY, title TEXT, curIdx INTEGER, curOffset INTEGER)");
+            old.execSQL("INSERT INTO books VALUES(7, 'Book', 3, 82)");
+            helper.onUpgrade(old, 2, 3);
+            try (Cursor c = old.rawQuery("SELECT id,title,curIdx,curOffset,finished,rating,folderId FROM books", null)) {
+                assertTrue(c.moveToFirst());
+                assertEquals(7, c.getInt(0));
+                assertEquals("Book", c.getString(1));
+                assertEquals(3, c.getInt(2));
+                assertEquals(82, c.getInt(3));
+                assertEquals(0, c.getInt(4));
+                assertEquals(0, c.getInt(5));
+                assertTrue(c.isNull(6));
+            }
+        }
+    }
+
+    @Test
+    public void folderChangesAndBackgroundBookUpdatesPreserveMarks() {
+        long id = Db.saveFolder(0, ODD);
+        assertTrue(id > 0);
+        Book book = new Book();
+        book.urlKey = "local:category-test";
+        book.inShelf = true;
+        book.curOffset = 87;
+        Db.insert(book);
+        try {
+            assertEquals(-1L, Db.saveFolder(0, ODD));
+            android.content.ContentValues marks = new android.content.ContentValues();
+            marks.put("rating", 5);
+            marks.put("finished", true);
+            Db.updateBook(book.id, marks);
+            Db.moveToFolder(book.id, id);
+            assertEquals(id, Db.saveFolder(id, "Renamed"));
+            Db.update(book); // a stale copy held by a chapter refresh
+            Book read = Db.book(book.id);
+            assertTrue(read.finished);
+            assertEquals(5, read.rating);
+            assertEquals(id, read.folderId);
+            assertEquals("Renamed", Db.shelfFolders().get(id));
+            Db.deleteFolder(id);
+            read = Db.book(book.id);
+            assertEquals(0, read.folderId);
+            assertEquals(5, read.rating);
+            assertTrue(read.finished);
+            assertEquals(87, read.curOffset);
+        } finally {
+            Db.deleteFolder(id);
+            Library.deleteBook(book.id);
+        }
     }
 
     @Test

@@ -18,7 +18,8 @@ import java.util.Map;
  * its own preferences file; nothing here changes how a site is sniffed or fetched.
  */
 final class SiteTests {
-    static final int NONE = 0, PASS = 1, FAIL = 2;
+    // Stored in site_tests preferences. Keep existing values stable across upgrades.
+    static final int NONE = 0, PASS = 1, FAIL = 2, NON_NOVEL = 3;
 
     static final class Entry {
         String host, url;

@@ -44,7 +44,8 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   loaded until you pick it; the browser starts on the start page (a setting opens the last page instead).
 - **Address bar** - URL or search, suggestions from bookmarks, history and the search engine, paste-and-go,
   security icon with certificate details, bookmark star, per-page blocked counter. While you type (and on the
-  start page) the icon in front is the **search engine's**: tap it for a drop-down that switches engines.
+  start page) the icon in front opens the search engine picker. Choose an engine or open the manager to
+  add, rename, edit or remove custom engines. The manager is also available in Settings.
   On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
   has the page looked at now.
 - **Start page** - search box, bookmark tiles, most visited sites, shortcuts to the bookshelf and library.
@@ -64,7 +65,7 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
 - **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
   resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
-- **Settings** - search engine (incl. custom URL), user agent, cookies, clear data (also on exit), default browser,
+- **Settings** - default search engine and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
   user scripts (`UserScripts`: Greasemonkey-style header, `@match` patterns, no `GM_*` API).
 
 `AdBlocker` works in three layers:
@@ -138,7 +139,8 @@ closes by itself, the chapter taken from the page you just saw. Caching a book s
 or on "too many requests". The fetchers also remember per site what they learned (pages that need the
 rendering engine, sites whose last chapter simply has no next link), so the same lesson is not paid for with
 a request every time.
-Reading position (chapter + text offset) is restored exactly, also after changing the font.
+The reader keeps the same chapter and character when the font changes, the screen rotates, the display size changes, or a
+multi-window session resizes the page. Reopening the book returns to the page containing that character.
 
 Behind "More" in the reading menu:
 
@@ -209,6 +211,11 @@ Books whose site has no contents page are read in *linked mode*: chapters are ch
 
 ### Module 4 - bookshelf (`shelf/`, `data/`)
 
+Long-press a book to mark it as finished, rate it from one to five stars, clear its rating, or move it to a
+folder. The three controls above the covers filter by folder, reading status and rating together. The shelf
+remembers these choices. Manage folders from the shelf menu to create, rename or delete them. Deleting a
+folder returns its books to Unfiled and preserves their reading progress.
+
 `ShelfActivity` is the home screen: cover grid (as many columns as the width holds, three on a phone), search box into the browser, sort orders, pinning,
 update checks (manual; automatic every 2 hours only if switched on) with "N new" badges, per-book cache /
 clear cache / TXT export / remove. `DownloadService` caches chapters in a foreground service
@@ -243,11 +250,75 @@ Settings > Site rules takes a JSON array. Selector syntax is jsoup CSS, optional
   ad overlays and paginated chapters, paginated chapter list, English unnumbered list, JavaScript-rendered
   book, book without a contents page, a portal home page that must not be detected). Serve it with
   `python -m http.server 8765 --directory <dir>` and open it from the device.
-- Debug builds add "Mark verified", "Mark failed" and "Test lists" at the end of the browser menu: a local record
-  of which sites were tested by hand, with a badge in the top right corner of pages on a marked site.
+- In debug builds the browser menu can mark a site as verified, failed, or non-novel. “Test lists” groups
+  sites by their current mark. Tapping the active mark again clears it. Subdomains share the same mark.
 - In debuggable builds the browser's "Sniff this page" button (magnifier) saves the page DOM to
   `files/sniff/`. Pull those files into a folder and run the unit tests with `SNIFF_DIR=<folder>`:
   `RealPagesTest` writes `report.txt` there with what the engine made of each page.
+  To copy one capture, list the filenames with
+  `adb -s DEVICE shell run-as com.rc.novelreader ls files/sniff` and run
+  `python tools/pull_sniff.py DEVICE TIMESTAMP.html`. The tool preserves the URL header and UTF-8 DOM
+  under the Git-ignored `captures/sniff/`, which can be used directly as `SNIFF_DIR`.
+- `VerifiedSitesTest` replays chapter captures offline through the app's `Sniffer.analyze` with
+  `assets/rules.json` and a fresh engine for each input. Run
+  `./gradlew.bat :app:testDebugUnitTest --tests "*VerifiedSitesTest" --offline`.
+  Gradle reports chapter recognition, book title, chapter title, complete text, and navigation
+  separately for each captured HTML or rendered DOM. These tests exercise the matching engine.
+  WebView gestures and live JavaScript navigation run on the device.
+- Git ignores `test-data/verified-sites/`. Its `sites.json` records the original marked URL and
+  manual verdict (`passed` or `failed`). Both groups run the same assertions. Entries marked
+  “Non-novel” on the device are excluded. Each site's `case.json` names the book and the captured pages in reading order. Each page
+  has its source URL, expected chapter title, HTML input files, and a UTF-8 text file containing
+  the expected prose. Review the text against the displayed page, including paragraph order and
+  image-rendered characters. Text comparisons ignore whitespace and retain punctuation.
+- Record the forward control's actual destination in `nextPage` for a chapter continuation or
+  `nextChapter` for a different chapter. Store JSON null for an absent destination. Use the
+  destination's chapter heading or the site's contents list to distinguish the two. Consecutive
+  samples must follow that link unless the later sample declares `separateSample: true`. Captures
+  can also check a previous link and consecutive chapter entries from a saved contents page.
+  For a page whose next address appears only after pulling at the bottom, keep `nextChapter` null
+  for the initial DOM and record the observed destination in `afterScroll.nextChapter`.
+  The offline device suite covers this gesture on its local server. To replay a particular live case,
+  install the debug app and instrumentation APK on the test device, then run:
+
+  ```sh
+  adb -s "$DEVICE" push path/to/case.json /data/local/tmp/novel-scroll-case.json
+  adb -s "$DEVICE" shell run-as com.rc.novelreader cp /data/local/tmp/novel-scroll-case.json cache/scroll-case.json
+  adb -s "$DEVICE" shell am instrument -w -e class com.rc.novelreader.net.LiveScrollNavigationTest com.rc.novelreader.test/com.rc.novelreader.testing.SuiteRunner
+  ```
+
+  A checkout without the local corpus skips this suite.
+
+### Inline character images and optional OCR
+
+Inline character images are stored with the book for
+offline reading and are included in backups with chapter text. A chapter already cached by an
+older version can be refreshed in the reader to capture previously missing images.
+
+Choose a build with `./gradlew.bat :app:assembleRelease` and one of these options.
+
+| Gradle option | Inline character handling |
+| --- | --- |
+| `-PchineseOcr=true` | Chinese PP-OCRv5 mobile recognition on ncnn. A high-confidence Han character becomes text. Uncertain predictions get a second reading at a different scale. |
+| `-PofflineOcr=true` | Tesseract4Android 4.9.0 with the simplified Chinese `tessdata_fast` model. Two segmentations must agree. |
+| `-PofflineOcr=false` | Display each original image at text size. |
+
+`gradle.properties` currently selects Tesseract. The Chinese switch takes precedence. Each OCR
+build bundles one engine and its model for first use offline. Both display the original image
+when recognition is uncertain. The Chinese build includes the model and prebuilt CPU library
+for all four Android ABIs. To rebuild the JNI library from source, unpack the ncnn 20261020
+archive identified in `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt` and pass
+`-PncnnSourceDir=<folder>` with Android NDK 27.0.12077973 and CMake 3.22.1 installed.
+After a JNI change, copy the four stripped Release libraries back to `app/src/chineseOcr/jniLibs/<abi>/`.
+
+The local OCR benchmark uses Android instrumentation on an empty test device. Supply
+the chosen OCR option and `-PglyphBenchmarkDir=<local-folder>` when building the debug and Android test APKs.
+The folder holds the PNGs and a UTF-8 `labels.json` array with `file`, `expected`, and occurrence `count`
+for each distinct image. Set an entry's `expectChineseText` or `expectTesseractText` to true
+to require that engine to keep substituting its verified character. Run `com.rc.novelreader.data.GlyphOcrBenchmark` with the project's test
+runner. The `GlyphBench` log reports raw recognition, accepted substitutions, errors, and elapsed time.
+The Chinese build also has `com.rc.novelreader.data.ChineseGlyphTest` for cached text substitution,
+unknown images and normalization of transparent or dark backgrounds.
 
 ## Hijacked navigation
 

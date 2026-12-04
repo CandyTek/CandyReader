@@ -29,6 +29,7 @@ import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.RuleStore;
+import com.rc.novelreader.net.RenderedPage;
 import com.rc.novelreader.net.WebFetcher;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.util.Urls;
@@ -639,18 +640,21 @@ final class Tab {
         if (seq != sniffSeq || web == null) return;
         final String u = web.getUrl();
         if (u == null || !u.startsWith("http")) return;
-        web.evaluateJavascript("(function(){var h=document.documentElement.outerHTML;return h.length>5000000?'':h})()", v -> {
-            final String html = WebFetcher.decodeJs(v);
-            if (html.isEmpty() || seq != sniffSeq) {
+        web.evaluateJavascript("(function(){var h=" + RenderedPage.VISIBLE_PAGE
+                + ";return h.length>5000000?'':h})()", v -> {
+            final String page = WebFetcher.decodeJs(v);
+            final int cut = page.indexOf('\n');
+            if (cut < 0 || !Urls.sameSite(u, page.substring(0, cut)) || seq != sniffSeq) {
                 if (manual) App.toast(a.getString(R.string.sniff_none, 0, 0));
                 if (seq == sniffSeq) settleHeldNavigation(false);
                 return;
             }
+            final String shownUrl = page.substring(0, cut), html = page.substring(cut + 1);
             App.IO.execute(() -> {
-                if (manual) dumpForDebugging(u, html);
+                if (manual) dumpForDebugging(shownUrl, html);
                 PageResult r;
                 try {
-                    r = App.SNIFFER.analyze(u, html);
+                    r = App.SNIFFER.analyze(shownUrl, html);
                 } catch (Throwable t) {
                     android.util.Log.w("Sniffer", t);
                     r = null;

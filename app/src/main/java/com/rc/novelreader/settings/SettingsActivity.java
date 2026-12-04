@@ -16,6 +16,8 @@ import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.AdBlocker;
 import com.rc.novelreader.browser.BrowserActivity;
+import com.rc.novelreader.browser.SearchEngines;
+import com.rc.novelreader.browser.SearchEnginesActivity;
 import com.rc.novelreader.data.RuleStore;
 
 import java.util.ArrayList;
@@ -51,6 +53,10 @@ public class SettingsActivity extends Activity {
         public void onCreate(Bundle savedInstanceState) {
             super.onCreate(savedInstanceState);
             addPreferencesFromResource(R.xml.prefs);
+            findPreference("manage_engines").setOnPreferenceClickListener(p -> {
+                startActivity(new Intent(getActivity(), SearchEnginesActivity.class));
+                return true;
+            });
             findPreference("rules").setOnPreferenceClickListener(p -> {
                 startActivity(new Intent(getActivity(), RulesActivity.class));
                 return true;
@@ -112,6 +118,7 @@ public class SettingsActivity extends Activity {
         }
 
         private void bind() {
+            findPreference("manage_engines").setSummary(SearchEngines.name(getActivity()));
             int[] c = RuleStore.counts();
             findPreference("rules").setSummary(getString(R.string.pref_rules_sum, c[0], c[1], c[2]));
             int[] a = AdBlocker.counts();

@@ -26,6 +26,8 @@ import android.widget.OverScroller;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Locale;
 
 /**
@@ -93,6 +95,7 @@ public class PageView extends View {
         /** When loading began, for the "waited so long" line. */
         long since = android.os.SystemClock.uptimeMillis();
         ChapterLayout layout;
+        Map<Character, Bitmap> glyphs = Collections.emptyMap();
         /** Entered backwards: show the end of the chapter once it is loaded. */
         boolean fromEnd;
         /** ERROR: when it failed, and where its two buttons were drawn last (empty when they were not). */
@@ -107,7 +110,9 @@ public class PageView extends View {
     private Host host;
     private Slot prev, cur, next;
     private int page;
-    private int pendingOffset = -1;
+    // Keep the character we opened or reflowed to until reading moves. Each new page or line
+    // can start earlier than this character, so using its start on the next resize would drift.
+    private int anchorOffset = -1;
     private boolean menuOpen;
 
     // appearance
@@ -279,9 +284,10 @@ public class PageView extends View {
 
     public void setSafeInsets(int top, int bottom) {
         if (top == safeTop && bottom == safeBottom) return;
+        prepareReflow();
         safeTop = top;
         safeBottom = bottom;
-        relayout();
+        relayout(false);
     }
 
     public void setBattery(int pct) {
@@ -291,7 +297,7 @@ public class PageView extends View {
 
     /** Re-reads {@link ReaderPrefs} and re-typesets, keeping the reading position. */
     public void applyPrefs() {
-        int offset = currentOffset();
+        prepareReflow();
         mode = ReaderPrefs.mode;
         bg = ReaderPrefs.bg();
         fg = ReaderPrefs.fg();
@@ -326,10 +332,7 @@ public class PageView extends View {
         dropSelection();
         infoPaint.setTextSize(11.5f * density);
         infoPaint.setColor((fg & 0x00FFFFFF) | 0x99000000);
-        finishAnimation();
-        scroller.forceFinished(true);
-        if (cur != null && cur.state == READY) pendingOffset = offset;
-        relayout();
+        relayout(true);
     }
 
     /** Shows chapter idx at the given text offset (the chapter is requested from the host). */
@@ -343,29 +346,34 @@ public class PageView extends View {
         cur.title = host.chapterTitle(idx);
         page = 0;
         scrollY = 0;
-        pendingOffset = Math.max(0, offset);
+        anchorOffset = Math.max(0, offset);
         host.requestChapter(idx);
         invalidate();
     }
 
     public void setChapter(int idx, String title, String text) {
+        setChapter(idx, title, text, Collections.emptyMap());
+    }
+
+    void setChapter(int idx, String title, String text, Map<Character, Bitmap> glyphs) {
         Slot s = slot(idx);
         if (s == null) return;
         float oldH = columnHeight(s);
         s.state = READY;
         s.title = title == null ? "" : title;
         s.text = text == null ? "" : text;
+        s.glyphs = glyphs;
         layout(s);
         if (dragDir != 0) curlDirty = true;
         // turning back into a chapter that arrives during the turn: its last page is the one coming in
         if (s == targetSlot && s != cur && dragDir < 0) targetPage = pages(s) - 1;
         if (s == cur) {
-            if (pendingOffset < 0 && s.fromEnd) {
+            if (anchorOffset < 0 && s.fromEnd) {
                 if (mode == SCROLL) scrollY = Math.max(0, columnHeight(s) - (oldH - scrollY));
                 else page = pages(s) - 1;
             }
             s.fromEnd = false;
-            applyPendingOffset();
+            applyAnchor();
             ensureNeighbours();
             notifyPosition();
         }
@@ -411,7 +419,7 @@ public class PageView extends View {
             dropSelection();
             finishAnimation();
             scroller.forceFinished(true);
-            if (s.state == READY && s.layout != null && pendingOffset < 0) pendingOffset = currentOffset();
+            if (s.state == READY && s.layout != null) anchorOffset = currentOffset();
             // the message is drawn where the text starts
             page = 0;
             scrollY = 0;
@@ -447,10 +455,11 @@ public class PageView extends View {
     }
 
     public int currentOffset() {
-        if (cur == null || cur.state != READY || cur.layout == null) return Math.max(0, pendingOffset);
+        if (anchorOffset >= 0) return anchorOffset;
+        if (cur == null || cur.state != READY || cur.layout == null) return 0;
         if (mode == SCROLL) {
             int i = cur.layout.lineAt(scrollY + 1);
-            return i < cur.layout.lines.size() ? cur.layout.lines.get(i).offset : 0;
+            return i < cur.layout.lines.size() ? cur.layout.lines.get(i).offset : cur.text.length();
         }
         return cur.layout.pageOffset(page * cols);
     }
@@ -601,13 +610,28 @@ public class PageView extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-        if (cur != null && cur.state == READY && cur.layout != null && pendingOffset < 0) pendingOffset = currentOffset();
-        relayout();
+        prepareReflow();
+        relayout(false);
     }
 
-    private void relayout() {
+    private void prepareReflow() {
+        settleMotion();
+        if (ready()) anchorOffset = currentOffset();
+    }
+
+    /** Complete a released turn against the old layout. An unfinished drag has no destination yet. */
+    void settleMotion() {
+        finishAnimation();
+        targetSlot = null;
+        dragDir = 0;
+        dragDx = 0;
+        scroller.forceFinished(true);
+    }
+
+    private void relayout(boolean styleChanged) {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
+        int oldColumnWidth = contentW, oldHeight = contentBottom - contentTop;
         cols = ReaderPrefs.twoPage && mode != SCROLL && w > h && w >= 560 * density ? 2 : 1;
         gutter = cols == 1 ? 0 : Math.max(Math.round(28 * density), (marginL + marginR) / 2 + Math.round(12 * density));
         contentW = Math.max(Math.round(40 * density), (w - marginL - marginR - gutter * (cols - 1)) / cols);
@@ -618,23 +642,27 @@ public class PageView extends View {
             useBackground(Backgrounds.get(ReaderPrefs.theme(), getWidth(), getHeight(), null));
             invalidate();
         }));
-        for (Slot s : new Slot[]{prev, cur, next}) if (s != null && s.state == READY) layout(s);
-        applyPendingOffset();
+        for (Slot s : new Slot[]{prev, cur, next}) {
+            if (s == null || s.state != READY) continue;
+            if (styleChanged || contentW != oldColumnWidth || s.layout == null) layout(s);
+            else if (contentBottom - contentTop != oldHeight) s.layout.paginate(contentBottom - contentTop);
+        }
+        applyAnchor();
         invalidate();
     }
 
     private void layout(Slot s) {
         if (contentW <= 0 || s.text == null) return;
         s.layout = ChapterLayout.build(s.title, s.text, paint, titlePaint, contentW, contentBottom - contentTop,
-                lineMult, paraMult, indent, ReaderPrefs.justify);
+                lineMult, paraMult, indent, ReaderPrefs.justify, s.glyphs);
     }
 
-    private void applyPendingOffset() {
+    private void applyAnchor() {
         if (cur == null || cur.state != READY || cur.layout == null) return;
-        if (pendingOffset >= 0) {
-            if (mode == SCROLL) scrollY = cur.layout.yOfOffset(pendingOffset);
-            else page = cur.layout.pageOfOffset(pendingOffset) / cols;
-            pendingOffset = -1;
+        if (anchorOffset >= 0) {
+            anchorOffset = Math.min(anchorOffset, cur.text.length());
+            if (mode == SCROLL) scrollY = cur.layout.yOfOffset(anchorOffset);
+            else page = cur.layout.pageOfOffset(anchorOffset) / cols;
             sweep = 0;
         }
         page = Math.max(0, Math.min(page, pages(cur) - 1));
@@ -1011,6 +1039,7 @@ public class PageView extends View {
 
     private void commit() {
         if (targetSlot == null) return;
+        anchorOffset = -1;
         dropSelection();
         sweep = 0;
         boolean other = targetSlot != cur;
@@ -1103,7 +1132,9 @@ public class PageView extends View {
     // ------------------------------------------------------------------ scroll mode mechanics
 
     private void scrollBy(float dy) {
-        if (cur == null) return;
+        if (cur == null || dy == 0) return;
+        // An opening offset still belongs to a chapter whose text hasn't arrived yet.
+        if (ready()) anchorOffset = -1;
         scrollY += dy;
         clampScroll(dy > 0);
         invalidate();
@@ -1156,7 +1187,10 @@ public class PageView extends View {
             }
             break;
         }
-        if (changed) ensureNeighbours();
+        if (changed) {
+            anchorOffset = -1;
+            ensureNeighbours();
+        }
         notifyPosition();
     }
 
@@ -1768,7 +1802,7 @@ public class PageView extends View {
     }
 
     /** Chapter offset of the character under the point, -1 when there is no text there. */
-    private int hit(float x, float y) {
+    int hit(float x, float y) {
         return locate(x, y, false);
     }
 
@@ -1996,7 +2030,9 @@ public class PageView extends View {
                 float max = Math.max(0, columnHeight(cur) - (contentBottom - contentTop));
                 float to = Math.max(0, Math.min(max, scrollY + dir * 7 * density));
                 if (to != scrollY) {
+                    anchorOffset = -1;
                     scrollY = to;
+                    notifyPosition();
                     extendSelection(fx, fy);
                     invalidate();
                 }
@@ -2004,6 +2040,7 @@ public class PageView extends View {
             } else {
                 int to = page + dir;
                 if (to >= 0 && to < pages(cur)) {
+                    anchorOffset = -1;
                     page = to;
                     notifyPosition();
                     extendSelection(fx, fy);
@@ -2086,6 +2123,7 @@ public class PageView extends View {
         if (mode == SCROLL) {
             float y = cur.layout.yOfOffset(offset), viewH = contentBottom - contentTop;
             if (y < scrollY || y > scrollY + viewH * 0.8f) {
+                anchorOffset = -1;
                 scroller.forceFinished(true);
                 scrollY = Math.max(0, y - paint.getTextSize());
                 clampScroll(false);
@@ -2093,6 +2131,7 @@ public class PageView extends View {
         } else {
             int p = cur.layout.pageOfOffset(offset) / cols;
             if (p != page) {
+                anchorOffset = -1;
                 page = p;
                 notifyPosition();
             }

@@ -116,6 +116,12 @@
             android:screenOrientation="locked"
             android:theme="@style/ScanTheme" />
         <activity
+            android:name=".browser.SearchEnginesActivity"
+            android:exported="false"
+            android:label="@string/manage_engines"
+            android:theme="@style/SettingsTheme"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".settings.ScriptsActivity"
             android:exported="false"
             android:label="@string/user_scripts"

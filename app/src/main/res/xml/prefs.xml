@@ -15,19 +15,9 @@
             android:title="@string/pref_leave_unshelved" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_cat_browser">
-        <ListPreference
-            android:defaultValue="bing"
-            android:entries="@array/search_engine_names"
-            android:entryValues="@array/search_engine_values"
-            android:key="search_engine"
-            android:summary="%s"
+        <Preference
+            android:key="manage_engines"
             android:title="@string/pref_search_engine" />
-        <EditTextPreference
-            android:dialogMessage="@string/pref_search_custom_sum"
-            android:inputType="textUri"
-            android:key="search_custom"
-            android:summary="@string/pref_search_custom_sum"
-            android:title="@string/pref_search_custom" />
         <SwitchPreference
             android:defaultValue="false"
             android:key="search_suggest"

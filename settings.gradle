@@ -11,6 +11,13 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        if (providers.gradleProperty('offlineOcr').getOrElse('false').toBoolean() &&
+                !providers.gradleProperty('chineseOcr').getOrElse('false').toBoolean()) {
+            exclusiveContent {
+                forRepository { maven { url = uri('https://jitpack.io') } }
+                filter { includeGroup 'cz.adaptech.tesseract4android' }
+            }
+        }
         maven { url 'https://maven.aliyun.com/repository/public/' }
         maven { url 'https://maven.aliyun.com/repository/google/' }
         maven { url 'https://mirrors.cloud.tencent.com/nexus/repository/maven-public/' }

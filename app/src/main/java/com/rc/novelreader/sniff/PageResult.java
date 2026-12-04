@@ -25,6 +25,9 @@ public final class PageResult {
     }
 
     public static final class ChapterContent {
+        /** Original image URLs, indexed by the character following an object-replacement marker in text. */
+        public List<String> glyphs = java.util.Collections.emptyList();
+        public java.util.Map<String, String> glyphPixels = java.util.Collections.emptyMap();
         public String title = "";
         public String bookTitle = "";
         /** Cleaned text, one paragraph per line. */
@@ -32,6 +35,8 @@ public final class PageResult {
         public String nextUrl;
         public String prevUrl;
         public String tocUrl;
+        /** A parent directory inferred from the chapter URL may serve many unrelated books. */
+        public boolean tocGuessed;
         /** nextUrl is a continuation page of this same chapter (paginated chapter). */
         public boolean nextInChapter;
         /** The page has a "next" control whose target is another site (an ad swapped in): fetch again for the real link. */

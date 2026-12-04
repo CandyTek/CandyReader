@@ -182,6 +182,11 @@ public final class MiniSite implements Closeable {
     private Answer answer(String path) {
         Answer a;
         int n = number(path);
+        if (path.equals("/works/71")) return html(contents("/shared/", "山间来信", 12));
+        if (path.startsWith("/shared/") && n >= 1 && n <= 12) {
+            return html(chapterPage("/shared/", "山间来信", n, 12, paragraphs(n, 12), "utf-8", true)
+                    .replace("href=\"/shared/\"", "href=\"/works/71\""));
+        }
         if (path.equals("/b/")) return html(contents("/b/", "万古剑神", chapters));
         if (path.startsWith("/b/") && n >= 1 && n <= chapters) {
             if (broken.contains(n)) {
@@ -194,6 +199,43 @@ public final class MiniSite implements Closeable {
         }
         if (path.startsWith("/solo/") && n >= 1 && n <= soloChapters) {
             return html(chapterPage("/solo/", "长安行", n, soloChapters, paragraphs(100 + n, 14), "utf-8", false));
+        }
+        if (path.equals("/pull/37.html")) {
+            String page = chapterPage("/pull/", "潮声", 1, 1, paragraphs(41, 20), "utf-8", false);
+            return html(page.replace("</body>", "<div style='height:150vh'></div><script>"
+                    + "var startY;document.addEventListener('touchstart',function(e){startY=e.touches[0].clientY});"
+                    + "document.addEventListener('touchend',function(e){var root=document.scrollingElement;"
+                    + "if(startY-e.changedTouches[0].clientY>40 && root.scrollTop+innerHeight>=root.scrollHeight-2)"
+                    + "history.replaceState(null,'','/pull/913.html');});</script></body>"));
+        }
+        if (path.equals("/client-directory")) {
+            return html(head("港口来信", "utf-8") + "<div id='app'><article></article><button>下一章</button></div><script>"
+                    + "var rows=[{chapterId:37,title:'第一章 岸'},{chapterId:651,title:'第二章 船'},{chapterId:83,title:'第三章 帆'}];"
+                    + "document.getElementById('app').__vue__={$store:{state:{reader:{chapters:rows}}}};"
+                    + "function show(i){document.querySelector('article').innerHTML='<h1>'+rows[i].title+'</h1><p>' + "
+                    + "(i===0?'" + paragraph(210) + "':'" + paragraph(220) + "')+'</p>';}show(0);"
+                    + "document.querySelector('button').onclick=function(){show(1)};</script></body></html>");
+        }
+        if (path.equals("/frame/1.html")) {
+            return html(head("第一章 山路_山中来信", "utf-8") + "<iframe width='300' height='400' srcdoc='<h1>第一章 山路</h1><div><p>"
+                    + paragraph(8400) + "</p><p>" + paragraph(8401) + "</p></div>'></iframe>"
+                    + "<a href='/frame/2.html'>下一章</a></body></html>");
+        }
+        if (path.equals("/inline/1.html")) {
+            String glyph = "<img src='/glyphs/cloud.png'>";
+            return html(head("第一章 山门_云游", "utf-8") + "<h1>第一章 山门</h1><article><p>东"
+                    + glyph + "西" + glyph + "。</p><p>" + paragraph(801) + paragraph(802)
+                    + "</p></article><a href='/inline/2.html'>下一章</a></body></html>");
+        }
+        if (path.equals("/glyphs/cloud.png")) {
+            Answer answer = new Answer();
+            answer.type = "image/png";
+            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888);
+            bitmap.eraseColor(android.graphics.Color.MAGENTA);
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes);
+            answer.body = bytes.toByteArray();
+            return answer;
         }
         if (path.equals("/gbk/1.html")) {
             a = new Answer();

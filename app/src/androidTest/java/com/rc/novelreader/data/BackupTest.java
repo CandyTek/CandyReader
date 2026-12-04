@@ -34,6 +34,7 @@ public class BackupTest {
     @After
     public void clean() {
         for (Book b : Db.books(null, null)) Library.deleteBook(b.id);
+        for (long folder : Db.shelfFolders().keySet()) Db.deleteFolder(folder);
         Db.clearHistory();
         for (String[] b : Db.bookmarks()) Db.removeBookmark(b[0]);
         App.prefs().edit().remove("ai_key").remove("webdav_pass").remove("backup_test_marker").commit();
@@ -67,6 +68,11 @@ public class BackupTest {
     @Test(timeout = 120000)
     public void writeAndRestore() throws Exception {
         long id = importBook();
+        long folder = Db.createFolderForBook(id, "Favorites");
+        android.content.ContentValues marks = new android.content.ContentValues();
+        marks.put("finished", true);
+        marks.put("rating", 4);
+        Db.updateBook(id, marks);
         Db.addBookmark("http://kept.example/", "Kept");
         App.prefs().edit().putString("ai_key", SECRET_A).putString("webdav_pass", SECRET_B)
                 .putString("backup_test_marker", "before").commit();
@@ -93,12 +99,16 @@ public class BackupTest {
 
         // everything changes, then the backup is brought back
         Library.deleteBook(id);
+        Db.deleteFolder(folder);
         Db.removeBookmark("http://kept.example/");
         App.prefs().edit().putString("backup_test_marker", "after").putString("ai_key", "a newer key").commit();
         Backup.restore(App.I, new ByteArrayInputStream(full.toByteArray()));
         Db.closeAll();
         Book b = Db.book(id);
         assertNotNull("the book did not come back", b);
+        assertEquals("Favorites", Db.shelfFolders().get(b.folderId));
+        assertEquals(4, b.rating);
+        assertTrue(b.finished);
         assertEquals(2, Db.chapters(id).size());
         assertTrue(Library.cachedText(Db.chapters(id).get(1)).contains("故事还在继续"));
         assertTrue(Db.isBookmarked("http://kept.example/"));

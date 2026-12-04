@@ -102,8 +102,9 @@ public final class WebFetcher {
                                 || html.contains("cf-browser-verification")) && nav.checks++ < 10;
                         // a page still being built by its scripts is short; so is a site's error page, which never
                         // grows: an error status has had its moment above, anything else gets a few looks
+                        boolean pendingChapter = html.isEmpty() && status < 400 && nav.pendingLooks++ < 12;
                         boolean shell = html.length() < 600 && status < 400 && nav.looks++ < 4;
-                        if ((challenge || shell) && !late) {
+                        if ((challenge || shell || pendingChapter) && !late) {
                             App.MAIN.removeCallbacks(grab[0]);
                             App.MAIN.postDelayed(grab[0], 1000); // wait for the real page
                             return;
@@ -207,6 +208,8 @@ public final class WebFetcher {
         boolean waited;
         /** Times a short page was looked at again. */
         int looks;
+        /** Times the site is still rendering the chapter explicitly requested by URL. */
+        int pendingLooks;
         /** Times a browser check was given another second to pass. */
         int checks;
     }
@@ -214,7 +217,7 @@ public final class WebFetcher {
     /** Status of the document (0 when the engine does not tell), its address and its markup, one per line. */
     private static final String GRAB_JS = "(function(){var s=0;try{var n=performance.getEntriesByType('navigation')[0];"
             + "if(n&&n.responseStatus)s=n.responseStatus;}catch(e){}"
-            + "return s+'\\n'+location.href+'\\n'+document.documentElement.outerHTML;})()";
+            + "return s+'\\n'+location.href+'\\n'+" + RenderedPage.REQUESTED_HTML + ";})()";
 
     /** Scrolls to the end of the page, says so to the scripts of the page, and reports where the page thinks it is. */
     private static final String SCROLL_JS = "(function(){try{var d=document,e=d.scrollingElement||d.documentElement,"

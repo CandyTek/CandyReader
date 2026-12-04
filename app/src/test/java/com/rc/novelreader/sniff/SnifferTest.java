@@ -14,6 +14,121 @@ import org.junit.Test;
 import java.util.List;
 
 public class SnifferTest {
+    @Test public void serialPostContainsProseAfterAReverseDirectory() {
+        String links = "<b><a href='p7'>【海上来信】(7-9)</a><a href='p4'>【海上来信】(4-6)</a></b>";
+        String story = "<p>序幕</p><p>" + PARA + "</p><p>第一章 灯塔</p><p>" + PARA
+                + "</p><p>第二章 岛屿</p><p>" + PARA + "</p><p>第三章 归帆</p><p>" + PARA + "</p>";
+        String start = "https://serial.example/post", heading = "<h1>【海上来信】(1-9)</h1>";
+        PageResult r = new Sniffer().analyze(start, heading + "<pre>" + links + story + "</pre>");
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals("海上来信", r.chapter.bookTitle);
+        assertTrue(r.chapter.text.startsWith("序幕"));
+        assertEquals("https://serial.example/p4", r.chapter.nextUrl);
+        assertFalse(r.chapter.nextInChapter);
+        PageResult other = new Sniffer().analyze(start, heading + "<pre>" + links.replace("海上来信", "别的书") + story + "</pre>");
+        assertNull(other.chapter.nextUrl);
+    }
+
+    @Test public void documentHeadCanDeclareChapterNavigation() {
+        String start = "https://reader.example/read?chapterIndex=0&chapterId=75";
+        String target = start.replace("Index=0", "Index=1").replace("Id=75", "Id=630");
+        String html = "<head><link rel='next' href='" + target + "'></head><body><h1>第一章 岸</h1><article><p>" + PARA + PARA + "</p></article>";
+        PageResult r = new Sniffer().analyze(start, html);
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals(target, r.chapter.nextUrl);
+        assertFalse(r.chapter.nextInChapter);
+    }
+    @Test public void inlineCharacterImagesKeepTheirPlaceAndIgnoreBanners() {
+        String html = "<h1>第二章 夜色</h1><article><p>东<img src='/font/m.png'>西<img src='/font/m.png'>。"
+                + "<img src='/masthead.jpg'></p><p>" + PARA + PARA + "</p></article><a href='3'>下一章</a>";
+        PageResult r = new Sniffer().analyze("https://paper.example/chapters/2", html);
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals(java.util.Collections.singletonList("https://paper.example/font/m.png"), r.chapter.glyphs);
+        assertEquals("东\uFFFC\uE000西\uFFFC\uE000。\n" + PARA + PARA, r.chapter.text);
+    }
+
+    @Test public void styleParagraphsAndNumberedPageTakePriorityOverNextChapter() {
+        String url = "https://paper.example/read?book=7";
+        String html = "<title>漫游小说阅读器【增订】_第1章 出发</title><h1>第1章 出发</h1>"
+                + "<div id='prose'><span class='first'>&nbsp;</span><br><span class='last'></span>"
+                + "<style>#prose .last::after{content:'后记。'}#prose .first::after{content:'" + PARA + PARA + "'}</style></div>"
+                + "<div class='pages'><b>【1】</b><a href='?book=7&amp;fenye=2'>【2】</a></div>"
+                + "<a href='/read?book=8'>下一章</a>";
+        PageResult r = new Sniffer().analyze(url, html);
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals("漫游小说阅读器【增订】", r.chapter.bookTitle);
+        assertEquals(PARA + PARA + "\n后记。", r.chapter.text);
+        assertEquals("https://paper.example/read?book=7&fenye=2", r.chapter.nextUrl);
+        assertTrue(r.chapter.nextInChapter);
+    }
+
+    @Test public void navigationDistinguishesAChapterStemFromTheBookStem() {
+        String start = "https://paper.example/novel/";
+        String body = "<h1>第一章 风声</h1><article>" + paras(6, "", "<p>", "</p>") + "</article>";
+        PageResult chapter = new Sniffer().analyze(start + "37_1.html", body
+                + "<a href='37.html'>上一页</a><a href='37_2.html'>下一页</a>");
+        assertFalse(chapter.chapter.nextInChapter);
+        PageResult split = new Sniffer().analyze(start + "37.html", body + "<a href='37/2.html'>下一页</a>");
+        assertTrue(split.chapter.nextInChapter);
+    }
+
+    @Test public void namedBookAndParagraphCommentCounters() {
+        String prose = "<p>" + PARA + "<i class='count'>8</i></p>";
+        String html = "<title>免费小说</title><dl><dt>书名</dt><dd>明日启航</dd></dl>"
+                + "<h1>正文 第一章 风声<i class='count'>7</i></h1><article>"
+                + prose + prose + prose + "<p>······</p></article><a href='2.html'>下一章</a>";
+        PageResult r = new Sniffer().analyze("https://paper.example/1.html", html);
+        assertEquals("第一章 风声", r.chapter.title);
+        assertEquals("明日启航", r.chapter.bookTitle);
+        assertEquals(PARA + "\n" + PARA + "\n" + PARA + "\n······", r.chapter.text);
+    }
+
+    @Test public void numberedGroupsPreserveCompleteProse() {
+        String groups = "<div data-id=2><p>晚风。</p></div><div data-id=0><p>" + PARA
+                + "</p></div><div data-id=1><p>午后。</p></div>";
+        PageResult r = new Sniffer().analyze("https://paper.example/chapter/7",
+                "<h1>第三章 山路</h1><div class='chapter-content'>" + groups + "</div><a href='8'>下一章</a>");
+        assertEquals(PARA + "\n午后。\n晚风。", r.chapter.text);
+    }
+
+    @Test public void scriptedNextIdMustMatchTheCurrentBookAndChapter() {
+        String root = "https://paper.example/read/";
+        String html = "<article data-book-id=70 data-chapter-id=9138 data-chapter-number=3 data-next-chapter-id=9221>"
+                + "<h1>第三章 山路</h1>" + paras(5, "", "<p>", "</p>") + "</article><a>下一章</a>";
+        assertEquals(root + "70/9221", new Sniffer().analyze(root + "70/3?isNum=1", html).chapter.nextUrl);
+        assertEquals(root + "70/9221", new Sniffer().analyze(root + "70/9138", html).chapter.nextUrl);
+        assertNull(new Sniffer().analyze(root + "72/9138", html).chapter.nextUrl);
+        assertNull(new Sniffer().analyze(root + "70/3", html).chapter.nextUrl);
+    }
+
+    @Test public void embeddedParagraphOrderRequiresIndependentOpeningText() {
+        String html = "<meta name=description content='" + PARA + "'><h1>第二章 上山</h1>"
+                + "<script>let displayOrder = [2,0,3,1];</script><article>"
+                + "<p class='decoy'>页面没有准备好</p><p>黄昏。</p><p>" + PARA + "</p><p>夜半。</p><p>午后。</p>"
+                + "</article><a href='3'>下一章</a>";
+        String url = "https://paper.example/chapters/2";
+        assertEquals(PARA + "\n午后。\n黄昏。\n夜半。", new Sniffer().analyze(url, html).chapter.text);
+        assertTrue(new Sniffer().analyze(url, html.replace("[2,0,3,1]", "[2,0,0,1]")).chapter.text.contains("页面没有准备好"));
+    }
+
+    @Test public void inlinePublisherContactLeavesTheSentenceAndSceneBreakIntact() {
+        String page = "<title>第1章 出发_长河_山川文学网</title><h1>第1章 出发</h1><article><p>" + PARA
+                + "『发布邮箱 info @ example.com』</p><p>---</p><p>第二天。</p><p>山川文学,读好书!</p></article><a href='2'>下一章</a>";
+        PageResult r = new Sniffer().analyze("https://paper.example/chapters/1", page);
+        assertEquals(PARA + "\n---\n第二天。", r.chapter.text);
+    }
+
+    @Test public void forumSerialNeedsBothTheHeadingAndChapterText() {
+        String heading = "【山中来信】 (3-4) 作者:林林";
+        String prefix = "<title>" + heading + " - 故事论坛</title><h1>" + heading + "</h1><pre>";
+        String url = "https://paper.example/posts/8";
+        PageResult r = new Sniffer().analyze(url, prefix + "第三章 山路\n" + paras(6, "\n", "", "") + "</pre>");
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals("山中来信", r.chapter.bookTitle);
+        assertEquals("【山中来信】 (3-4)", r.chapter.title);
+        assertEquals(PageResult.Type.NONE, new Sniffer().analyze(url, prefix + paras(6, "\n", "", "") + "</pre>").type);
+    }
+
     private static final String PARA = "夜色如墨,山风从谷口灌进来,吹得篝火忽明忽暗。少年把最后一根枯枝丢进火堆,抬头望向远处连绵的群山,心里盘算着明日的路程。";
     private static final String PARA_EN = "The wind came down from the pass and worried at the campfire until the flames lay almost flat. "
             + "He fed it the last dry branch and looked toward the mountains, counting the days of walking that were left.";
@@ -118,6 +233,18 @@ public class SnifferTest {
         assertEquals(60, r.toc.size());
         assertEquals("第一章 风起1", r.toc.get(0).title);
         assertEquals("http://www.biquge-fake.com/book/88/1060.html", r.toc.get(59).url);
+    }
+
+    @Test
+    public void sharedChapterFolderIsOnlyAGuessUntilThePageLinksToContents() {
+        String url = "https://fiction.example/read/8703";
+        String html = "<h1>第五章</h1><article>" + paras(8, "", "<p>", "</p>") + "</article>";
+        PageResult guessed = sniffer.analyze(url, html);
+        assertEquals("https://fiction.example/read/", guessed.chapter.tocUrl);
+        assertTrue(guessed.chapter.tocGuessed);
+        PageResult linked = sniffer.analyze(url, html + "<a href='/books/71'>目录</a>");
+        assertEquals("https://fiction.example/books/71", linked.chapter.tocUrl);
+        assertFalse(linked.chapter.tocGuessed);
     }
 
     @Test

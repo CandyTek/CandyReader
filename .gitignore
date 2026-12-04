@@ -5,8 +5,11 @@
 .DS_Store
 /build
 /app/build
+/app/.cxx/
 /captures
 /keystore.properties
 *.jks
 *.keystore
 /app/release
+/test-data/verified-sites/
+app/src/chineseOcr/assets/chinese-ocr/recognizer.bin

@@ -1,16 +1,25 @@
 package com.rc.novelreader.reader;
 
 import android.graphics.Canvas;
+import android.graphics.Bitmap;
 import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.os.Build;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ReplacementSpan;
 
 import com.rc.novelreader.util.Texts;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Collections;
 
 /**
  * A chapter typeset as one continuous column of lines, plus its division into pages.
@@ -48,6 +57,12 @@ final class ChapterLayout {
 
     static ChapterLayout build(String title, String text, TextPaint paint, TextPaint titlePaint,
                                int width, int pageHeight, float lineMult, float paraMult, boolean indentOn, boolean justify) {
+        return build(title, text, paint, titlePaint, width, pageHeight, lineMult, paraMult, indentOn, justify, Collections.emptyMap());
+    }
+
+    static ChapterLayout build(String title, String text, TextPaint paint, TextPaint titlePaint,
+                               int width, int pageHeight, float lineMult, float paraMult, boolean indentOn, boolean justify,
+                               Map<Character, Bitmap> images) {
         ChapterLayout cl = new ChapterLayout();
         float y = 0;
         float textSize = paint.getTextSize();
@@ -66,26 +81,32 @@ final class ChapterLayout {
             if (nl < 0) nl = n;
             if (nl > pos) {
                 // words are spread by the layout itself; text without spaces between words is spread here
-                StaticLayout pl = make(indent + text.substring(pos, nl), paint, width, lineMult, justify && !cjk);
+                CharSequence paragraph = withImages(indent + text.substring(pos, nl), images);
+                StaticLayout pl = make(paragraph, paint, width, lineMult, justify && !cjk);
                 int first = cl.lines.size();
                 cl.add(pl, y, pos, indent.length());
-                if (justify && cjk) cl.stretch(first, width);
+                if (justify && cjk && !(paragraph instanceof Spanned)) cl.stretch(first, width);
                 y += pl.getHeight() + paraGap;
             }
             pos = nl + 1;
         }
         cl.height = Math.max(0, y - (cl.lines.isEmpty() ? 0 : paraGap));
+        cl.paginate(pageHeight);
+        return cl;
+    }
 
-        int s = 0, total = cl.lines.size();
+    /** A height-only window resize changes page breaks but leaves all the typeset lines intact. */
+    void paginate(int pageHeight) {
+        pages.clear();
+        int s = 0, total = lines.size();
         while (s < total) {
-            float top = cl.lines.get(s).top;
+            float top = lines.get(s).top;
             int e = s + 1;
-            while (e < total && cl.lines.get(e).bottom - top <= pageHeight) e++;
-            cl.pages.add(new int[]{s, e});
+            while (e < total && lines.get(e).bottom - top <= pageHeight) e++;
+            pages.add(new int[]{s, e});
             s = e;
         }
-        if (cl.pages.isEmpty()) cl.pages.add(new int[]{0, 0});
-        return cl;
+        if (pages.isEmpty()) pages.add(new int[]{0, 0});
     }
 
     /** The chapter heading as the column starts with it (0.4 of the text size below the column's top). */
@@ -93,7 +114,33 @@ final class ChapterLayout {
         return make(title, titlePaint, width, 1.25f, false);
     }
 
-    private static StaticLayout make(String s, TextPaint paint, int width, float mult, boolean justify) {
+    private static CharSequence withImages(String text, Map<Character, Bitmap> images) {
+        if (images.isEmpty() || text.indexOf('\uFFFC') < 0) return text;
+        SpannableString spans = new SpannableString(text);
+        for (int i = 0; i + 1 < text.length(); i++) {
+            if (text.charAt(i) != '\uFFFC') continue;
+            Bitmap image = images.get(text.charAt(i + 1));
+            if (image != null) spans.setSpan(new GlyphSpan(image), i, i + 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return spans;
+    }
+
+    private static final class GlyphSpan extends ReplacementSpan {
+        final Bitmap bitmap;
+        GlyphSpan(Bitmap bitmap) { this.bitmap = bitmap; }
+        @Override public int getSize(Paint p, CharSequence s, int start, int end, Paint.FontMetricsInt fm) {
+            return Math.round(p.getTextSize());
+        }
+        @Override public void draw(Canvas canvas, CharSequence s, int start, int end, float x, int top, int y, int bottom, Paint p) {
+            float size = p.getTextSize(), baseline = y + p.descent();
+            Paint image = new Paint(Paint.FILTER_BITMAP_FLAG);
+            if ((bitmap.getPixel(0, 0) >>> 24) == 0)
+                image.setColorFilter(new PorterDuffColorFilter(p.getColor(), PorterDuff.Mode.SRC_IN));
+            canvas.drawBitmap(bitmap, null, new RectF(x, baseline - size, x + size, baseline), image);
+        }
+    }
+
+    private static StaticLayout make(CharSequence s, TextPaint paint, int width, float mult, boolean justify) {
         StaticLayout.Builder b = StaticLayout.Builder.obtain(s, 0, s.length(), paint, Math.max(width, 10));
         if (justify && Build.VERSION.SDK_INT >= 26) b.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
         return b

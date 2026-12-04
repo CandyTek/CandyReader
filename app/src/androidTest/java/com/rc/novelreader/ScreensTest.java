@@ -1,6 +1,7 @@
 package com.rc.novelreader;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -60,6 +61,43 @@ public class ScreensTest {
             return LocalBooks.importFile(App.I, Uri.fromFile(f));
         } finally {
             f.delete();
+        }
+    }
+
+    @Test(timeout = 300000)
+    public void shelfCombinesFolderStatusAndRating() throws Exception {
+        long folder = Db.saveFolder(0, "Mystery");
+        ShelfActivity shelf = null;
+        try {
+            long match = 0;
+            for (int i = 0; i < 4; i++) {
+                Book book = new Book();
+                book.inShelf = true;
+                book.urlKey = "local:shelf-filter-" + i;
+                book.title = "Book " + i;
+                book.folderId = i == 1 ? 0 : folder;
+                book.finished = i != 2;
+                book.rating = i == 3 ? 4 : 5;
+                Db.insert(book);
+                if (i == 0) match = book.id;
+            }
+            App.prefs().edit().putLong("shelf_folder", folder).putInt("shelf_status", 1).putInt("shelf_rating", 5).commit();
+            shelf = Ui.launch(ShelfActivity.class);
+            android.widget.GridView grid = shelf.findViewById(R.id.grid);
+            assertEquals(1, (int) Ui.get(grid::getCount));
+            assertEquals(match, (long) Ui.get(() -> grid.getAdapter().getItemId(0)));
+            Ui.finish(shelf);
+            App.prefs().edit().putInt("shelf_rating", 1).commit();
+            shelf = Ui.launch(ShelfActivity.class);
+            android.widget.GridView emptyGrid = shelf.findViewById(R.id.grid);
+            android.view.View empty = shelf.findViewById(R.id.empty);
+            assertEquals(0, (int) Ui.get(emptyGrid::getCount));
+            Ui.main(empty::performClick);
+            assertEquals(4, (int) Ui.get(emptyGrid::getCount));
+        } finally {
+            Ui.finish(shelf);
+            Db.deleteFolder(folder);
+            App.prefs().edit().remove("shelf_folder").remove("shelf_status").remove("shelf_rating").commit();
         }
     }
 

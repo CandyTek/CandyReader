@@ -1,5 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="sh_all_folders">全部文件夹</string>
+    <string name="sh_unfiled">未分类</string>
+    <string name="sh_manage_folders">管理文件夹</string>
+    <string name="sh_new_folder">新建文件夹</string>
+    <string name="sh_folder_name">文件夹名称</string>
+    <string name="sh_folder_blank">请输入文件夹名称</string>
+    <string name="sh_folder_duplicate">该文件夹名称已存在</string>
+    <string name="sh_no_folders">还没有自定义文件夹</string>
+    <string name="sh_delete_folder">删除文件夹</string>
+    <string name="sh_delete_folder_confirm">删除“%s”后&#xFF0C;其中的书会保留在书架的“未分类”中。</string>
+    <string name="sh_move_folder">移至文件夹</string>
+    <string name="sh_read_status">阅读状态</string>
+    <string name="sh_all_status">全部阅读状态</string>
+    <string name="sh_finished">已看完</string>
+    <string name="sh_unfinished">未看完</string>
+    <string name="sh_mark_finished">标记为已看完</string>
+    <string name="sh_mark_unfinished">标记为未看完</string>
+    <string name="sh_rating">评分</string>
+    <string name="sh_all_ratings">全部评分</string>
+    <string name="sh_unrated">未评分</string>
+    <string name="sh_stars">★ %d / 5</string>
+    <string name="sh_rate_book">给这本书评分</string>
+    <string name="sh_filtered_empty">没有符合条件的书&#xFF0C;点此清除筛选。</string>
+    <string name="sh_clear_filters">清除筛选</string>
     <string name="app_name">小说嗅探阅读器</string>
     <string name="settings">设置</string>
     <string name="site_rules">站点规则</string>
@@ -158,6 +182,17 @@
 
     <string name="pref_cat_browser">浏览器</string>
     <string name="pref_search_engine">搜索引擎</string>
+    <string name="manage_engines">管理搜索引擎</string>
+    <string name="add_engine">添加引擎</string>
+    <string name="edit_engine">编辑搜索引擎</string>
+    <string name="edit_named_engine">编辑%s</string>
+    <string name="engine_name">引擎名称</string>
+    <string name="engine_name_required">请输入引擎名称</string>
+    <string name="engine_bing">必应</string>
+    <string name="engine_baidu">百度</string>
+    <string name="engine_google">Google</string>
+    <string name="engine_ddg">DuckDuckGo</string>
+    <string name="engine_sogou">搜狗</string>
     <string name="pref_cat_adblock">广告拦截</string>
     <string name="pref_adblock">拦截广告与跟踪器</string>
     <string name="pref_adblock_sum">拦截发往已知广告、统计域名的请求</string>
@@ -305,7 +340,7 @@
     <string name="ua_default">Android 手机 (默认)</string>
     <string name="ua_desktop">桌面电脑</string>
     <string name="pref_search_custom">自定义搜索地址</string>
-    <string name="pref_search_custom_sum" formatted="false">搜索引擎选“自定义”时使用&#xFF0C;用 %s 代表搜索词</string>
+    <string name="pref_search_custom_sum" formatted="false">用 %s 代表搜索词&#xFF0C;例如 https://example.com/search?q=%s</string>
     <string name="pref_search_suggest">搜索建议</string>
     <string name="pref_search_suggest_sum">输入时向搜索引擎请求建议</string>
     <string name="pref_restore_tabs">启动时打开上次的页面</string>
@@ -350,11 +385,14 @@
     <string name="new_script">新建</string>
     <string name="site_test_pass">标记已验证</string>
     <string name="site_test_fail">标记未通过</string>
+    <string name="site_test_non_novel">标记为非小说</string>
     <string name="site_test_lists">测试列表</string>
     <string name="site_test_badge_pass">已验证</string>
     <string name="site_test_badge_fail">未通过</string>
+    <string name="site_test_badge_non_novel">非小说</string>
     <string name="site_test_marked_pass">已加入已验证列表</string>
     <string name="site_test_marked_fail">已加入未通过列表</string>
+    <string name="site_test_marked_non_novel">已加入非小说列表</string>
     <string name="site_test_unmarked">已取消标记</string>
     <string name="site_test_empty">暂无站点</string>
     <string name="read_aloud">朗读</string>
@@ -595,7 +633,7 @@
     <string name="scan_open">打开</string>
     <string name="scan_search">搜索</string>
     <string name="scan_image">识别图中二维码</string>
-    <string name="search_custom_bad" formatted="false">地址需以 http 开头并包含 %s</string>
+    <string name="search_custom_bad" formatted="false">请输入含有 %s 的 HTTP 或 HTTPS 地址</string>
     <string name="rd_search_short">全书搜索</string>
     <string name="rd_search_end">结束搜索</string>
     <string name="rd_search_fold">收起</string>

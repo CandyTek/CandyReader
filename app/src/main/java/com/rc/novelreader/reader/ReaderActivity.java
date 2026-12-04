@@ -30,6 +30,8 @@ import com.rc.novelreader.data.Chapter;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
+import com.rc.novelreader.data.GlyphImages;
+import com.rc.novelreader.data.GlyphOcr;
 import com.rc.novelreader.net.FetchError;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.shelf.DownloadService;
@@ -270,6 +272,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     @Override
     protected void onPause() {
+        if (page != null) page.settleMotion();
         App.MAIN.removeCallbacks(savePosition);
         inFront = false;
         App.prefs().edit().remove("reader_front").apply();
@@ -544,7 +547,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             if (text != null) {
                 c.cached = true;
                 noteRanges.remove(c.id);
-                page.setChapter(c.idx, titleOf(c), text);
+                page.setChapter(c.idx, titleOf(c), text, GlyphImages.images(c.bookId, text));
                 if (current && speaker.active() && (speaker.waiting() || speakFollow)) {
                     int from = speaker.waiting() ? 0 : page.currentOffset();
                     speakFollow = false;
@@ -853,7 +856,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             Throwable error = null;
             if (tip != null) watchTip(tip);
             try {
-                Library.refreshToc(book);
+                Library.refreshToc(book, manual);
             } catch (Throwable t) {
                 error = t;
             } finally {
@@ -938,7 +941,12 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 break;
             }
         }
-        if (idx < 0 && !curTitle.isEmpty()) {
+        if (idx >= 0) {
+            page.reindex(idx);
+            seek.setProgress(idx);
+            return;
+        }
+        if (!curTitle.isEmpty()) {
             for (Chapter c : chapters) {
                 if (c.title.equals(curTitle)) {
                     idx = c.idx;
@@ -946,12 +954,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 }
             }
         }
-        if (idx >= 0) {
-            page.reindex(idx);
-            seek.setProgress(idx);
-        } else {
-            openAt(Math.min(book.curIdx, chapters.size() - 1), 0);
-        }
+        // A title match can be a different row. Load its text instead of relabelling the old page.
+        openAt(idx >= 0 ? idx : Math.min(book.curIdx, chapters.size() - 1), 0);
     }
 
     private void jumpTo(int idx) {
@@ -970,6 +974,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     /** What the reader sees of a chapter: the fetched text minus filler, with the user's replacements. */
     String display(Chapter c, String raw) {
         if (raw == null) return null;
+        if (raw.indexOf(GlyphImages.OBJECT) >= 0) raw = GlyphOcr.substitute(c.bookId, raw);
         String t = ReaderPrefs.filler ? filler.strip(c.id, raw) : raw;
         t = TextRules.apply(bookId, t);
         return ReaderPrefs.convert == 0 ? t : ReaderTools.hanzi().convert(t, ReaderPrefs.convert);

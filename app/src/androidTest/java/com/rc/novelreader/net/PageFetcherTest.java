@@ -3,6 +3,7 @@ package com.rc.novelreader.net;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -17,6 +18,17 @@ import java.io.IOException;
 
 /** Fetching and sniffing together, the way the reader and the caching job use them (HTTP, then the hidden WebView). */
 public class PageFetcherTest {
+    @Test public void followsAClientDirectoryWhenTheSiteRestoresAnEarlierChapter() throws Exception {
+        String base = site.url("/client-directory?view=mobile&chapterIndex=");
+        String first = base + "0&chapterId=37", second = base + "1&chapterId=651";
+        PageResult r = PageFetcher.fetch(first, null, true, true);
+        assertEquals(second, r.chapter.nextUrl);
+        PageResult next = PageFetcher.fetch(second, first, true, true);
+        assertEquals("第二章 船", next.chapter.title);
+        assertTrue(next.chapter.text.contains(MiniSite.paragraph(220)));
+        assertEquals(base + "2&chapterId=83", next.chapter.nextUrl);
+        assertEquals(first, next.chapter.prevUrl);
+    }
     private static MiniSite site;
 
     @BeforeClass
@@ -27,6 +39,33 @@ public class PageFetcherTest {
     @AfterClass
     public static void down() {
         site.close();
+    }
+
+    @Test
+    public void discoversTheNextChapterOnlyAfterPullingAtTheBottom() throws Exception {
+        String url = site.url("/pull/37.html").replace("127.0.0.1", "localhost");
+        site.resetHits();
+        PageResult first = PageFetcher.fetch(url, null, true);
+        assertEquals(PageResult.Type.CHAPTER, first.type);
+        assertNull(first.chapter.nextUrl);
+        assertEquals(1, site.hits("/pull/37.html"));
+
+        PageResult withNext = PageFetcher.fetch(url, null, true, true);
+        assertEquals(first.chapter.text, withNext.chapter.text);
+        assertEquals(first.chapter.title, withNext.chapter.title);
+        assertEquals(site.url("/pull/913.html").replace("127.0.0.1", "localhost"), withNext.chapter.nextUrl);
+        assertFalse(withNext.chapter.nextInChapter);
+        assertEquals(0, site.hits("/pull/913.html"));
+    }
+
+    @Test
+    public void readsChapterAlreadyRenderedInAnEmbeddedDocument() throws Exception {
+        PageResult r = PageFetcher.fetch(site.url("/frame/1.html"), null, true);
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals("山中来信", r.chapter.bookTitle);
+        assertEquals("第一章 山路", r.chapter.title);
+        assertTrue(r.chapter.text.contains(MiniSite.paragraph(8401)));
+        assertEquals(site.url("/frame/2.html"), r.chapter.nextUrl);
     }
 
     @Test

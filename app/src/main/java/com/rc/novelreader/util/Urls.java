@@ -16,7 +16,7 @@ public final class Urls {
             "com", "net", "org", "gov", "edu", "co", "ac", "or", "ne"));
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern PAGE_SUFFIX = Pattern.compile("^(.*?\\d)[_\\-]p?(\\d{1,2})(\\.\\w+)?$");
-    private static final Pattern PAGE_QUERY = Pattern.compile("(?i)(^|&)(page|p|pg)=\\d+");
+    private static final Pattern PAGE_QUERY = Pattern.compile("(?i)(^|&)(page|p|pg|fenye)=(\\d{1,3})(?=&|$)");
 
     /** Resolves href against base; returns null for non-http(s) or non-navigational links. */
     public static String resolve(String base, String href) {
@@ -27,7 +27,10 @@ public final class Urls {
         if (low.startsWith("javascript:") || low.startsWith("mailto:") || low.startsWith("tel:")
                 || low.startsWith("data:") || low.startsWith("about:")) return null;
         try {
-            URL u = new URL(new URL(base), href);
+            URL parent = new URL(base);
+            // java.net.URL resolves "?p=2" against the directory. Browsers keep the document path.
+            URL u = href.startsWith("?") ? new URL(parent.getProtocol(), parent.getHost(), parent.getPort(),
+                    parent.getPath() + href) : new URL(parent, href);
             String p = u.getProtocol();
             if (!"http".equals(p) && !"https".equals(p)) return null;
             return stripFragment(u.toString());
@@ -60,7 +63,7 @@ public final class Urls {
         }
     }
 
-    private static String query(String url) {
+    public static String query(String url) {
         try {
             String q = new URL(url).getQuery();
             return q == null ? "" : q;
@@ -142,7 +145,7 @@ public final class Urls {
         String last = slash >= 0 ? p.substring(slash + 1) : p;
         Matcher m = PAGE_SUFFIX.matcher(last);
         if (m.matches()) last = m.group(1) + (m.group(3) == null ? "" : m.group(3));
-        String q = PAGE_QUERY.matcher(query(url)).replaceAll("");
+        String q = PAGE_QUERY.matcher(query(url)).replaceAll("").replaceFirst("^&", "");
         return host(url) + dir + last + (q.isEmpty() ? "" : "?" + q);
     }
 
@@ -151,7 +154,7 @@ public final class Urls {
         String p = path(url);
         Matcher m = PAGE_SUFFIX.matcher(p.substring(p.lastIndexOf('/') + 1));
         if (m.matches()) return Integer.parseInt(m.group(2));
-        m = Pattern.compile("(?i)(^|&)(page|p|pg)=(\\d{1,3})(&|$)").matcher(query(url));
+        m = PAGE_QUERY.matcher(query(url));
         if (m.find()) return Integer.parseInt(m.group(3));
         return 1;
     }

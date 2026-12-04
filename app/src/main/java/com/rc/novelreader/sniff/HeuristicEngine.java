@@ -65,8 +65,11 @@ public final class HeuristicEngine {
     private static final Pattern SITE_TAIL = Pattern.compile(
             "[\\s\u3000]*[(\\uFF08【\\[][^)\\uFF09】\\]]*(网|站|吧|阁|屋|com|net|www|org)[^)\\uFF09】\\]]*[)\\uFF09】\\]][\\s\u3000]*$", CI);
     private static final Pattern BOOK_TITLE_TAIL = Pattern.compile(
-            "(最新章节|全文阅读|全文免费|无弹窗|免费阅读|在线阅读|TXT下载|txt下载|章节目录|章节列表|全集|目录|小说|全文|最新|[\\(\\uFF08\\[【]).*$");
+            "(小说(?=免费|最新章节|在线阅读)|最新章节|全文阅读|全文免费|无弹窗|免费阅读|在线阅读|TXT下载|txt下载|章节目录|章节列表|章节更新|[\\(\\uFF08][^()\\uFF08\\uFF09]*[)\\uFF09]$|全集$|目录$).*$");
     private static final Pattern AUTHOR_CN = Pattern.compile("作\\s*者\\s*[:\\uFF1A]\\s*([^\\s:\\uFF1A,\\uFF0C|/<>()\\uFF08\\uFF09]{1,20})");
+    private static final Pattern SERIAL_HEADING = Pattern.compile("^【([^】]{1,70})】\\s*[\\(\\uFF08]?\\s*([0-9\\uFF10-\\uFF19]{1,6})\\s*[-\\uFF0D至]\\s*([0-9\\uFF10-\\uFF19]{1,6})(?![0-9\\uFF10-\\uFF19])");
+    private static final Pattern READING_TITLE = Pattern.compile("(?:在线阅读|阅读)\\s*《([^》]{1,100})》");
+    private static final Pattern SITE_BRAND = Pattern.compile("[_|\\-\\s]([^_|\\s\\-]{2,8}(?:小说|阅读|文学))(?:网|网站)$");
     private static final Pattern AUTHOR_EN = Pattern.compile("(?i)^\\s*(?:author|written by|by)\\s*[:\\uFF1A]\\s*(.{2,40})$");
     private static final Pattern AUTHOR_ZHU = Pattern.compile("^(?:[\\[【(\\uFF08〔][\u4e00-\u9fff]{1,2}[\\]】)\\uFF09〕])?\\s*([\u4e00-\u9fff·]{2,8})\\s*[著撰]$");
     private static final Pattern NOVEL_WORDS = Pattern.compile("小说|小說|章节|章節|连载|連載|完结|完本|novel|chapter|fiction|light novel", CI);
@@ -110,18 +113,49 @@ public final class HeuristicEngine {
         if (content != null) {
             titleAndBook = chapterTitle(doc, url, docTitle, rule);
             chapterTitle = titleAndBook[0];
+            serialDirectory(content, chapterTitle, url, nav);
+            if (nav.next == null && !nav.nextOffsite && toc != null) {
+                for (int i = 0; i + 1 < toc.links.size(); i++) {
+                    Link here = toc.links.get(i), following = toc.links.get(i + 1);
+                    if (Urls.normalize(here.url).equals(Urls.normalize(url))
+                            && Urls.sameSite(url, following.url)
+                            && Texts.chapterNumber(following.a.attr("title")) == Texts.chapterNumber(chapterTitle) + 1
+                            && Texts.chapterNumber(chapterTitle) >= 0) {
+                        nav.next = following.url;
+                        nav.hasNext = nav.hasChapterNav = true;
+                        break;
+                    }
+                }
+            }
             String text = ContentCleaner.clean(content.raw, chapterTitle, rule == null ? null : rule.purify);
+            Matcher brand = SITE_BRAND.matcher(docTitle);
+            if (brand.find()) {
+                // A short sign-off beginning with the site's own brand, at the end of the text.
+                text = text.replaceFirst("\\n" + Pattern.quote(brand.group(1))
+                        + "[,\\uFF0C][^\\n。]{2,14}[!\\uFF01](?=(?:\\n[^\\n]{1,80})?$)", "");
+            }
             int wl = Texts.wlen(text);
             if (wl >= 20) {
                 ChapterContent c = new ChapterContent();
                 c.title = chapterTitle;
                 c.text = text;
+                c.glyphs = content.glyphs;
+                if (!c.glyphs.isEmpty()) {
+                    Map<String, String> pixels = new HashMap<>();
+                    for (Element img : doc.select("img[data-reader-glyph]")) {
+                        String data = img.attr("data-reader-glyph"), src = imgSrc(img);
+                        if (src != null && data.length() <= 128000 && data.startsWith("data:image/png;base64,"))
+                            pixels.put(src, data.substring("data:image/png;base64,".length()));
+                    }
+                    c.glyphPixels = pixels;
+                }
                 c.wlen = wl;
                 c.nextUrl = nav.next;
                 c.prevUrl = nav.prev;
                 c.nextInChapter = nav.nextInChapter;
                 c.nextHijacked = nav.next == null && nav.nextOffsite;
                 c.tocUrl = nav.toc;
+                c.tocGuessed = nav.tocGuessed;
                 c.errorPage = ErrorPage.looksLike(docTitle, chapterTitle, text);
                 r.chapter = c;
                 r.contentSelector = content.byRule ? null : Dom.stableSelector(content.el, doc);
@@ -147,6 +181,8 @@ public final class HeuristicEngine {
             else if (nav.hasPageNav && !tocStrong) cs += nav.hasNext && nav.hasPrev ? 20 : 10;
             if (nav.tocFromLink) cs += 10;
             if (Texts.isChapterTitle(chapterTitle)) cs += 25;
+            else if (SERIAL_HEADING.matcher(chapterTitle).find() && r.contentShare > 0.55
+                    && Texts.isChapterTitle(r.chapter.text.substring(0, Math.min(300, r.chapter.text.length())))) cs += 25;
             if (novelWords) cs += 5;
         }
 
@@ -190,9 +226,25 @@ public final class HeuristicEngine {
         fillBook(r, doc, body, meta, docTitle, author, rule);
         if (r.chapter != null) {
             String book = titleAndBook[1];
-            if (rule != null && rule.bookTitleInChapter != null) book = Texts.or(Dom.value(doc, rule.bookTitleInChapter), book);
+            if (!Texts.empty(nav.tocText) && !Texts.isChapterTitle(nav.tocText)
+                    && !nav.tocText.equals(chapterTitle) && (docTitle.contains(nav.tocText)
+                    || Texts.empty(book) || book.matches("免费(?:小说)?"))) book = nav.tocText;
+            Matcher serial = SERIAL_HEADING.matcher(chapterTitle);
+            if (serial.find()) book = serial.group(1);
+            Matcher reading = READING_TITLE.matcher(docTitle);
+            if (reading.find()) book = reading.group(1);
+            if (Texts.empty(book) && docTitle.matches(".{1,80}\\s+\\S{2,12}(小说|书城|阅读网)"))
+                book = docTitle.substring(0, docTitle.lastIndexOf(' '));
+            for (Element label : doc.select("dt")) {
+                Element value = label.nextElementSibling();
+                if (value != null && "dd".equals(value.normalName()) && navText(label.text()).matches("书名|書名|book title")
+                        && !value.text().isEmpty() && value.text().length() <= 100) {
+                    book = value.text();
+                    break;
+                }
+            }
             if (meta.containsKey("og:novel:book_name")) book = meta.get("og:novel:book_name");
-            if (Texts.empty(book) && nav.tocText != null) book = nav.tocText;
+            if (rule != null && rule.bookTitleInChapter != null) book = Texts.or(Dom.value(doc, rule.bookTitleInChapter), book);
             r.chapter.bookTitle = cleanBookTitle(Texts.or(book, ""));
         }
         if (chapterOk) r.type = PageResult.Type.CHAPTER;
@@ -202,6 +254,48 @@ public final class HeuristicEngine {
     }
 
     // ------------------------------------------------------------------ metadata
+
+    /** A collected serial post can start with links to later installments and then contain several
+     * complete chapters itself. Match the next range against the prose, even in a newest-first index. */
+    private static void serialDirectory(Content content, String title, String url, Nav nav) {
+        Matcher heading = SERIAL_HEADING.matcher(title);
+        if (!heading.find()) return;
+        int first = Integer.parseInt(heading.group(2)), limit = Integer.parseInt(heading.group(3));
+        Map<Integer, String> installments = new HashMap<>();
+        int after = -1;
+        for (Element link : content.el.select("a[href]")) {
+            String label = link.text();
+            Matcher range = SERIAL_HEADING.matcher(label);
+            if (!range.find() || !range.group(1).equals(heading.group(1))) continue;
+            String target = abs(link, url);
+            int start = Integer.parseInt(range.group(2)), end = Integer.parseInt(range.group(3));
+            if (target == null || !Urls.sameSite(target, url) || Urls.normalize(target).equals(Urls.normalize(url))
+                    || start <= first || end < start || end > limit) continue;
+            int at = content.raw.indexOf(label);
+            if (at < 0 || at > 2000) continue;
+            if (installments.containsKey(start) && !target.equals(installments.get(start))) return;
+            installments.put(start, target);
+            after = Math.max(after, at + label.length());
+        }
+        if (installments.size() < 2) return;
+        String prefix = content.raw.substring(0, after);
+        // A directory after the story must never truncate the chapter.
+        if (Texts.chapterTitleStart(prefix) >= 0 || prefix.matches("(?s).*[。！？].*")) return;
+        String story = content.raw.substring(after).replaceFirst("^[\\s\\u0001]*[A-Za-z]{1,8}>", "");
+        int last = first - 1;
+        for (String line : story.split("\\n")) {
+            String text = Texts.trim(line);
+            if (text.length() > 70 || Texts.chapterTitleStart(text) != 0) continue;
+            int ordinal = Texts.chapterNumber(text);
+            if (ordinal == last + 1) last = ordinal;
+        }
+        if (last < first || !installments.containsKey(last + 1)) return;
+        content.raw = story;
+        if (nav.next == null && !nav.nextOffsite) {
+            nav.next = installments.get(last + 1);
+            nav.hasNext = nav.hasChapterNav = true;
+        }
+    }
 
     private static Map<String, String> metas(Document doc) {
         Map<String, String> m = new HashMap<>();
@@ -404,7 +498,7 @@ public final class HeuristicEngine {
         String next, prev, toc, tocText;
         /** First "next"-type link regardless of meaning; on a list page this is the list's next page. */
         String rawNext;
-        boolean nextInChapter, hasNext, hasPrev, hasChapterNav, hasPageNav, tocFromLink, byRule;
+        boolean nextInChapter, hasNext, hasPrev, hasChapterNav, hasPageNav, tocFromLink, tocGuessed, byRule;
         /** A next control exists but points at another site (ad hijack): the real link is unknown. */
         boolean nextOffsite;
     }
@@ -453,6 +547,12 @@ public final class HeuristicEngine {
             String label = a.text();
             if (Texts.trim(label).isEmpty()) label = Texts.or(a.attr("aria-label"), a.attr("title"));
             String t = navText(label);
+            if (t.matches("[0-9]{1,3}") && a.parent() != null
+                    && Dom.idClass(a.parent()).contains("page")) {
+                String numbered = abs(a, url);
+                if (numbered != null && Urls.sameChapter(url, numbered)
+                        && Integer.toString(Urls.pageNo(numbered)).equals(t)) nextPage = numbered;
+            }
             if (t.length() > 24) continue;
             String rel = a.attr("rel");
             boolean isNext = NEXT.matcher(t).matches() || "next".equalsIgnoreCase(rel) || NAV_ID.matcher(a.id()).matches();
@@ -496,7 +596,7 @@ public final class HeuristicEngine {
 
         if (rule != null) {
             String v = link(doc, rule.next, url);
-            if (v != null) {
+            if (v != null && (SiteRule.USER.equals(rule.source) || !(nextPage != null && Urls.sameChapter(url, nextPage)))) {
                 n.next = v;
                 n.hasNext = n.hasChapterNav = n.byRule = true;
             }
@@ -521,15 +621,17 @@ public final class HeuristicEngine {
         }
         if (n.prev == null && vars[1] != null) n.prev = Urls.resolve(url, vars[1]);
         if (n.toc == null && vars[2] != null) n.toc = Urls.resolve(url, vars[2]);
-        if (n.toc == null) {
-            String[] crumb = htmlBreadcrumb(doc, url);
-            if (crumb == null && vars[3] != null) crumb = new String[]{vars[3], vars[4]};
-            if (crumb != null) {
-                n.toc = crumb[0];
-                n.tocText = crumb[1];
-            }
+        String[] crumb = htmlBreadcrumb(doc, url);
+        if (crumb == null && vars[3] != null) crumb = new String[]{vars[3], vars[4]};
+        if (crumb != null && Urls.sameSite(url, crumb[0])) {
+            if (n.toc == null) n.toc = crumb[0];
+            n.tocText = crumb[1];
         }
-        if (n.toc == null) n.toc = guessTocUrl(url);
+        if (n.toc == null) {
+            n.toc = guessTocUrl(url);
+            n.tocGuessed = n.toc != null;
+        }
+        if (n.next == null && n.hasNext && !n.nextOffsite) n.next = numberedChapterTarget(doc, url);
 
         String tocKey = n.toc == null ? "" : Urls.normalize(n.toc);
         if (n.toc != null && n.tocText == null) {
@@ -538,10 +640,16 @@ public final class HeuristicEngine {
                 String href = abs(a, url);
                 if (href == null || !Urls.normalize(href).equals(tocKey)) continue;
                 String t = Texts.trim(a.text());
-                if (t.isEmpty() || t.length() > 40 || TOC.matcher(navText(t)).matches()) continue;
+                String label = navText(t);
+                if (t.isEmpty() || t.length() > 60 || TOC.matcher(label).matches()
+                        || HOME.matcher(label).matches() || PREV.matcher(label).matches() || NEXT.matcher(label).matches()) continue;
                 n.tocText = t;
                 break;
             }
+        }
+        if (n.next != null && !Urls.sameSite(n.next, url)) {
+            n.nextOffsite = true;
+            n.next = null;
         }
         if (n.next != null) {
             String k = Urls.normalize(n.next);
@@ -552,7 +660,38 @@ public final class HeuristicEngine {
             if (k.equals(curKey) || k.equals(tocKey)) n.prev = null;
         }
         n.nextInChapter = n.next != null && Urls.sameChapter(url, n.next);
+        if (n.next != null && n.next.equals(nextPage) && Urls.sameSite(url, n.next)) {
+            String path = Urls.path(url), nextPath = Urls.path(n.next);
+            // /books/891.html -> /books/891/2.html: a numbered page under the chapter's own stem.
+            int dot = path.lastIndexOf('.');
+            if (dot > path.lastIndexOf('/') && nextPath.equals(path.substring(0, dot) + "/2" + path.substring(dot)))
+                n.nextInChapter = true;
+            // /891.html is the book's page, /891_1.html is its first chapter. Here the suffix numbers chapters.
+            if (n.nextInChapter && prevPage != null && Urls.sameSite(url, prevPage)
+                    && path.matches(".*_1\\.\\w+") && Urls.path(prevPage).equals(path.replaceFirst("_1(?=\\.)", "")))
+                n.nextInChapter = false;
+        }
         return n;
+    }
+
+    /** Reader with a numeric /book/chapter route and a scripted next button. The container
+     * must identify both this book and this chapter before its next ID can be used. */
+    private static String numberedChapterTarget(Document doc, String url) {
+        String path = Urls.path(url);
+        Matcher route = Pattern.compile("/(\\d+)/(\\d+)$").matcher(path);
+        if (!route.find()) return null;
+        for (Element e : doc.select("[data-next-chapter-id],[data-next-id],[data-npid]")) {
+            String book = Texts.or(e.attr("data-book-id"), e.attr("data-bid"));
+            if (!book.equals(route.group(1))) continue;
+            String current = Texts.or(e.attr("data-chapter-id"), e.attr("data-pid"));
+            String ordinal = Texts.or(e.attr("data-chapter-number"), e.attr("data-pidnumber"));
+            String query = Urls.query(url);
+            boolean byOrdinal = query.matches("(?i)isnum=(1|true)") && route.group(2).equals(ordinal);
+            if (!current.matches("\\d+") || !(byOrdinal || (query.isEmpty() && route.group(2).equals(current)))) continue;
+            String next = Texts.or(e.attr("data-next-chapter-id"), Texts.or(e.attr("data-next-id"), e.attr("data-npid")));
+            if (next.matches("[1-9]\\d{0,19}") && !next.equals(current)) return Urls.resolve(url, next);
+        }
+        return null;
     }
 
     private static String link(Document doc, String selector, String url) {
@@ -588,6 +727,7 @@ public final class HeuristicEngine {
     private static final class Content {
         Element el;
         String raw;
+        List<String> glyphs = new ArrayList<>();
         boolean byRule;
     }
 
@@ -624,14 +764,34 @@ public final class HeuristicEngine {
             }
         }
         if (c.el == null) return null;
+        if (!c.byRule && c.el.hasAttr("data-id")) {
+            Element group = c.el.parent();
+            if (group != null && POS_HINT.matcher(Dom.idClass(group)).find() && orderParagraphGroups(group)) c.el = group;
+        }
         int structural = c.el.select("br,p").size();
         StringBuilder sb = new StringBuilder();
-        walk(c.el, sb, structural < 3, true);
+        walk(c.el, sb, structural < 3, true, c.glyphs);
         String raw = sb.toString();
         // source line wraps inside a paragraph: drop between CJK, space otherwise
         raw = raw.replaceAll("(?<=[^\\x00-\\x7f])\\u0001(?=[^\\x00-\\x7f])", "").replace('\u0001', ' ');
         c.raw = raw;
         return c;
+    }
+
+    /** Reassemble paragraph groups only when their IDs are a complete zero-based permutation. */
+    private static boolean orderParagraphGroups(Element group) {
+        int count = group.childrenSize();
+        if (count < 3 || count > 2000 || !group.ownText().isEmpty() || group.selectFirst("a") != null) return false;
+        Element[] ordered = new Element[count];
+        for (Element part : group.children()) {
+            String id = part.attr("data-id");
+            if (!id.matches("\\d{1,4}") || part.selectFirst("p") == null) return false;
+            int index = Integer.parseInt(id);
+            if (index >= count || ordered[index] != null) return false;
+            ordered[index] = part;
+        }
+        for (Element part : ordered) group.appendChild(part);
+        return true;
     }
 
     /** {own text weighted length, link text weighted length, structural breaks}. */
@@ -670,10 +830,14 @@ public final class HeuristicEngine {
 
     private static boolean isJunkBlock(Element e) {
         String ic = Dom.idClass(e).trim();
-        return !ic.isEmpty() && JUNK_BLOCK.matcher(ic).find();
+        if (ic.isEmpty()) return false;
+        if (JUNK_BLOCK.matcher(ic).find()) return true;
+        return (ic.contains("info") && e.text().matches("\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}.*作者.*"))
+                || (ic.contains("page") && e.childrenSize() > 0 && e.text().matches("[\\s\\d【】\\[\\]]+"))
+                || (ic.contains("page") && e.text().matches("^上一[章节].*下一[章节].*"));
     }
 
-    private void walk(Node node, StringBuilder sb, boolean newlineIsBreak, boolean root) {
+    private void walk(Node node, StringBuilder sb, boolean newlineIsBreak, boolean root, List<String> glyphs) {
         if (node instanceof TextNode) {
             String t = ((TextNode) node).getWholeText();
             if (newlineIsBreak) sb.append(t);
@@ -683,6 +847,11 @@ public final class HeuristicEngine {
         if (!(node instanceof Element)) return;
         Element e = (Element) node;
         String tag = e.normalName();
+        if ("span".equals(tag) && "没有了".equals(e.ownText()) && e.parent() != null) {
+            for (Element sibling : e.parent().children()) {
+                if ("a".equals(sibling.normalName()) && TOC.matcher(navText(sibling.text())).matches()) return;
+            }
+        }
         switch (tag) {
             case "br":
             case "hr":
@@ -691,7 +860,10 @@ public final class HeuristicEngine {
             case "select":
             case "button":
             case "input":
+                return;
             case "img":
+                appendGlyph(e, sb, glyphs);
+                return;
             case "label":
             case "nav":
             case "footer":
@@ -710,8 +882,30 @@ public final class HeuristicEngine {
         if (!root && isJunkBlock(e)) return;
         boolean block = Dom.BLOCK.contains(tag);
         if (block) sb.append('\n');
-        for (Node c : e.childNodes()) walk(c, sb, newlineIsBreak, false);
+        for (Node c : e.childNodes()) walk(c, sb, newlineIsBreak, false, glyphs);
         if (block) sb.append('\n');
+    }
+
+    private static final Pattern GLYPH_PATH = Pattern.compile("(?i)/(?:fonts?|glyphs?|characters?|chars?)/[^/]+\\.(?:png|gif|webp|jpe?g)$");
+
+    private static void appendGlyph(Element img, StringBuilder out, List<String> glyphs) {
+        if (!(img.previousSibling() instanceof TextNode || img.nextSibling() instanceof TextNode
+                || (img.parent() != null && "p".equals(img.parent().normalName())))) return;
+        String src = imgSrc(img);
+        if (src == null || !Urls.sameSite(img.baseUri(), src)) return;
+        String alt = img.attr("alt").trim();
+        if (GLYPH_PATH.matcher(Urls.path(src)).find()
+                || img.attr("style").matches("(?i).*\\b(?:width|height)\\s*:\\s*1em\\b.*")) {
+            int at = glyphs.indexOf(src);
+            if (at < 0) {
+                if (glyphs.size() >= 6400) return;
+                at = glyphs.size();
+                glyphs.add(src);
+            }
+            out.append('\uFFFC').append((char) (0xE000 + at));
+        } else if (alt.length() == 1 && Texts.isCjk(alt.charAt(0))) {
+            out.append(alt);
+        }
     }
 
     /** @return {chapter title, book title guessed from the same sources (may be empty)}. */
@@ -752,7 +946,17 @@ public final class HeuristicEngine {
                     if (href != null && !Urls.normalize(href).equals(self)) continue;
                 }
                 if (Texts.isChapterTitle(t)) {
-                    title = t;
+                    int at = Texts.chapterTitleStart(t);
+                    title = t.substring(at).trim();
+                    if (fromTitle != null && title.startsWith(fromTitle) && !fromTitle.isEmpty()
+                            && title.substring(fromTitle.length()).matches("[\\(\\uFF08](?:旧版|新版)[\\)\\uFF09]")) title = fromTitle;
+                    break;
+                }
+                // An unnumbered heading alongside the book's H1 is often the chapter heading.
+                if (firstHeading != null && TITLE_HINT.matcher(Dom.idClass(e)).find()
+                        && !t.equals(firstHeading) && docTitle.contains(ContentCleaner.stripPageMark(t))) {
+                    title = ContentCleaner.stripPageMark(t);
+                    book = firstHeading;
                     break;
                 }
                 if (firstHeading == null && e.normalName().equals("h1")) firstHeading = t;
@@ -764,14 +968,28 @@ public final class HeuristicEngine {
             // "<heading><sep>Book<sep>Site" where the heading itself contains a separator ("Prologue——Mirror"):
             // splitting blindly would take a piece of the heading for the book
             String dt = Texts.trim(docTitle);
-            if (fromTitle == null && title.length() >= 2 && dt.startsWith(title) && TITLE_SPLIT.matcher(title).find()) {
+            if (title.length() >= 2 && dt.startsWith(title) && TITLE_SPLIT.matcher(title).find()) {
                 for (String part : TITLE_SPLIT.split(dt.substring(title.length()))) {
                     if (Texts.trim(part).isEmpty()) continue;
                     book = part;
                     break;
                 }
             }
+            for (int i = 1; i < seg.length; i++) {
+                if (seg[i].trim().equals(title) || (firstHeading != null && seg[i].trim().equals(firstHeading))) {
+                    book = seg[i - 1];
+                    break;
+                }
+            }
+            if (firstHeading != null && !firstHeading.equals(title) && docTitle.contains(firstHeading)
+                    && !Texts.isChapterTitle(firstHeading)) book = firstHeading;
+            if (docTitle.startsWith(title + " ") && seg.length > 1) {
+                String trailing = seg[0].substring(Math.min(title.length(), seg[0].length())).trim();
+                if (!trailing.isEmpty() && !trailing.matches("\\d+")) book = trailing;
+            }
         }
+        book = book.trim().replaceFirst("^(.{2,})\\s+\\1$", "$1");
+        if (SERIAL_HEADING.matcher(title).find()) title = AUTHOR_CN.matcher(title).replaceFirst("").trim();
         return new String[]{title, Texts.trim(book)};
     }
 

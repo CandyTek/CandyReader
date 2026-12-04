@@ -337,6 +337,8 @@ public class BrowserActivity extends Activity {
         starUrl = null;
         siteIconKey = null;
         if (cur != null) refreshUi();
+        if (cur != null && urlBox.hasFocus() && !SearchEngines.current().id.equals(suggestEngine))
+            updateSuggestions();
     }
 
     @Override
@@ -590,11 +592,7 @@ public class BrowserActivity extends Activity {
         if (Tab.isOfflinePage(input)) return input;
         String url = Urls.fromInput(input);
         if (url != null) return url;
-        try {
-            return searchUrl().replace("%s", URLEncoder.encode(input, "UTF-8"));
-        } catch (Exception e) {
-            return null;
-        }
+        return SearchEngines.queryUrl(SearchEngines.current().url, input);
     }
 
     private void go(String input) {
@@ -605,10 +603,6 @@ public class BrowserActivity extends Activity {
         cur.lastActive = System.currentTimeMillis();
         refreshUi();
         cur.web.requestFocus();
-    }
-
-    private static String searchUrl() {
-        return SearchEngines.searchUrl();
     }
 
     private boolean goBack(boolean mayFinish) {
@@ -830,12 +824,13 @@ public class BrowserActivity extends Activity {
 
         if (editing || (isHome && !cur.incognito)) {
             // where a search is typed, the icon is the engine it goes to; a tap on it switches engines
-            String key = "e:" + SearchEngines.current();
+            SearchEngines.Engine engine = SearchEngines.current();
+            String key = "e:" + engine.id;
             if (!key.equals(siteIconKey)) {
                 siteIconKey = key;
                 siteIcon.setImageTintList(null);
-                siteIcon.setImageBitmap(SearchEngines.icon(SearchEngines.current(), App.dp(40)));
-                siteIcon.setContentDescription(getString(R.string.pref_search_engine) + ": " + SearchEngines.name(this));
+                siteIcon.setImageBitmap(SearchEngines.icon(this, engine, App.dp(40)));
+                siteIcon.setContentDescription(getString(R.string.pref_search_engine) + ": " + engine.label(this));
             }
         } else {
             int icon, tint = getColor(R.color.text_secondary);
@@ -947,7 +942,7 @@ public class BrowserActivity extends Activity {
         search.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.surface)));
         search.setPadding(App.dp(14), 0, App.dp(20), 0);
         android.graphics.drawable.BitmapDrawable engine = new android.graphics.drawable.BitmapDrawable(getResources(),
-                SearchEngines.icon(SearchEngines.current(), App.dp(44)));
+                SearchEngines.icon(this, SearchEngines.current(), App.dp(44)));
         engine.setBounds(0, 0, App.dp(22), App.dp(22));
         search.setCompoundDrawablesRelative(engine, null, null, null);
         search.setCompoundDrawablePadding(App.dp(10));
@@ -1100,6 +1095,7 @@ public class BrowserActivity extends Activity {
     /** Rows of {kind, title, value}: c = clipboard, q = search for the text, s = search suggestion, b / h = page. */
     private final List<String[]> suggestions = new ArrayList<>();
     private int suggestSeq;
+    private String suggestEngine;
 
     private final BaseAdapter suggestAdapter = new BaseAdapter() {
         @Override
@@ -1185,6 +1181,8 @@ public class BrowserActivity extends Activity {
     private void updateSuggestions() {
         final String text = urlBox.getText().toString().trim();
         final int seq = ++suggestSeq;
+        final String engine = SearchEngines.current().id;
+        suggestEngine = engine;
         final boolean blank = text.isEmpty() || text.equals(cur.address());
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         final boolean hasClip = blank && cm.hasPrimaryClip() && cm.getPrimaryClipDescription() != null
@@ -1203,7 +1201,7 @@ public class BrowserActivity extends Activity {
             }
             postSuggestions(seq, out);
             if (!online) return;
-            List<String> words = searchSuggestions(text);
+            List<String> words = searchSuggestions(engine, text);
             if (words.isEmpty()) return;
             final List<String[]> merged = new ArrayList<>(out);
             int at = Math.min(1, merged.size()), n = 0;
@@ -1225,10 +1223,10 @@ public class BrowserActivity extends Activity {
     }
 
     /** Completions from the selected search engine (OpenSearch suggestion format). */
-    private static List<String> searchSuggestions(String text) {
+    private static List<String> searchSuggestions(String engine, String text) {
         List<String> out = new ArrayList<>();
         String api;
-        switch (App.prefs().getString("search_engine", "bing")) {
+        switch (engine) {
             case "baidu": api = "https://suggestion.baidu.com/su?action=opensearch&ie=utf-8&wd=%s"; break;
             case "google": api = "https://suggestqueries.google.com/complete/search?client=firefox&q=%s"; break;
             case "ddg": api = "https://duckduckgo.com/ac/?type=list&q=%s"; break;
@@ -1344,11 +1342,31 @@ public class BrowserActivity extends Activity {
     private TextView testBadge;
     private String testBadgeHost;
 
-    private void markSite(int state) {
-        SiteTests.mark(cur.url, state);
+    private enum SiteMark {
+        VERIFIED(SiteTests.PASS, R.drawable.ic_shield, R.string.site_test_pass, R.string.site_test_badge_pass,
+                R.string.site_test_marked_pass, 0xFF2E7D5B),
+        FAILED(SiteTests.FAIL, R.drawable.ic_close, R.string.site_test_fail, R.string.site_test_badge_fail,
+                R.string.site_test_marked_fail, 0xFFC0392B),
+        NON_NOVEL(SiteTests.NON_NOVEL, R.drawable.ic_globe, R.string.site_test_non_novel,
+                R.string.site_test_badge_non_novel, R.string.site_test_marked_non_novel, 0xFF546E7A);
+
+        final int state, icon, action, label, message, color;
+
+        SiteMark(int state, int icon, int action, int label, int message, int color) {
+            this.state = state;
+            this.icon = icon;
+            this.action = action;
+            this.label = label;
+            this.message = message;
+            this.color = color;
+        }
+    }
+
+    private void toggleSiteMark(SiteMark mark) {
+        boolean remove = SiteTests.state(cur.url) == mark.state;
+        SiteTests.mark(cur.url, remove ? SiteTests.NONE : mark.state);
         testBadgeHost = null;
-        App.toast(getString(state == SiteTests.PASS ? R.string.site_test_marked_pass
-                : state == SiteTests.FAIL ? R.string.site_test_marked_fail : R.string.site_test_unmarked));
+        App.toast(getString(remove ? R.string.site_test_unmarked : mark.message));
     }
 
     /** The floating mark in the top right corner of a page whose site has a verdict. Called from refreshUi. */
@@ -1357,7 +1375,11 @@ public class BrowserActivity extends Activity {
         if (testBadge != null && host.equals(testBadgeHost)) return;
         testBadgeHost = host;
         int st = host.isEmpty() ? SiteTests.NONE : SiteTests.state(host);
-        if (st == SiteTests.NONE) {
+        SiteMark mark = null;
+        for (SiteMark candidate : SiteMark.values()) {
+            if (candidate.state == st) mark = candidate;
+        }
+        if (mark == null) {
             if (testBadge != null) testBadge.setVisibility(View.GONE);
             return;
         }
@@ -1374,8 +1396,8 @@ public class BrowserActivity extends Activity {
             lp.setMargins(0, App.dp(8), App.dp(8), 0);
             ((FrameLayout) webHolder.getParent()).addView(testBadge, lp);
         }
-        testBadge.setText(st == SiteTests.PASS ? R.string.site_test_badge_pass : R.string.site_test_badge_fail);
-        testBadge.setBackgroundTintList(ColorStateList.valueOf(st == SiteTests.PASS ? 0xE62E7D5B : 0xE6C0392B));
+        testBadge.setText(mark.label);
+        testBadge.setBackgroundTintList(ColorStateList.valueOf((mark.color & 0x00FFFFFF) | 0xE6000000));
         testBadge.setVisibility(View.VISIBLE);
     }
 
@@ -1390,15 +1412,13 @@ public class BrowserActivity extends Activity {
         final Runnable[] fill = new Runnable[1];
         fill[0] = () -> {
             box.removeAllViews();
-            int[] states = {SiteTests.PASS, SiteTests.FAIL};
-            int[] names = {R.string.site_test_badge_pass, R.string.site_test_badge_fail};
-            for (int i = 0; i < 2; i++) {
-                List<SiteTests.Entry> list = SiteTests.list(states[i]);
+            for (SiteMark mark : SiteMark.values()) {
+                List<SiteTests.Entry> list = SiteTests.list(mark.state);
                 TextView head = new TextView(this);
-                head.setText(getString(names[i]) + " (" + list.size() + ")");
+                head.setText(getString(mark.label) + " (" + list.size() + ")");
                 head.setTextSize(13);
                 head.setTypeface(Typeface.DEFAULT_BOLD);
-                head.setTextColor(states[i] == SiteTests.PASS ? 0xFF2E7D5B : 0xFFC0392B);
+                head.setTextColor(mark.color);
                 head.setPadding(App.dp(12), App.dp(12), App.dp(12), App.dp(4));
                 box.addView(head);
                 for (final SiteTests.Entry e : list) {
@@ -1528,10 +1548,9 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_power, R.string.exit, false, true, this::finish));
         if (BuildConfig.DEBUG) {
             final int st = page ? SiteTests.state(cur.url) : SiteTests.NONE;
-            items.add(new Item(R.drawable.ic_shield, R.string.site_test_pass, st == SiteTests.PASS, page,
-                    () -> markSite(st == SiteTests.PASS ? SiteTests.NONE : SiteTests.PASS)));
-            items.add(new Item(R.drawable.ic_close, R.string.site_test_fail, st == SiteTests.FAIL, page,
-                    () -> markSite(st == SiteTests.FAIL ? SiteTests.NONE : SiteTests.FAIL)));
+            for (SiteMark mark : SiteMark.values()) {
+                items.add(new Item(mark.icon, mark.action, st == mark.state, page, () -> toggleSiteMark(mark)));
+            }
             items.add(new Item(R.drawable.ic_copy, R.string.site_test_lists, false, true, this::showSiteTests));
         }
 

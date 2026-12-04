@@ -1,90 +1,187 @@
 package com.rc.novelreader.browser;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
-import android.view.Gravity;
+import android.graphics.drawable.BitmapDrawable;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
-import android.widget.EditText;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckedTextView;
 import android.widget.ListPopupWindow;
-import android.widget.TextView;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.util.Urls;
 
-/**
- * The search engines the address bar can use (pref "search_engine", the same list as in the settings) and the
- * drop-down under the engine's icon that switches between them.
- *
- * The icon is the site icon the browser already has from a visit to the engine, else a letter on a colour:
- * nothing is fetched for it.
- */
-final class SearchEngines {
-    private SearchEngines() {
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+public final class SearchEngines {
+    private SearchEngines() {}
+
+    static final class Engine {
+        final String id, name, url;
+        final int builtin;
+
+        Engine(String id, String name, String url, int builtin) {
+            this.id = id;
+            this.name = name;
+            this.url = url;
+            this.builtin = builtin;
+        }
+
+        String label(Context c) {
+            return builtin < 0 ? name : c.getString(builtin);
+        }
     }
 
-    private static final String[] IDS = {"bing", "baidu", "google", "ddg", "sogou", "custom"};
-    private static final String[] URLS = {"https://www.bing.com/search?q=%s", "https://www.baidu.com/s?wd=%s",
-            "https://www.google.com/search?q=%s", "https://duckduckgo.com/?q=%s", "https://www.sogou.com/web?query=%s"};
-    private static final String[] LETTERS = {"B", "百", "G", "D", "搜"};
-    private static final int[] COLORS = {0xFF0E8A8A, 0xFF3A5BD9, 0xFF4A8AF4, 0xFFDE5833, 0xFFF0782A, 0xFF6B5B95};
+    private static final Engine[] BUILTINS = {
+            new Engine("bing", null, "https://www.bing.com/search?q=%s", R.string.engine_bing),
+            new Engine("baidu", null, "https://www.baidu.com/s?wd=%s", R.string.engine_baidu),
+            new Engine("google", null, "https://www.google.com/search?q=%s", R.string.engine_google),
+            new Engine("ddg", null, "https://duckduckgo.com/?q=%s", R.string.engine_ddg),
+            new Engine("sogou", null, "https://www.sogou.com/web?query=%s", R.string.engine_sogou)
+    };
+    private static final String SELECTED = "search_engine", CUSTOMS = "search_engines";
+    private static final LinkedHashMap<String, Engine> entries = new LinkedHashMap<>();
+    private static String loaded;
 
-    static String current() {
-        String id = App.prefs().getString("search_engine", IDS[0]);
-        return index(id) < 0 ? IDS[0] : id;
+    static boolean validTemplate(String template) {
+        if (!template.contains("%s")) return false;
+        try {
+            URI uri = new URI(template.replace("%s", "query"));
+            return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                    && !uri.toURL().getHost().isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
-    private static int index(String id) {
-        for (int i = 0; i < IDS.length; i++) if (IDS[i].equals(id)) return i;
-        return -1;
+    static String queryUrl(String template, String words) {
+        try {
+            // %20 works in both a query parameter and a path segment.
+            String encoded = URLEncoder.encode(words, "UTF-8").replace("+", "%20");
+            return template.replace("%s", encoded);
+        } catch (UnsupportedEncodingException impossible) {
+            throw new AssertionError(impossible);
+        }
     }
 
-    private static String custom() {
-        String c = App.prefs().getString("search_custom", "").trim();
-        return c.contains("%s") && c.startsWith("http") ? c : null;
+    // Main thread. Comparing the stored string also picks up a restored backup without parsing on progress ticks.
+    private static void load() {
+        SharedPreferences prefs = App.prefs();
+        String raw = prefs.getString(CUSTOMS, "");
+        if (raw.equals(loaded) && !prefs.contains("search_custom")) return;
+        loaded = raw;
+        entries.clear();
+        for (Engine e : BUILTINS) entries.put(e.id, e);
+        if (!raw.isEmpty()) {
+            try {
+                JSONArray rows = new JSONArray(raw);
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject row = rows.optJSONObject(i);
+                    if (row == null) continue;
+                    String id = row.optString("id"), name = row.optString("name"), url = row.optString("url");
+                    if (!id.isEmpty() && !entries.containsKey(id) && !name.isEmpty() && validTemplate(url))
+                        entries.put(id, new Engine(id, name, url, -1));
+                }
+            } catch (JSONException ignored) {}
+        }
+        if (prefs.contains("search_custom")) {
+            String old = prefs.getString("search_custom", "").trim();
+            if (validTemplate(old) && !entries.containsKey("custom"))
+                entries.put("custom", new Engine("custom", Urls.host(old.replace("%s", "query")), old, -1));
+            persist(prefs.edit().remove("search_custom"));
+        }
     }
 
-    /** The address a search goes to, with %s where the words belong. */
-    static String searchUrl() {
-        int i = index(current());
-        if (i < URLS.length) return URLS[i];
-        String c = custom();
-        return c == null ? URLS[0] : c;
+    private static void persist(SharedPreferences.Editor editor) {
+        JSONArray rows = new JSONArray();
+        for (Engine e : entries.values()) {
+            if (e.builtin >= 0) continue;
+            try {
+                rows.put(new JSONObject().put("id", e.id).put("name", e.name).put("url", e.url));
+            } catch (JSONException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+        }
+        loaded = rows.toString();
+        editor.putString(CUSTOMS, loaded).apply();
     }
 
-    private static String name(Context c, int i) {
-        return c.getResources().getStringArray(R.array.search_engine_names)[i];
+    static List<Engine> all() {
+        load();
+        return new ArrayList<>(entries.values());
     }
 
-    static String name(Context c) {
-        return name(c, index(current()));
+    static Engine current() {
+        load();
+        Engine selected = entries.get(App.prefs().getString(SELECTED, BUILTINS[0].id));
+        return selected == null ? BUILTINS[0] : selected;
     }
 
-    static Bitmap icon(String id, int size) {
-        int i = Math.max(0, index(id));
-        String url = i < URLS.length ? URLS[i] : custom();
-        Bitmap have = url == null ? null : Favicons.get(url);
+    public static String name(Context c) {
+        return current().label(c);
+    }
+
+    static void select(Engine e) {
+        App.prefs().edit().putString(SELECTED, e.id).apply();
+    }
+
+    static void save(String id, String name, String url) {
+        load();
+        if (id == null) id = UUID.randomUUID().toString();
+        else if (!entries.containsKey(id) || entries.get(id).builtin >= 0) return;
+        entries.put(id, new Engine(id, name, url, -1));
+        persist(App.prefs().edit());
+    }
+
+    static void remove(String id) {
+        Engine selected = current();
+        Engine e = entries.get(id);
+        if (e == null || e.builtin >= 0) return;
+        SharedPreferences.Editor editor = App.prefs().edit();
+        if (selected.id.equals(id)) editor.putString(SELECTED, BUILTINS[0].id);
+        entries.remove(id);
+        persist(editor);
+    }
+
+    static Bitmap icon(Context context, Engine e, int size) {
+        Bitmap have = Favicons.get(e.url);
         if (have != null) return have;
-        String letter;
-        if (i < LETTERS.length) letter = LETTERS[i];
-        else {
-            String host = url == null ? "" : Urls.host(url);
-            if (host.startsWith("www.")) host = host.substring(4);
-            letter = host.isEmpty() ? "?" : host.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
+        String name = e.label(context);
+        String letter = name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
+        int color;
+        switch (e.id) {
+            case "bing": color = 0xFF0E8A8A; break;
+            case "baidu": color = 0xFF3A5BD9; break;
+            case "google": color = 0xFF4A8AF4; break;
+            case "ddg": color = 0xFFDE5833; break;
+            case "sogou": color = 0xFFF0782A; break;
+            default: color = 0xFF6B5B95;
         }
         Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(COLORS[i]);
+        p.setColor(color);
         c.drawCircle(size / 2f, size / 2f, size / 2f, p);
         p.setColor(0xFFFFFFFF);
         p.setTypeface(Typeface.DEFAULT_BOLD);
@@ -95,85 +192,45 @@ final class SearchEngines {
         return b;
     }
 
-    /** The drop-down under the icon: every engine with its icon, the one in use ticked. */
-    static void pick(final Activity a, View anchor, final Runnable changed) {
-        final ListPopupWindow pop = new ListPopupWindow(a);
-        final String now = current();
+    static void pick(Activity a, View anchor, Runnable changed) {
+        ListPopupWindow pop = new ListPopupWindow(a);
+        List<Engine> engines = all();
+        Engine selected = current();
         pop.setAnchorView(anchor);
-        pop.setWidth(App.dp(216));
+        pop.setWidth(App.dp(248));
         pop.setModal(true);
         pop.setInputMethodMode(ListPopupWindow.INPUT_METHOD_NOT_NEEDED);
-        pop.setAdapter(new BaseAdapter() {
+        // The manager stays within reach even when the list is long.
+        Button manage = new Button(a, null, android.R.attr.borderlessButtonStyle);
+        manage.setText(R.string.manage_engines);
+        manage.setOnClickListener(v -> {
+            pop.dismiss();
+            a.startActivity(new Intent(a, SearchEnginesActivity.class));
+        });
+        pop.setPromptPosition(ListPopupWindow.POSITION_PROMPT_BELOW);
+        pop.setPromptView(manage);
+        pop.setAdapter(new ArrayAdapter<Engine>(a, android.R.layout.simple_list_item_single_choice, engines) {
             @Override
-            public int getCount() {
-                return IDS.length;
-            }
-
-            @Override
-            public Object getItem(int position) {
-                return IDS[position];
-            }
-
-            @Override
-            public long getItemId(int position) {
-                return position;
-            }
-
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                LinearLayout row = new LinearLayout(a);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(App.dp(16), 0, App.dp(14), 0);
-                row.setMinimumHeight(App.dp(48));
-                ImageView icon = new ImageView(a);
-                icon.setImageBitmap(icon(IDS[position], App.dp(24)));
-                row.addView(icon, new LinearLayout.LayoutParams(App.dp(24), App.dp(24)));
-                TextView name = new TextView(a);
-                name.setText(name(a, position));
-                name.setTextSize(15);
-                name.setTextColor(a.getColor(R.color.text_primary));
-                name.setPadding(App.dp(14), 0, 0, 0);
-                row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                TextView tick = new TextView(a);
-                tick.setText(IDS[position].equals(now) ? "✓" : "");
-                tick.setTextSize(16);
-                tick.setTextColor(a.getColor(R.color.brand));
-                row.addView(tick);
+            public View getView(int position, View recycled, ViewGroup parent) {
+                CheckedTextView row = (CheckedTextView) (recycled == null
+                        ? a.getLayoutInflater().inflate(android.R.layout.simple_list_item_single_choice, parent, false) : recycled);
+                Engine e = getItem(position);
+                row.setText(e.label(a));
+                row.setSingleLine(true);
+                row.setEllipsize(TextUtils.TruncateAt.END);
+                row.setChecked(e == selected);
+                BitmapDrawable icon = new BitmapDrawable(a.getResources(), icon(a, e, App.dp(24)));
+                icon.setBounds(0, 0, App.dp(24), App.dp(24));
+                row.setCompoundDrawablesRelative(icon, null, null, null);
+                row.setCompoundDrawablePadding(App.dp(12));
                 return row;
             }
         });
         pop.setOnItemClickListener((p, v, pos, id) -> {
             pop.dismiss();
-            if (pos == IDS.length - 1 && custom() == null) {
-                askCustom(a, changed);
-                return;
-            }
-            App.prefs().edit().putString("search_engine", IDS[pos]).apply();
+            select(engines.get(pos));
             changed.run();
         });
         pop.show();
-    }
-
-    /** "Custom" without an address yet: ask for it here instead of sending the user to the settings. */
-    private static void askCustom(final Activity a, final Runnable changed) {
-        final EditText in = new EditText(a);
-        in.setSingleLine(true);
-        in.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        in.setHint("https://example.com/search?q=%s");
-        in.setText(App.prefs().getString("search_custom", ""));
-        LinearLayout box = new LinearLayout(a);
-        box.setPadding(App.dp(20), App.dp(8), App.dp(20), 0);
-        box.addView(in, new LinearLayout.LayoutParams(-1, -2));
-        new AlertDialog.Builder(a).setTitle(R.string.pref_search_custom).setMessage(R.string.pref_search_custom_sum).setView(box)
-                .setPositiveButton(R.string.ok, (d, w) -> {
-                    String c = in.getText().toString().trim();
-                    if (!c.contains("%s") || !c.startsWith("http")) {
-                        App.toast(a.getString(R.string.search_custom_bad));
-                        return;
-                    }
-                    App.prefs().edit().putString("search_custom", c).putString("search_engine", "custom").apply();
-                    changed.run();
-                })
-                .setNegativeButton(R.string.cancel, null).show();
     }
 }

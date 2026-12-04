@@ -20,6 +20,7 @@ import android.widget.TextView;
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Library;
+import com.rc.novelreader.net.RenderedPage;
 import com.rc.novelreader.net.WebFetcher;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.util.Urls;
@@ -38,8 +39,8 @@ import com.rc.novelreader.util.Urls;
 final class VerifyWindow {
     private VerifyWindow() {}
 
-    private static final String GRAB_JS = "(function(){var h=document.documentElement.outerHTML;"
-            + "return h.length>3000000?'':location.href+'\\n'+h})()";
+    private static final String GRAB_JS = "(function(){var h=" + RenderedPage.VISIBLE_PAGE + ";"
+            + "return h.length>3000000?'':h})()";
 
     /**
      * @param chapter the address is a chapter (else a chapter list)

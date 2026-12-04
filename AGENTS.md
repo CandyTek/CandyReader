@@ -9,9 +9,12 @@ pages on arbitrary sites, strips ads, and reads them in a native reader with a b
 - **Plain Java, framework views only.** No Kotlin, no AndroidX, no Compose, no view binding. Activities extend
   `android.app.Activity`; settings use the deprecated `PreferenceFragment` on purpose. Layouts are XML only for
   the big screens; dialogs, sheets and list rows are built in code.
-- **Two runtime dependencies: jsoup, and ZXing core for QR codes** (`com.google.zxing:core:3.3.3`, Apache 2.0,
+- **Base runtime dependencies: jsoup, and ZXing core for QR codes** (`com.google.zxing:core:3.3.3`, Apache 2.0,
   added at the owner's request on 2026-11-24; 3.3.x is the last line that runs on minSdk 23 without
-  desugaring, so do not bump it). Do not add libraries without asking. `org.json` and JUnit are test-only
+  desugaring, so do not bump it). The owner approved Tesseract4Android and its bundled simplified Chinese
+  model for `-PofflineOcr=true` and a second Chinese recognizer for `-PchineseOcr=true`
+  (PP-OCRv5 mobile on ncnn, with a small C++ JNI bridge). Each build retains original character images
+  in the book cache. See README for build switches. Do not add other libraries without asking. `org.json` and JUnit are test-only
   (Android provides `org.json` at runtime). **LeakCanary 2.14 is `debugImplementation` only** (owner's
   request, 2026-11-25): it brings Kotlin and AndroidX into the debug package, and none of that may reach a
   release or be called from the app's code.
@@ -72,9 +75,10 @@ adb -s 192.168.0.123:5555 install -r app/build/outputs/apk/debug/NovelSniffer-de
 ```
 
 The noise to filter from build output is the `source value 8` / deprecation warnings; anything else is real.
-Test results: `app/build/test-results/testDebugUnitTest/*.xml` (currently 47 tests in 8 classes).
+Test results: `app/build/test-results/testDebugUnitTest/*.xml`. The portable tests run alongside
+`VerifiedSitesTest`, whose case count depends on the local, Git-ignored captures.
 
-Two more layers run on a device (section 4): `sh tools/devtest.sh` (50 tests inside the app) and
+Two more layers run on a device (section 4): `sh tools/devtest.sh` (54 tests inside the app) and
 `python tools/smoke.py` (the app driven from the PC under hard conditions, with the leak report).
 
 ## 4. Test device
@@ -101,7 +105,7 @@ Two more layers run on a device (section 4): `sh tools/devtest.sh` (50 tests ins
 ### On-device tests (`app/src/androidTest`, `tools/devtest.sh`)
 
 ```sh
-sh tools/devtest.sh                                         # all 50, about five minutes
+sh tools/devtest.sh                                         # all 51, about five minutes
 sh tools/devtest.sh com.rc.novelreader.data.LibraryTest     # some classes, comma separated
 ```
 
@@ -197,10 +201,10 @@ Things that have gone wrong while driving:
 
 ### Site test record (debug builds)
 
-Behind `BuildConfig.DEBUG` (`buildFeatures.buildConfig` is on for this), the browser menu ends with three extra
-items: "Mark verified", "Mark failed" (tapping the active one again removes the mark) and "Test lists". The
-verdict is per primary domain (`Urls.registrable`, so `m.` and `www.` share one entry), stored by `SiteTests`; a page of a marked site shows a green "Verified" or red "Failed"
-badge in the top right corner (`BrowserActivity.refreshTestBadge`). It is a notebook for the owner's manual
+Behind `BuildConfig.DEBUG`, the browser menu offers "Mark verified", "Mark failed", "Mark as non-novel site"
+and "Test lists". Tapping the active mark again removes it. `SiteTests` stores one verdict per primary domain
+(`Urls.registrable`, so `m.` and `www.` share one entry). `BrowserActivity.refreshTestBadge` shows a green
+verified badge, a red failed badge or a blue-grey non-novel badge. It is a notebook for the owner's manual
 testing only: it must never influence sniffing, fetching or ad blocking (that would be a hard-coded site list).
 
 ### Replaying real pages through the engine
@@ -256,6 +260,7 @@ browser/
                          view on screen
   TabSwitcher.java       the two tab views made of those pictures: the grid and the swipe carousel
   SearchEngines.java     the engines of the pref "search_engine", their icon, the drop-down that switches
+  SearchEnginesActivity.java  named custom engines and default selection, opened from the picker or Settings
   ScanActivity.java      QR codes from the camera (framework Camera + TextureView) or a gallery picture
 
 reader/                  PageView (own typesetting: StaticLayout per paragraph, 3 chapter slots, modes
@@ -385,6 +390,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 - **Shown text is derived, cached text is raw.** `ReaderActivity.display()` = `FillerFilter.strip` (when on)
   then `TextRules.apply`; the result lives only in the `memory` cache. Offsets (progress, bookmarks, selection,
   speech) refer to the shown text. After changing a rule or the filter call `reprocess()`.
+- `PageView` keeps the same chapter character across window resizes and settings reflows, including when
+  the character moves into the middle of a page or a landscape spread. A committed turn or scroll updates it.
 - Settings are static fields of `ReaderPrefs`; change one, then call `ReaderActivity.changed()` (save,
   re-typeset keeping the position, window flags). Themes are addressed by key ("b0".."b4" flat, "a<file>" papers, "c..."
   the user's), never by index.
@@ -583,8 +590,10 @@ The answers are random per request, so the rule everywhere is: ask the same addr
 - Browser (`Tab.hijackedFrom`, novel hosts in strict mode only): a tapped same-site link whose navigation goes
   to another site is replaced by the link's own address; a server redirect from a same-site address to another
   site is re-requested up to 2 times, then allowed (a consistent redirect is the site's own: login, new domain).
-- A linked book becomes a normal one only inside `Library.refreshToc`, after a list containing the current
-  chapter has been merged. Nothing else may clear `linked` (doing so in `openFromDetail` froze books at the
+- A linked book becomes a normal one only inside `Library.refreshToc`, after a list containing the URL of its
+  first stored chapter has been merged. A guessed parent directory may hold unrelated books and cannot
+  identify one. A manual refresh can recover the contents link from that first chapter for older shelf entries.
+  Nothing else may clear `linked` (doing so in `openFromDetail` froze books at the
   chapters read so far; `Library.repair` re-links those at start-up).
 
 ### Readers that continue at the bottom of the page (no "next" link)
@@ -655,7 +664,8 @@ plain HTTP yields nothing usable. Whole-book caching is user-started (3 workers,
 
 ### Data
 
-- SQLite `novel.db`, **schema version 2**: `books`, `chapters`, `history` (with `visits`), `bookmarks`.
+- SQLite `novel.db`, **schema version 3**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`.
+  Shelf edits own a book's finished flag, rating and folder. Site refreshes must preserve them.
   A schema change needs a version bump and an `onUpgrade` step; `onCreate` must build the same result.
 - Chapter text lives in files, not the database. Books without a contents page are "linked" books chained
   through next links (`Library.appendLinked`); they must not adopt an arbitrary list as contents.
@@ -731,9 +741,10 @@ plain HTTP yields nothing usable. Whole-book caching is user-started (3 workers,
   repeat of a chapter that failed while fetched ahead, reload of a chapter that is already shown (old text kept
   on failure), a load that fails without any answer, "Open in browser", and the end-of-book refresh.
 - Recovery after a foreground death was run with `adb shell am crash com.rc.novelreader` (the reader came back
-  on its chapter above the restored browser; `run-as ... kill -9` is refused on that device). Not run: the
-  place inside a long chapter (`savePosition`), the browser dying in front (`browser_front`), and a real
-  WebView update.
+  on its chapter above the restored browser; `run-as ... kill -9` is refused on that device). The Android 13
+  reader also kept its chapter offset through rotation, display size and density changes, freeform resizing,
+  split screen and a subsequent force-stop/relaunch. The browser dying in front (`browser_front`) and a
+  real WebView update have not been exercised.
 - `Urls.normalize` leaves the port out, so two sites on one host that differ only in the port are one site to
   the library (same books, same cached chapters). Left as it is: changing the key would orphan the books
   users have. The chaos server serves its book under another number for this reason.

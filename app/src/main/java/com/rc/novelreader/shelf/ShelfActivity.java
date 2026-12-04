@@ -46,6 +46,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
 
     private final List<Book> books = new ArrayList<>();
     private BaseAdapter adapter;
+    private ShelfCategories categories;
+    private boolean hasShelfBooks;
     private TextView status, empty;
     private EditText search;
     private boolean checking;
@@ -63,6 +65,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
         empty = findViewById(R.id.empty);
         search = findViewById(R.id.search);
         GridView grid = findViewById(R.id.grid);
+        categories = new ShelfCategories(this, this::reload);
+        empty.setOnClickListener(v -> categories.clear());
 
         adapter = new BaseAdapter() {
             @Override
@@ -87,9 +91,15 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 ((TextView) v.findViewById(R.id.title)).setText((b.pinned ? "📌 " : "") + b.title);
                 String sub;
                 if (b.chapterCount == 0) sub = getString(R.string.chapters_loading);
-                else if (b.curIdx == 0 && b.curOffset == 0) sub = getString(R.string.unread) + " · " + getString(R.string.chapters_count, b.chapterCount);
-                else sub = getString(R.string.chapter_of, Math.min(b.curIdx + 1, b.chapterCount), b.chapterCount);
+                else if (b.curIdx == 0 && b.curOffset == 0) {
+                    sub = getString(R.string.chapters_count, b.chapterCount);
+                    if (!b.finished) sub = getString(R.string.unread) + " · " + sub;
+                } else sub = getString(R.string.chapter_of, Math.min(b.curIdx + 1, b.chapterCount), b.chapterCount);
                 ((TextView) v.findViewById(R.id.sub)).setText(sub);
+                TextView category = v.findViewById(R.id.bookCategory);
+                String description = categories.description(b);
+                category.setText(description);
+                category.setVisibility(description.isEmpty() ? View.GONE : View.VISIBLE);
                 TextView badge = v.findViewById(R.id.badge);
                 badge.setVisibility(b.newCount > 0 ? View.VISIBLE : View.GONE);
                 badge.setText(getString(R.string.new_badge, b.newCount));
@@ -376,7 +386,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         super.onResume();
         reload();
         long last = App.prefs().getLong("last_update_check", 0);
-        if (App.prefs().getBoolean("auto_check_updates", false) && !books.isEmpty() && System.currentTimeMillis() - last > AUTO_CHECK_INTERVAL) checkUpdates(false);
+        if (App.prefs().getBoolean("auto_check_updates", false) && hasShelfBooks && System.currentTimeMillis() - last > AUTO_CHECK_INTERVAL) checkUpdates(false);
     }
 
     @Override
@@ -393,15 +403,19 @@ public class ShelfActivity extends Activity implements Events.Listener {
 
     private void reload() {
         int sort = Math.max(0, Math.min(ORDERS.length - 1, App.prefs().getInt("shelf_sort", 0)));
+        categories.refresh();
         books.clear();
-        books.addAll(Db.books("inShelf=1", ORDERS[sort]));
+        books.addAll(categories.books(ORDERS[sort]));
+        hasShelfBooks = !books.isEmpty() || (categories.active() && Db.count("SELECT EXISTS(SELECT 1 FROM books WHERE inShelf=1)") != 0);
         adapter.notifyDataSetChanged();
+        empty.setText(categories.active() ? R.string.sh_filtered_empty : R.string.shelf_empty);
+        empty.setClickable(categories.active());
         empty.setVisibility(books.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
     private void checkUpdates(final boolean manual) {
         if (checking) return;
-        if (books.isEmpty()) {
+        if (!hasShelfBooks) {
             if (manual) App.toast(getString(R.string.no_updates));
             return;
         }
@@ -430,6 +444,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
         android.view.SubMenu sm = m.getMenu().addSubMenu(R.string.sort);
         for (int i = 0; i < labels.length; i++) sm.add(1, 100 + i, i, labels[i]).setCheckable(true).setChecked(i == sort);
         sm.setGroupCheckable(1, true, true);
+        m.getMenu().add(0, 7, 1, R.string.sh_manage_folders);
+        if (categories.active()) m.getMenu().add(0, 8, 1, R.string.sh_clear_filters);
         m.getMenu().add(0, 3, 1, R.string.bookmarks);
         m.getMenu().add(0, 1, 1, R.string.history);
         m.getMenu().add(0, 4, 2, R.string.sh_import);
@@ -447,6 +463,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
             else if (id == 4) pick(REQ_IMPORT, "*/*");
             else if (id == 5) backupMenu();
             else if (id == 6) showStats();
+            else if (id == 7) categories.manageFolders();
+            else if (id == 8) categories.clear();
             return true;
         });
         m.show();
@@ -457,6 +475,12 @@ public class ShelfActivity extends Activity implements Events.Listener {
         final List<Runnable> acts = new ArrayList<>();
         labels.add(getString(R.string.book_info));
         acts.add(() -> BookSheet.show(this, b.id));
+        labels.add(getString(b.finished ? R.string.sh_mark_unfinished : R.string.sh_mark_finished));
+        acts.add(() -> categories.toggleFinished(b));
+        labels.add(getString(R.string.sh_rate_book));
+        acts.add(() -> categories.chooseRating(b));
+        labels.add(getString(R.string.sh_move_folder));
+        acts.add(() -> categories.chooseFolder(b));
         labels.add(getString(b.pinned ? R.string.unpin : R.string.pin));
         acts.add(() -> {
             b.pinned = !b.pinned;

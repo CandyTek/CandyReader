@@ -190,6 +190,53 @@ public class ReaderScreenTest {
     }
 
     @Test(timeout = 300000)
+    public void repaginationKeepsTheReadCharacterOnScreenAndOnDisk() throws Exception {
+        StringBuilder text = new StringBuilder("第1章 开始\n\n既往。\n\n第2章 旅程\n\n");
+        for (int i = 0; i < 110; i++) text.append(MiniSite.paragraph(i)).append("\n\n");
+        File f = new File(App.I.getCacheDir(), "resize.txt");
+        long id;
+        try {
+            try (OutputStream out = new FileOutputStream(f)) {
+                out.write(text.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            id = LocalBooks.importFile(App.I, Uri.fromFile(f));
+        } finally {
+            f.delete();
+        }
+        int anchor = 2307;
+        Library.saveProgress(id, 1, anchor);
+        open(id, -1);
+        assertTrue(settled(20000));
+        for (int mode : new int[]{PageView.COVER, PageView.CURL, PageView.SLIDE, PageView.NONE, PageView.SCROLL}) {
+            Ui.get(() -> {
+                PageView p = reader.page;
+                ReaderPrefs.mode = mode;
+                reader.changed();
+                int w = p.getWidth(), h = p.getHeight();
+                for (int[] size : new int[][]{{720, 1280}, {720, 920}, {1920, 1080}, {630, 800}, {800, 480}, {w, h}}) {
+                    p.layout(0, 0, size[0], size[1]);
+                    assertEquals(anchor, p.currentOffset());
+                    int first = p.hit(0, 0), last = p.hit(p.getWidth() - 1, p.getHeight() - 1);
+                    assertTrue("mode " + mode + " visible offsets " + first + ".." + last,
+                            first <= anchor && anchor <= last);
+                }
+                return true;
+            });
+        }
+        Ui.rotate(reader, 2);
+        Ui.finish(reader);
+        reader = null;
+        assertEquals(anchor, Db.book(id).curOffset);
+        open(id, -1);
+        assertTrue(settled(20000));
+        assertEquals(1, (int) Ui.get(() -> reader.page.currentIdx()));
+        assertEquals(anchor, (int) Ui.get(() -> reader.page.currentOffset()));
+        Ui.main(() -> reader.page.turn(true));
+        assertTrue("scrolling must advance the restored position",
+                Ui.waitFor(3000, () -> reader.page.currentOffset() > anchor));
+    }
+
+    @Test(timeout = 300000)
     public void importedBookWithAHugeParagraph() throws Exception {
         StringBuilder sb = new StringBuilder("第1章 长段\n\n");
         while (sb.length() < 200000) sb.append(MiniSite.paragraph(sb.length()));

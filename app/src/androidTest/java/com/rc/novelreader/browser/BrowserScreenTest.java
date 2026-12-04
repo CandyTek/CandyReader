@@ -6,6 +6,10 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Intent;
+import android.app.AlertDialog;
+import android.app.DialogFragment;
+import android.widget.EditText;
+import android.widget.ListView;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.data.Db;
@@ -56,6 +60,47 @@ public class BrowserScreenTest {
             for (Tab t : browser.tabs) if (t.web != null) n++;
             return n;
         });
+    }
+
+    @Test(timeout = 60000)
+    public void managesMultipleSearchEnginesAndSearchesWithTheSelectedOne() {
+        String legacy = site.url("/portal/?old=%s");
+        App.prefs().edit().remove("search_engines").putString("search_engine", "custom")
+                .putString("search_custom", legacy).commit();
+        SearchEnginesActivity manager = Ui.launch(SearchEnginesActivity.class);
+        try {
+            assertEquals(legacy, Ui.get(() -> SearchEngines.current().url));
+            assertFalse(App.prefs().contains("search_custom"));
+            ListView list = manager.findViewById(android.R.id.list);
+            int before = Ui.get(list::getCount);
+            Ui.main(() -> manager.getWindow().performPanelIdentifierAction(0, 1, 0));
+            assertTrue(Ui.waitFor(3000, () -> manager.getFragmentManager().findFragmentByTag("editor") != null));
+            Ui.main(() -> {
+                DialogFragment editor = (DialogFragment) manager.getFragmentManager().findFragmentByTag("editor");
+                AlertDialog dialog = (AlertDialog) editor.getDialog();
+                EditText name = dialog.findViewById(android.R.id.text1);
+                EditText url = dialog.findViewById(android.R.id.text2);
+                name.setText("Library");
+                url.setText(site.url("/portal/?q=%s"));
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            });
+            assertEquals(before + 1, (int) Ui.get(list::getCount));
+            assertEquals(legacy, Ui.get(() -> SearchEngines.current().url));
+            Ui.main(() -> list.performItemClick(null, before, before));
+            String id = Ui.get(() -> SearchEngines.current().id);
+            assertEquals("Library", Ui.get(() -> SearchEngines.current().name));
+            Ui.main(() -> SearchEngines.save(id, "Edited", site.url("/portal/?find=%s")));
+            browser = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, "书 +&/"));
+            assertTrue(Ui.waitFor(10000, () -> site.hits("/portal/") > 0
+                    && browser.current().address().equals(site.url("/portal/?find=%E4%B9%A6%20%2B%26%2F"))));
+            Ui.main(() -> SearchEngines.remove(id));
+            assertEquals("bing", Ui.get(() -> SearchEngines.current().id));
+            assertEquals(before, (int) Ui.get(() -> SearchEngines.all().size()));
+        } finally {
+            Ui.finish(manager);
+            App.prefs().edit().remove("search_custom").remove("search_engines").remove("search_engine").commit();
+        }
     }
 
     @Test(timeout = 300000)

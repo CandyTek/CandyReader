@@ -40,7 +40,7 @@ public final class Library {
 
     // ------------------------------------------------------------------ files
 
-    private static File dir(long bookId) {
+    static File dir(long bookId) {
         return new File(App.I.getFilesDir(), "books/" + bookId);
     }
 
@@ -79,6 +79,21 @@ public final class Library {
     public static long openFromDetail(PageResult r) {
         String key = Urls.normalize(r.url);
         Book b = Db.bookByKey(key);
+        if (b == null && !r.toc.isEmpty()) {
+            // A chapter-only book (including older books keyed by a shared folder) can now
+            // acquire its real contents page. An exact chapter URL anchors the original chain.
+            Set<String> urls = new HashSet<>();
+            for (ChapterRef ref : r.toc) urls.add(Urls.normalize(ref.url));
+            for (Book candidate : Db.books("linked=1", "inShelf DESC, lastReadAt DESC")) {
+                if (!Urls.sameSite(candidate.detailUrl, r.url)
+                        || !Texts.bare(candidate.title).equals(Texts.bare(r.book.title))) continue;
+                Chapter first = Db.firstChapter(candidate.id);
+                if (first != null && urls.contains(first.urlKey)) {
+                    b = candidate;
+                    break;
+                }
+            }
+        }
         if (b == null) {
             b = new Book();
             b.urlKey = key;
@@ -90,17 +105,19 @@ public final class Library {
             b.intro = r.book.intro;
             b.addedAt = b.lastReadAt = System.currentTimeMillis();
             Db.insert(b);
-        } else {
+        } else if (!b.linked) {
             fillMeta(b, r.book);
-            // A linked book stays linked until a chapter list has really been merged (refreshToc does that and
-            // checks the list contains the chapter being read). Unlinking here without a list froze the book
-            // at the chapters read so far.
-            if (b.linked) b.tocUrl = r.url;
             Db.update(b);
         }
         // the page in the browser may show only part of the list (pagination, "all chapters" link)
-        boolean partial = r.toc.isEmpty() || !r.tocPages.isEmpty() || r.tocNextUrl != null || r.moreTocUrl != null
-                || (b.linked && !Db.chapters(b.id).isEmpty());
+        boolean partial = r.toc.isEmpty() || !r.tocPages.isEmpty() || r.tocNextUrl != null || r.moreTocUrl != null;
+        if (b.linked && !partial) {
+            try {
+                refreshToc(b, r, false);
+            } catch (IOException ignored) {
+            }
+            return b.id;
+        }
         if (!b.linked && !r.toc.isEmpty() && Db.chapters(b.id).size() < r.toc.size()) {
             if (!partial && b.lastCheckAt == 0) b.lastCheckAt = System.currentTimeMillis();
             mergeChapters(b, r.toc, false);
@@ -111,7 +128,7 @@ public final class Library {
                 try {
                     Book fresh = Db.book(id);
                     // the page in the browser is the first page of the list: only what it lacks is asked for
-                    if (fresh != null) refreshToc(fresh, r);
+                    if (fresh != null) refreshToc(fresh, r, false);
                 } catch (IOException ignored) {
                 }
             });
@@ -130,8 +147,26 @@ public final class Library {
         }
 
         String tocUrl = cc.tocUrl;
-        Book b = tocUrl == null ? null : Db.bookByKey(Urls.normalize(tocUrl));
-        if (b != null) {
+        boolean useTocKey = tocUrl != null && !cc.tocGuessed;
+        Book b = useTocKey ? Db.bookByKey(Urls.normalize(tocUrl)) : null;
+        if (b != null && !cc.bookTitle.isEmpty() && !Texts.bare(b.title).equals(Texts.bare(cc.bookTitle))
+                && Urls.dirOf(r.url).equals(Urls.host(tocUrl) + Urls.path(tocUrl))) {
+            // Some pages explicitly link to the same folder for every book.
+            b = null;
+            useTocKey = false;
+        }
+        if (b == null && cc.prevUrl != null) {
+            // The preceding chapter can identify a real continuation, even when the site's
+            // directory cannot. Never splice a new branch into the middle of an existing chain.
+            Chapter prev = Db.chapterByKey(Urls.normalize(cc.prevUrl));
+            if (prev != null) {
+                Book owner = Db.book(prev.bookId);
+                if (owner != null && owner.linked && prev.idx == owner.chapterCount - 1
+                        && !cc.bookTitle.isEmpty() && Texts.bare(owner.title).equals(Texts.bare(cc.bookTitle))) {
+                    b = owner;
+                }
+            }
+        } else if (b != null) {
             // a known book, but this chapter is not in its list: refresh the list, then match by URL or title
             try {
                 refreshToc(b);
@@ -147,8 +182,8 @@ public final class Library {
         }
         if (b == null) {
             b = new Book();
-            b.urlKey = tocUrl != null ? Urls.normalize(tocUrl) : "chap:" + chKey;
-            b.detailUrl = Texts.or(tocUrl, r.url);
+            b.urlKey = useTocKey ? Urls.normalize(tocUrl) : "chap:" + chKey;
+            b.detailUrl = useTocKey ? tocUrl : r.url;
             b.tocUrl = Texts.or(tocUrl, "");
             // on a chapter page the page-level title is usually the chapter's, not the book's
             String pageTitle = Texts.bare(r.book.title).equals(Texts.bare(cc.title)) ? "" : r.book.title;
@@ -163,13 +198,13 @@ public final class Library {
         long chId = Db.insertChapter(b.id, idx, cc.title, r.url, chKey);
         if (!cc.nextInChapter) {
             try {
-                write(file(b.id, chId), cc.text);
+                write(file(b.id, chId), GlyphImages.store(b.id, cc, r.url));
                 ContentValues v = new ContentValues();
                 v.put("cached", 1);
                 Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(chId)});
             } catch (IOException ignored) {
             }
-            if (cc.nextUrl != null) appendLinked(b.id, idx, cc.nextUrl);
+            if (cc.nextUrl != null) appendLinked(b.id, chId, cc.nextUrl);
         } else if (!cc.errorPage) {
             // the loader has to walk the chapter's pages: it starts from this one instead of fetching it again
             PageFetcher.offer(r);
@@ -200,13 +235,21 @@ public final class Library {
      */
     private static boolean keepText(Chapter c, PageResult r) {
         ChapterContent cc = r.chapter;
-        if (c.cached || cc == null || cc.errorPage || cc.text == null || Texts.wlen(cc.text) < 2) return false;
+        if (cc == null || cc.errorPage || cc.text == null || Texts.wlen(cc.text) < 2) return false;
+        if (c.cached) {
+            // A fresh browser snapshot can supply the missing next chapter for an older cached book.
+            if (cc.nextUrl != null && !cc.nextInChapter) {
+                Book b = Db.book(c.bookId);
+                if (b != null && b.linked) appendLinked(b.id, c.id, cc.nextUrl);
+            }
+            return false;
+        }
         if (cc.nextInChapter) {
             PageFetcher.offer(r);
             return false;
         }
         try {
-            write(file(c.bookId, c.id), cc.text);
+            write(file(c.bookId, c.id), GlyphImages.store(c.bookId, cc, r.url));
         } catch (IOException e) {
             return false;
         }
@@ -217,7 +260,7 @@ public final class Library {
         if (c.title.isEmpty() && !t.isEmpty()) v.put("title", t);
         Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
         Book b = Db.book(c.bookId);
-        if (b != null && b.linked && cc.nextUrl != null) appendLinked(b.id, c.idx, cc.nextUrl);
+        if (b != null && b.linked && cc.nextUrl != null) appendLinked(b.id, c.id, cc.nextUrl);
         if (v.containsKey("title")) Events.post(Events.BOOK, c.bookId);
         return true;
     }
@@ -249,14 +292,16 @@ public final class Library {
         if ((b.title.isEmpty() || b.title.equals(Urls.host(b.detailUrl)) || b.linked) && !info.title.isEmpty()) b.title = info.title;
     }
 
-    /** In linked mode, registers the chapter that follows chapter #idx (if it is the last known one). */
-    private static void appendLinked(long bookId, int idx, String nextUrl) {
+    /** Register a successor only while its source row is still the tail of a linked book. */
+    private static void appendLinked(long bookId, long chapterId, String nextUrl) {
         String key = Urls.normalize(nextUrl);
         SQLiteDatabase db = Db.get();
         synchronized (Library.class) {
             if (Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=? AND urlKey=?", String.valueOf(bookId), key) > 0) return;
             int n = Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(bookId));
-            if (idx != n - 1) return;
+            if (Db.count("SELECT COUNT(*) FROM chapters c JOIN books b ON b.id=c.bookId"
+                    + " WHERE c.id=? AND c.bookId=? AND c.idx=? AND b.linked=1",
+                    String.valueOf(chapterId), String.valueOf(bookId), String.valueOf(n - 1)) == 0) return;
             Db.insertChapter(bookId, n, "", nextUrl, key);
             db.execSQL("UPDATE books SET chapterCount=? WHERE id=?", new Object[]{n + 1, bookId});
         }
@@ -270,18 +315,23 @@ public final class Library {
      * and merges it into the database. @return number of chapters that are new.
      */
     public static int refreshToc(Book b) throws IOException {
-        return refreshToc(b, null);
+        return refreshToc(b, null, false);
+    }
+
+    /** An explicit refresh may revisit the first chapter to recover an obsolete contents address. */
+    public static int refreshToc(Book b, boolean rediscover) throws IOException {
+        return refreshToc(b, null, rediscover);
     }
 
     /** @param have the contents page as the browser shows it right now, used instead of fetching it when it has a list */
-    private static int refreshToc(Book b, PageResult have) throws IOException {
-        if (b.tocUrl.isEmpty()) return 0;
+    private static int refreshToc(Book b, PageResult have, boolean rediscover) throws IOException {
+        if (have == null && b.tocUrl.isEmpty()) return 0;
         // Two parts of the app can want the same list at the same moment (a book just opened from its page is
         // completed in the background while the reader, finding no chapters yet, asks too): the second waits
         // for the first and takes its answer instead of reading every page of the list again.
         synchronized (lock(TOC_LOCKS, b.id)) {
             Object[] last = TOC_DONE.get(b.id);
-            if (last != null && System.currentTimeMillis() - (Long) last[0] < 5000) {
+            if (have == null && !rediscover && last != null && System.currentTimeMillis() - (Long) last[0] < 5000) {
                 if (last[1] != null) throw new IOException(((IOException) last[1]).getMessage(), (IOException) last[1]);
                 Book now = Db.book(b.id);
                 if (now != null) {
@@ -291,7 +341,7 @@ public final class Library {
                 return 0;
             }
             try {
-                int added = readToc(b, have);
+                int added = readToc(b, have, rediscover);
                 TOC_DONE.put(b.id, new Object[]{System.currentTimeMillis(), null});
                 return added;
             } catch (IOException e) {
@@ -315,14 +365,28 @@ public final class Library {
         return set[(int) ((id & 0x7fffffff) % set.length)];
     }
 
-    private static int readToc(Book b, PageResult have) throws IOException {
-        boolean reuse = have != null && !have.toc.isEmpty() && Urls.normalize(have.url).equals(Urls.normalize(b.tocUrl));
-        PageResult r = reuse ? have : PageFetcher.fetch(b.tocUrl, b.detailUrl, false);
+    private static int readToc(Book b, PageResult have, boolean rediscover) throws IOException {
+        String detailUrl = have == null ? b.tocUrl : have.url;
+        if (rediscover && b.linked) {
+            Chapter first = Db.firstChapter(b.id);
+            // Legacy linked books used the parent directory as their key. On a contents
+            // refresh, recover the actual contents link from the chapter that started the book.
+            if (first != null && Urls.dirOf(first.url).equals(Urls.host(b.tocUrl) + Urls.path(b.tocUrl))) {
+                try {
+                    PageResult start = PageFetcher.fetch(first.url, b.detailUrl, true);
+                    if (start.chapter != null && !start.chapter.tocGuessed && Urls.sameSite(first.url, start.chapter.tocUrl))
+                        detailUrl = start.chapter.tocUrl;
+                } catch (IOException ignored) {
+                    // The stored contents page may still be usable.
+                }
+            }
+        }
+        PageResult r = have != null && !have.toc.isEmpty() ? have : PageFetcher.fetch(detailUrl, b.detailUrl, false);
         PageResult.BookInfo info = r.book;
-        String tocUrl = b.tocUrl;
+        String tocUrl = detailUrl;
         if (r.moreTocUrl != null && r.toc.size() < 40) {
             try {
-                PageResult more = PageFetcher.fetch(r.moreTocUrl, b.tocUrl, false);
+                PageResult more = PageFetcher.fetch(r.moreTocUrl, detailUrl, false);
                 if (more.toc.size() > r.toc.size()) {
                     tocUrl = r.moreTocUrl;
                     r = more;
@@ -368,18 +432,21 @@ public final class Library {
         List<Chapter> old = Db.chapters(b.id);
         if (fresh.linked && !old.isEmpty()) {
             // The contents URL of a linked book is often only a guess (the parent directory), so the
-            // page must be recognised as a book page in its own right and contain the chapter being read.
+            // page must contain the chapter that started the chain. A generic title such as
+            // "Chapter 1" (or a later entry in an already mixed chain) cannot identify the book.
             if (r.type != PageResult.Type.DETAIL) return 0;
-            Chapter cur = old.get(Math.max(0, Math.min(fresh.curIdx, old.size() - 1)));
             boolean found = false;
-            String bare = Texts.bare(cur.title);
             for (ChapterRef c : list) {
-                if (Urls.normalize(c.url).equals(cur.urlKey) || (bare.length() >= 2 && Texts.bare(c.title).equals(bare))) {
+                if (Urls.normalize(c.url).equals(old.get(0).urlKey)) {
                     found = true;
                     break;
                 }
             }
             if (!found) return 0;
+            String key = Urls.normalize(detailUrl);
+            Book owner = Db.bookByKey(key);
+            if (owner == null || owner.id == fresh.id) fresh.urlKey = key;
+            fresh.detailUrl = detailUrl;
         }
         fillMeta(fresh, info);
         fresh.tocUrl = tocUrl;
@@ -525,8 +592,10 @@ public final class Library {
         PageFetcher.Early early = soon == null || !needNext ? null : r -> {
             ChapterContent e = r.chapter;
             if (told[0] || e == null || e.errorPage || e.nextInChapter || Texts.wlen(e.text) < 2) return;
+            String first;
             try {
-                write(f, e.text);
+                first = GlyphImages.store(b.id, e, r.url);
+                write(f, first);
             } catch (IOException x) {
                 return;
             }
@@ -540,7 +609,7 @@ public final class Library {
             }
             Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
             c.cached = true;
-            soon.onText(e.text);
+            soon.onText(first);
         };
         for (int page = 0; page < 40; page++) {
             PageResult r = PageFetcher.fetch(url, referer, true, needNext, page == 0 ? early : null);
@@ -559,7 +628,7 @@ public final class Library {
             }
             if (page == 0) title = t;
             if (text.length() > 0) text.append('\n');
-            text.append(cc.text);
+            text.append(GlyphImages.store(b.id, cc, r.url));
             nextChapter = cc.nextInChapter ? null : cc.nextUrl;
             if (!cc.nextInChapter || cc.nextUrl == null || !seen.add(Urls.normalize(cc.nextUrl))) break;
             referer = url;
@@ -580,7 +649,7 @@ public final class Library {
         }
         Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
         c.cached = true;
-        if (b.linked && nextChapter != null) appendLinked(b.id, c.idx, nextChapter);
+        if (b.linked && nextChapter != null) appendLinked(b.id, c.id, nextChapter);
         return body;
     }
 
@@ -688,6 +757,10 @@ public final class Library {
             for (Chapter c : Db.chapters(b.id)) {
                 String text = cachedText(c);
                 if (text == null) continue;
+                if (text.indexOf(GlyphImages.OBJECT) >= 0) {
+                    // Plain TXT can carry a recognized character or an object placeholder.
+                    text = GlyphOcr.substitute(b.id, text).replaceAll("\\uFFFC[\\uE000-\\uF8FF]", "\uFFFC");
+                }
                 w.write("\n" + c.displayTitle() + "\n\n");
                 for (String p : text.split("\n")) w.write("    " + p + "\n");
                 n++;

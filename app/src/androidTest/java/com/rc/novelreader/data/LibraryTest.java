@@ -44,6 +44,40 @@ public class LibraryTest {
         return b;
     }
 
+    @Test public void freshNavigationExtendsAPreviouslyCachedLastChapter() throws Exception {
+        PageResult r = PageFetcher.fetch(site.url("/solo/1.html"), null, true);
+        String next = r.chapter.nextUrl;
+        assertNotNull(next);
+        r.chapter.nextUrl = null;
+        long id = Library.openFromChapter(r)[0];
+        assertEquals(1, Db.chapters(id).size());
+        site.resetHits();
+        r.chapter.nextUrl = next;
+        assertEquals(id, Library.openFromChapter(r)[0]);
+        assertEquals(id, Library.openFromChapter(r)[0]);
+        assertEquals(2, Db.chapters(id).size());
+        assertEquals(next, Db.chapters(id).get(1).url);
+        assertEquals(0, site.totalHits());
+    }
+
+    @Test public void inlineGlyphIsFetchedOnceAndSurvivesCachedReading() throws Exception {
+        PageResult page = PageFetcher.fetch(site.url("/inline/1.html"), null, true);
+        assertEquals(PageResult.Type.CHAPTER, page.type);
+        assertEquals(0, site.hits("/glyphs/cloud.png"));
+        long[] opened = Library.openFromChapter(page);
+        Book b = Db.book(opened[0]);
+        Chapter chapter = Db.chapters(b.id).get(0);
+        String text = Library.loadChapter(b, chapter, false);
+        assertEquals(1, site.hits("/glyphs/cloud.png"));
+        assertTrue(text.startsWith("东\uFFFC"));
+        assertEquals(text.charAt(2), text.charAt(5));
+        assertEquals('\uFFFC', text.charAt(4));
+        assertEquals(android.graphics.Color.MAGENTA, GlyphImages.images(b.id, text).get(text.charAt(2)).getPixel(1, 1));
+        site.resetHits();
+        assertEquals(text, Library.loadChapter(b, chapter, false));
+        assertEquals(0, site.totalHits());
+    }
+
     @Test
     public void bookFromItsContentsPage() throws Exception {
         Book b = open("/b/");

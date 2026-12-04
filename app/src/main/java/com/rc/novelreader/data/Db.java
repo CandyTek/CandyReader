@@ -9,6 +9,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 import com.rc.novelreader.App;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 /** SQLite storage for books, chapter lists and browsing history. Chapter text lives in files. */
@@ -28,8 +29,13 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
-    private Db(Context c) {
-        super(c, "novel.db", null, 2);
+    Db(Context c) {
+        super(c, "novel.db", null, 3);
+    }
+
+    @Override
+    public void onConfigure(SQLiteDatabase db) {
+        db.setForeignKeyConstraintsEnabled(true);
     }
 
     @Override
@@ -46,6 +52,7 @@ public final class Db extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE history(id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, title TEXT, time INTEGER,"
                 + " visits INTEGER DEFAULT 1)");
         db.execSQL(BOOKMARKS);
+        addShelfCategories(db);
     }
 
     private static final String BOOKMARKS =
@@ -57,6 +64,14 @@ public final class Db extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE history ADD COLUMN visits INTEGER DEFAULT 1");
             db.execSQL(BOOKMARKS);
         }
+        if (oldV < 3) addShelfCategories(db);
+    }
+
+    private static void addShelfCategories(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE shelf_folders(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE)");
+        db.execSQL("ALTER TABLE books ADD COLUMN finished INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE books ADD COLUMN rating INTEGER NOT NULL DEFAULT 0 CHECK(rating BETWEEN 0 AND 5)");
+        db.execSQL("ALTER TABLE books ADD COLUMN folderId INTEGER REFERENCES shelf_folders(id) ON DELETE SET NULL");
     }
 
     // ------------------------------------------------------------------ books
@@ -73,6 +88,9 @@ public final class Db extends SQLiteOpenHelper {
         b.tocUrl = str(c, "tocUrl");
         b.inShelf = num(c, "inShelf") != 0;
         b.pinned = num(c, "pinned") != 0;
+        b.finished = num(c, "finished") != 0;
+        b.rating = (int) num(c, "rating");
+        b.folderId = num(c, "folderId");
         b.linked = num(c, "linked") != 0;
         b.addedAt = num(c, "addedAt");
         b.lastReadAt = num(c, "lastReadAt");
@@ -96,6 +114,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     static ContentValues values(Book b) {
+        // Refreshes can hold an older Book. Only explicit shelf edits write finished, rating and folderId.
         ContentValues v = new ContentValues();
         v.put("urlKey", b.urlKey);
         v.put("title", b.title);
@@ -140,8 +159,22 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
+    /** -1 selects all values of a filter. Folder 0 selects books without a folder. */
+    public static List<Book> shelfBooks(long folder, int finished, int rating, String order) {
+        String where = "inShelf=1";
+        if (folder == 0) where += " AND folderId IS NULL";
+        if (folder > 0) where += " AND folderId=" + folder;
+        if (finished >= 0) where += " AND finished=" + finished;
+        if (rating >= 0) where += " AND rating=" + rating;
+        return books(where, order);
+    }
+
     public static long insert(Book b) {
-        b.id = get().insertOrThrow("books", null, values(b));
+        ContentValues v = values(b);
+        v.put("finished", b.finished);
+        v.put("rating", b.rating);
+        if (b.folderId > 0) v.put("folderId", b.folderId);
+        b.id = get().insertOrThrow("books", null, v);
         return b.id;
     }
 
@@ -151,6 +184,48 @@ public final class Db extends SQLiteOpenHelper {
 
     public static void updateBook(long id, ContentValues v) {
         get().update("books", v, "id=?", new String[]{String.valueOf(id)});
+    }
+
+    public static LinkedHashMap<Long, String> shelfFolders() {
+        LinkedHashMap<Long, String> folders = new LinkedHashMap<>();
+        try (Cursor c = get().rawQuery("SELECT id, name FROM shelf_folders ORDER BY name COLLATE LOCALIZED, id", null)) {
+            while (c.moveToNext()) folders.put(c.getLong(0), c.getString(1));
+        }
+        return folders;
+    }
+
+    /** Creates (id=0) or renames a folder. A name conflict leaves both folders untouched. */
+    public static long saveFolder(long id, String name) {
+        ContentValues v = new ContentValues();
+        name = name.trim();
+        if (name.isEmpty()) return -1;
+        v.put("name", name);
+        if (id == 0) return get().insertWithOnConflict("shelf_folders", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+        int count = get().updateWithOnConflict("shelf_folders", v, "id=?", new String[]{String.valueOf(id)},
+                SQLiteDatabase.CONFLICT_IGNORE);
+        return count == 1 ? id : -1;
+    }
+
+    public static void deleteFolder(long id) {
+        get().delete("shelf_folders", "id=?", new String[]{String.valueOf(id)});
+    }
+
+    public static void moveToFolder(long bookId, long folderId) {
+        get().execSQL("UPDATE books SET folderId=(SELECT id FROM shelf_folders WHERE id=?) WHERE id=?",
+                new Object[]{folderId, bookId});
+    }
+
+    public static long createFolderForBook(long bookId, String name) {
+        SQLiteDatabase db = get();
+        db.beginTransaction();
+        try {
+            long id = saveFolder(0, name);
+            if (id > 0) moveToFolder(bookId, id);
+            db.setTransactionSuccessful();
+            return id;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     // ------------------------------------------------------------------ chapters
@@ -180,6 +255,13 @@ public final class Db extends SQLiteOpenHelper {
 
     public static Chapter chapter(long id) {
         try (Cursor c = get().rawQuery("SELECT " + CH_COLS + " FROM chapters WHERE id=?", new String[]{String.valueOf(id)})) {
+            return c.moveToFirst() ? readChapter(c) : null;
+        }
+    }
+
+    static Chapter firstChapter(long bookId) {
+        try (Cursor c = get().rawQuery("SELECT " + CH_COLS + " FROM chapters WHERE bookId=? ORDER BY idx LIMIT 1",
+                new String[]{String.valueOf(bookId)})) {
             return c.moveToFirst() ? readChapter(c) : null;
         }
     }

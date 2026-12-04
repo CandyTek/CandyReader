@@ -14,6 +14,10 @@ public final class Book {
     public String tocUrl = "";
     public boolean inShelf;
     public boolean pinned;
+    public boolean finished;
+    /** Zero means unrated or unfiled, respectively. */
+    public int rating;
+    public long folderId;
     /** No usable chapter list: chapters are discovered one by one through "next chapter" links. */
     public boolean linked;
     public long addedAt;

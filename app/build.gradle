@@ -2,9 +2,22 @@ plugins {
     id 'com.android.application'
 }
 
+def chineseOcr = true
+//def chineseOcr = providers.gradleProperty('chineseOcr').map { it.toBoolean() }.getOrElse(false)
+def offlineOcr = providers.gradleProperty('offlineOcr').map { it.toBoolean() }.getOrElse(false) && !chineseOcr
+def ncnnSource = providers.gradleProperty('ncnnSourceDir')
+def buildChineseNative = chineseOcr && ncnnSource.isPresent()
+
 android {
     namespace 'com.rc.novelreader'
     compileSdk 35
+    if (buildChineseNative) {
+        ndkVersion '27.0.12077973'
+        externalNativeBuild.cmake {
+            path file('src/chineseOcr/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
 
     defaultConfig {
         applicationId "com.rc.novelreader"
@@ -12,9 +25,17 @@ android {
         targetSdk 34
         versionCode 1
         versionName "1.0.0"
+        buildConfigField 'boolean', 'CHINESE_OCR', chineseOcr.toString()
         // Own runner (JUnit 4 through JUnitCore): the usual one is AndroidX. Never run connectedAndroidTest,
         // it installs on every attached device; see AGENTS.md "On-device tests".
         testInstrumentationRunner "com.rc.novelreader.testing.SuiteRunner"
+        if (buildChineseNative) {
+            externalNativeBuild.cmake {
+                arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+                arguments "-DNCNN_SOURCE_DIR=" + rootProject.file(ncnnSource.get()).absolutePath
+                targets 'chineseocr'
+            }
+        }
     }
 
     buildTypes {
@@ -26,10 +47,24 @@ android {
             minifyEnabled true
             shrinkResources true
             signingConfig signingConfigs.debug
+            if (chineseOcr) proguardFiles file('src/chineseOcr/cpp/jni.pro')
         }
     }
     buildFeatures {
         buildConfig true
+    }
+    sourceSets {
+        main.java.srcDir(chineseOcr ? 'src/chineseOcr/java' : offlineOcr ? 'src/ocr/java' : 'src/noOcr/java')
+        if (offlineOcr) main.assets.srcDir('src/ocr/assets')
+        if (chineseOcr) main.assets.srcDir('src/chineseOcr/assets')
+        if (chineseOcr && !buildChineseNative) main.jniLibs.srcDir('src/chineseOcr/jniLibs')
+        if (chineseOcr) androidTest.java.srcDir('src/chineseOcrAndroidTest/java')
+        if (offlineOcr || chineseOcr) {
+            main.java.srcDir('src/ocrCommon/java')
+            androidTest.java.srcDir('src/ocrAndroidTest/java')
+            if (providers.gradleProperty('glyphBenchmarkDir').isPresent())
+                androidTest.assets.srcDir(rootProject.file(providers.gradleProperty('glyphBenchmarkDir').get()))
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -41,10 +76,17 @@ android {
     }
     testOptions {
         unitTests.returnDefaultValues = true
+        unitTests.all {
+            inputs.files(rootProject.fileTree('test-data/verified-sites'))
+            inputs.file(project.file('src/main/assets/rules.json'))
+        }
     }
 }
 
 dependencies {
+    if (offlineOcr) implementation('cz.adaptech.tesseract4android:tesseract4android:4.9.0') {
+        exclude group: 'androidx.annotation', module: 'annotation'
+    }
     implementation 'org.jsoup:jsoup:1.17.2'
     // QR codes (owner's request). 3.3.x is the last line that runs below Android 7 (minSdk 23) as it is.
     implementation 'com.google.zxing:core:3.3.3'

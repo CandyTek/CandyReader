@@ -26,18 +26,30 @@ public final class ContentCleaner {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern NAV_ONLY = Pattern.compile(
             "^((上|下)一?[章页頁节節篇]|目录|目錄|返回目录|章节目录|章节列表|加入书[签架]|投?推荐票?|书签|首页|书架|换源|报错|设置|关灯|护眼|字体|[大中小]|"
-                    + "previous( chapter)?|prev|next( chapter)?|index|contents|table of contents|bookmark|[\\s|←→<>«»\\-—·/\\[\\]【】()\\uFF08\\uFF09]+)+$",
+                    + "previous( chapter)?|prev|next( chapter)?|index|contents|table of contents|bookmark|[\\s|←→<>«»\\-—/\\[\\]【】()\\uFF08\\uFF09]+)+$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern INLINE_AD = Pattern.compile(
             "[(\\uFF08【\\[][^)\\uFF09】\\]]{0,40}(www\\.|https?://|\\.com|\\.net|\\.cc|\\.org|记住本站|最新网址|本章未完|笔趣阁)[^)\\uFF09】\\]]{0,40}[)\\uFF09】\\]]",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern END_MARK = Pattern.compile("^[(\\uFF08]?本章完[)\\uFF09]?$|^[(\\uFF08]?未完待续[)\\uFF09]?[。.]?$");
+    // Obfuscated contact addresses occasionally sit between a sentence and its closing quotation.
+    private static final Pattern CONTACT_TOKEN = Pattern.compile(
+            "(?<=[。\\uFF01\\uFF1F])(?=[^\\n”」』]{1,50}[\\uFF21-\\uFF5A])"
+                    + "[\\p{IsLatin}\\p{IsCyrillic}\\uFF21-\\uFF5A\\d]{2,20} *[@\\uFF20] *"
+                    + "[\\p{IsLatin}\\uFF21-\\uFF5A\\d]{2,20}[.\\uFF0E][\\p{L}]{2,5}(?=[”」』])"
+                    + "|(?<=[。\\uFF01\\uFF1F])\\?{4,}\\.[A-Za-z](?=[A-Za-z?\\uFF40.]{3,40}\\?\\?)"
+                    + "[A-Za-z?\\uFF40.]{3,40}(?=[\\u4e00-\\u9fff])");
     private static final Pattern PAGE_MARK = Pattern.compile("\\s*[(\\uFF08]?第?\\s*\\d+\\s*/\\s*\\d+\\s*页?[)\\uFF09]?\\s*$|\\s*[(\\uFF08]第\\d+页[)\\uFF09]\\s*$");
 
     /** @param raw text with '\n' between blocks; @param title chapter title (removed if repeated at the top). */
     public static String clean(String raw, String title, List<Pattern> purify) {
         if (raw == null) return "";
         raw = INLINE_AD.matcher(raw).replaceAll("");
+        if (raw.contains("@") || raw.contains("????")) raw = CONTACT_TOKEN.matcher(raw).replaceAll("");
+        raw = raw.replaceAll("[「『][^「」『』\\n]{0,24}(?:请记住|发布|邮箱地址)[^「」『』\\n]{0,100}(?:@|邮箱)[^「」『』\\n]{0,90}[」』]", "")
+                .replaceAll("(?m)(?<=[。\\uFF01\\uFF1F])(?:发布页\\S{3,32}|[^\\p{L}\\d\\s]{1,3}地\\S{0,3}址.{0,12}发布\\s*www\\.\\S{3,60})[ \\t]*$", "")
+                .replaceAll("(?m)\\.{2,}看书的朋友[^\\n]{0,50}找到本站[^\\n]{0,5}$", "")
+                .replaceAll("■[^■\\n]{1,16}[\\s\\u00a0\\u3000]+www[、.]\\w+[、.]\\w+■", "");
         raw = stripWatermark(raw);
         if (purify != null) {
             for (Pattern p : purify) raw = p.matcher(raw).replaceAll("");
@@ -51,6 +63,12 @@ public final class ContentCleaner {
             String s = Texts.trim(line).replaceAll("[ \\t\\u00a0\\u3000]{2,}", " ");
             if (s.isEmpty()) continue;
             if (isJunk(s)) continue;
+            if (kept == 0 && (s.matches("(?:作者|字数)\\s*[:\\uFF1A].{1,35}")
+                    || s.matches("\\d{4}[/-]\\d{1,2}[/-]\\d{1,2}(?:发表于.{0,35})?")
+                    || (s.matches("【[^】]{1,60}】\\s*[(\\uFF08]\\d+[)\\uFF09]") && title != null
+                    && title.startsWith(s.substring(0, s.indexOf('】') + 1)))
+                    || s.matches(".{0,14}(?:书架|阅读记录).{0,15}(?:功能|登录).{0,14}(?:恢复|开放|账号)")
+                    || s.matches(".{0,10}(?:加https.{0,22}无法访问|即将改版.{0,45}(?:点击|首页)).{0,30}"))) continue;
             if (kept < 2 && !bareTitle.isEmpty()) {
                 String b = Texts.bare(stripPageMark(s));
                 if (b.equals(bareTitle) || (b.length() < bareTitle.length() + 12 && b.endsWith(bareTitle))
@@ -154,13 +172,15 @@ public final class ContentCleaner {
 
     static boolean isJunk(String s) {
         int w = Texts.wlen(s);
+        if ("---".equals(s)) return false; // Conventional three-dash scene break.
         if (END_MARK.matcher(s).find()) return true;
         if (w <= 60 && NAV_ONLY.matcher(s).matches()) return true;
         if (w <= 130) {
             if (URLISH.matcher(s).find()) return true;
             if (AD_CN.matcher(s).find()) return true;
             if (AD_EN.matcher(s).find()) return true;
-        } else if (w <= 260 && URLISH.matcher(s).find() && (AD_CN.matcher(s).find() || AD_EN.matcher(s).find())) {
+        } else if (w <= 260 && URLISH.matcher(s).find() && (AD_CN.matcher(s).find() || AD_EN.matcher(s).find()
+                || s.matches("^(?:马上|务必|一定)记住.*"))) {
             return true;
         }
         return false;

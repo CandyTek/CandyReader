@@ -8,8 +8,11 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 /** DOM helpers shared by both engines. */
 final class Dom {
@@ -25,7 +28,25 @@ final class Dom {
 
     /** Removes everything that is never content: scripts, frames, hidden nodes. */
     static void clean(Document doc) {
-        doc.select("script,style,noscript,iframe,ins,svg,canvas,template,textarea,object,embed,video,audio,link").remove();
+        restoreIndexedParagraphs(doc);
+        expandParagraphStyles(doc);
+        // Readers sometimes attach a comment count to every paragraph and to the title.
+        // Requiring the same numeric badge in prose avoids stripping ordinary numbers in italics.
+        for (Element badge : doc.select("h1 i[class],h2 i[class]")) {
+            if (!badge.text().matches("\\d{1,6}")) continue;
+            for (String name : badge.classNames()) {
+                if (!name.toLowerCase(java.util.Locale.ROOT).matches("num|count|comment-count")) continue;
+                Elements badges = doc.getElementsByClass(name);
+                int paragraphs = 0;
+                for (Element e : badges) if (e.parent() != null && "p".equals(e.parent().normalName())) paragraphs++;
+                if (paragraphs >= 3) {
+                    for (Element e : badges)
+                        if ("i".equals(e.normalName()) && e.text().matches("\\d{0,6}")) e.remove();
+                }
+                break;
+            }
+        }
+        doc.select("script,style,noscript,iframe,ins,svg,canvas,template,textarea,object,embed,video,audio,link:not([rel=next]):not([rel=prev])").remove();
         List<Element> hidden = new ArrayList<>(doc.select("[hidden],[aria-hidden=true]"));
         for (Element e : doc.select("[style]")) {
             if (HIDDEN.matcher(e.attr("style")).find()) hidden.add(e);
@@ -49,6 +70,73 @@ final class Dom {
     }
 
     private static final int COLLAPSED_LIST = 8;
+
+    private static final Pattern INDEX_ARRAY = Pattern.compile("\\[\\s*\\d{1,4}(?:\\s*,\\s*\\d{1,4}){3,1000}+\\s*\\]");
+
+    /** Some unrendered chapters include all paragraphs and their display order. Require an
+     * explicit decoy, a complete permutation, and independent evidence for the opening paragraph. */
+    private static void restoreIndexedParagraphs(Document doc) {
+        Element decoy = doc.selectFirst("p[class*=decoy]");
+        if (decoy == null) return;
+        Element parent = decoy.parent();
+        List<Element> paragraphs = new ArrayList<>(parent.children());
+        paragraphs.remove(decoy);
+        if (paragraphs.size() < 4 || paragraphs.size() > 1000) return;
+        for (Element p : paragraphs) if (!p.normalName().equals("p")) return;
+        Element description = doc.selectFirst("meta[name=description][content],meta[property=og:description][content]");
+        if (description == null) return;
+        String preview = description.attr("content");
+        for (Element script : doc.select("script:not([src])")) {
+            String data = script.data();
+            if (data.length() > 64000) continue;
+            Matcher arrays = INDEX_ARRAY.matcher(data);
+            while (arrays.find()) {
+                String array = arrays.group();
+                String[] indices = array.substring(1, array.length() - 1).split(",");
+                if (indices.length != paragraphs.size()) continue;
+                Element[] ordered = new Element[indices.length];
+                boolean valid = true;
+                for (int i = 0; i < indices.length; i++) {
+                    int at = Integer.parseInt(indices[i].trim());
+                    if (at >= ordered.length || ordered[at] != null) { valid = false; break; }
+                    ordered[at] = paragraphs.get(i);
+                }
+                if (!valid) continue;
+                String opening = ordered[0].text();
+                if (opening.length() < 8 || !preview.contains(opening.substring(0, Math.min(32, opening.length())))) continue;
+                for (Element p : ordered) parent.appendChild(p);
+                decoy.remove();
+                return;
+            }
+        }
+    }
+
+    // Some readers put each paragraph in the CSS content of its own otherwise empty span.
+    // Only accept literal strings scoped to the containing block. Ignore icons and shared UI styles.
+    private static final Pattern PARAGRAPH_STYLE = Pattern.compile(
+            "#([\\w-]+)\\s+\\.([\\w-]+)::?after\\s*\\{\\s*content\\s*:\\s*(['\"])([^\\\\\\r\\n]{1,8000}?)\\3\\s*;?\\s*\\}");
+
+    private static void expandParagraphStyles(Document doc) {
+        for (Element style : doc.select("body style")) {
+            Element block = style.parent();
+            if (block == null || block.id().isEmpty()) continue;
+            Map<String, String> lines = new HashMap<>();
+            Matcher matcher = PARAGRAPH_STYLE.matcher(style.data());
+            while (matcher.find()) {
+                if (block.id().equals(matcher.group(1))) lines.put(matcher.group(2), matcher.group(4));
+            }
+            if (lines.size() < 2) continue;
+            for (Element node : block.select("span[class],p[class]")) {
+                if (node.childrenSize() != 0 || !node.text().trim().isEmpty()) continue;
+                for (String name : node.classNames()) {
+                    if (lines.containsKey(name)) {
+                        node.appendText(lines.get(name));
+                        break;
+                    }
+                }
+            }
+        }
+    }
 
     static Element first(Element root, String selector) {
         try {

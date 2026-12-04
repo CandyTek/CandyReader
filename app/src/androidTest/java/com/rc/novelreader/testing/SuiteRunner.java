@@ -4,6 +4,7 @@ import android.app.Instrumentation;
 import android.os.Bundle;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.data.Db;
 
 import org.junit.runner.Description;
@@ -36,11 +37,13 @@ public class SuiteRunner extends Instrumentation {
             "com.rc.novelreader.net.PageFetcherTest",
             "com.rc.novelreader.data.DbTest",
             "com.rc.novelreader.data.LibraryTest",
+            "com.rc.novelreader.data.LinkedIdentityTest",
             "com.rc.novelreader.data.LocalBooksTest",
             "com.rc.novelreader.data.BackupTest",
             "com.rc.novelreader.reader.LayoutTest",
             "com.rc.novelreader.reader.ReaderScreenTest",
             "com.rc.novelreader.browser.BrowserScreenTest",
+            "com.rc.novelreader.browser.SiteTestsTest",
             "com.rc.novelreader.ScreensTest",
     };
 
@@ -75,6 +78,8 @@ public class SuiteRunner extends Instrumentation {
                 List<Class<?>> classes = new ArrayList<>();
                 String only = args.getString("class");
                 for (String n : only == null ? ALL : only.split(",")) classes.add(Class.forName(n.trim()));
+                if (only == null && BuildConfig.CHINESE_OCR)
+                    classes.add(Class.forName("com.rc.novelreader.data.ChineseGlyphTest"));
                 JUnitCore core = new JUnitCore();
                 core.addListener(new RunListener() {
                     long at;

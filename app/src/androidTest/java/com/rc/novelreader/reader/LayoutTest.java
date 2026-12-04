@@ -13,6 +13,21 @@ import org.junit.Test;
 
 /** Typesetting of chapters nobody would write on purpose: every character must land on exactly one page. */
 public class LayoutTest {
+    @Test public void drawsInlineBitmapAtTextSizeEvenWithJustification() {
+        android.graphics.Bitmap glyph = android.graphics.Bitmap.createBitmap(5, 5, android.graphics.Bitmap.Config.ARGB_8888);
+        glyph.eraseColor(android.graphics.Color.MAGENTA);
+        String text = "山\uFFFC\uE001中";
+        ChapterLayout layout = ChapterLayout.build("", text, paint(30), paint(36), 240, 120, 1.2f, 1,
+                false, true, java.util.Collections.singletonMap('\uE001', glyph));
+        android.graphics.Bitmap output = android.graphics.Bitmap.createBitmap(240, 120, android.graphics.Bitmap.Config.ARGB_8888);
+        layout.draw(new Canvas(output), 0, layout.lines.size(), 240);
+        int pixels = 0;
+        for (int x = 0; x < output.getWidth(); x++) for (int y = 0; y < output.getHeight(); y++) {
+            if (output.getPixel(x, y) == android.graphics.Color.MAGENTA) pixels++;
+        }
+        assertTrue("inline bitmap missing from the rendered line", pixels > 400);
+        assertEquals(text.length(), layout.lines.get(layout.lines.size() - 1).end);
+    }
     private static TextPaint paint(float size) {
         TextPaint p = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
         p.setTextSize(size);
