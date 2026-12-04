@@ -30,7 +30,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     Db(Context c) {
-        super(c, "novel.db", null, 3);
+        super(c, "novel.db", null, 4);
     }
 
     @Override
@@ -53,6 +53,7 @@ public final class Db extends SQLiteOpenHelper {
                 + " visits INTEGER DEFAULT 1)");
         db.execSQL(BOOKMARKS);
         addShelfCategories(db);
+        ReadingPlaces.create(db);
     }
 
     private static final String BOOKMARKS =
@@ -65,6 +66,10 @@ public final class Db extends SQLiteOpenHelper {
             db.execSQL(BOOKMARKS);
         }
         if (oldV < 3) addShelfCategories(db);
+        if (oldV < 4 && newV >= 4) {
+            ReadingPlaces.create(db);
+            ReadingPlaces.importManual(db, App.I);
+        }
     }
 
     private static void addShelfCategories(SQLiteDatabase db) {
@@ -182,8 +187,8 @@ public final class Db extends SQLiteOpenHelper {
         get().update("books", values(b), "id=?", new String[]{String.valueOf(b.id)});
     }
 
-    public static void updateBook(long id, ContentValues v) {
-        get().update("books", v, "id=?", new String[]{String.valueOf(id)});
+    public static int updateBook(long id, ContentValues v) {
+        return get().update("books", v, "id=?", new String[]{String.valueOf(id)});
     }
 
     public static LinkedHashMap<Long, String> shelfFolders() {

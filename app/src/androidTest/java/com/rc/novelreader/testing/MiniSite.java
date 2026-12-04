@@ -45,6 +45,7 @@ public final class MiniSite implements Closeable {
             "天边泛起鱼肚白的时候，他们终于看见了那座传说中的城。"};
 
     public volatile int chapters = 12;
+    public volatile int longChapter;
     public volatile int soloChapters = 4;
     public final Set<Integer> broken = Collections.synchronizedSet(new HashSet<Integer>());
     public final Set<Integer> soft = Collections.synchronizedSet(new HashSet<Integer>());
@@ -195,7 +196,7 @@ public final class MiniSite implements Closeable {
                 return a;
             }
             if (soft.contains(n)) return html(errorPage());
-            return html(chapterPage("/b/", "万古剑神", n, chapters, paragraphs(n, 16), "utf-8", true));
+            return html(chapterPage("/b/", "万古剑神", n, chapters, paragraphs(n, n == longChapter ? 160 : 16), "utf-8", true));
         }
         if (path.startsWith("/solo/") && n >= 1 && n <= soloChapters) {
             return html(chapterPage("/solo/", "长安行", n, soloChapters, paragraphs(100 + n, 14), "utf-8", false));

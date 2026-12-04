@@ -27,8 +27,7 @@ import com.rc.novelreader.R;
 import com.rc.novelreader.data.Chapter;
 import com.rc.novelreader.data.Library;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
+import com.rc.novelreader.data.ReadingPlaces;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -295,62 +294,19 @@ final class ReaderSheets {
 
     // ------------------------------------------------------------------ bookmarks
 
-    private JSONArray marks() {
-        try {
-            return new JSONArray(a.getSharedPreferences("reader_marks", 0).getString("b" + a.bookId, "[]"));
-        } catch (Exception e) {
-            return new JSONArray();
-        }
-    }
-
-    private void saveMarks(JSONArray arr) {
-        a.getSharedPreferences("reader_marks", 0).edit().putString("b" + a.bookId, arr.toString()).apply();
-    }
-
     void addBookmark() {
         int idx = a.page.currentIdx(), off = a.page.currentOffset();
         if (idx >= a.chapters.size()) return;
         Chapter c = a.chapters.get(idx);
         String text = a.shownText(idx);
         String excerpt = text == null ? "" : text.substring(Math.min(off, text.length()), Math.min(text.length(), off + 60)).replace('\n', ' ');
-        try {
-            JSONArray arr = marks();
-            arr.put(new JSONObject().put("c", c.id).put("i", idx).put("o", off).put("t", c.displayTitle())
-                    .put("x", excerpt).put("at", System.currentTimeMillis()));
-            saveMarks(arr);
-            App.toast(a.getString(R.string.bookmark_added));
-        } catch (Exception ignored) {
-        }
+        ReadingPlaces.add(c, off, ReadingPlaces.MANUAL, excerpt);
+        App.toast(a.getString(R.string.bookmark_added));
     }
 
     void bookmarks() {
-        final JSONArray arr = marks();
-        if (arr.length() == 0) {
-            App.toast(a.getString(R.string.bookmarks_empty));
-            return;
-        }
-        final List<String> labels = new ArrayList<>();
-        // newest first
-        for (int i = arr.length() - 1; i >= 0; i--) {
-            JSONObject o = arr.optJSONObject(i);
-            labels.add(o.optString("t") + "\n" + o.optString("x"));
-        }
-        final AlertDialog d = dlg(R.string.bookmarks).setItems(labels.toArray(new String[0]), (x, w) -> {
-            JSONObject o = arr.optJSONObject(arr.length() - 1 - w);
-            int idx = o.optInt("i");
-            for (Chapter c : a.chapters) if (c.id == o.optLong("c")) idx = c.idx;
-            a.jump(idx, o.optInt("o"));
-        }).setNegativeButton(R.string.cancel, null).create();
-        d.getListView().setOnItemLongClickListener((p, v, pos, id) -> {
-            arr.remove(arr.length() - 1 - pos);
-            saveMarks(arr);
-            App.toast(a.getString(R.string.bookmark_removed));
-            d.dismiss();
-            bookmarks();
-            return true;
-        });
-        d.show();
-        App.toast(a.getString(R.string.rd_hold_to_delete));
+        a.startActivityForResult(new android.content.Intent(a, ReaderBookmarksActivity.class).putExtra("book", a.bookId),
+                ReaderActivity.REQ_BOOKMARK);
     }
 
     // ------------------------------------------------------------------ search in the book

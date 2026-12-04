@@ -658,4 +658,12 @@
     <string name="up_failed_title">Update failed</string>
     <string name="up_failed">The new version could not be installed: %s</string>
     <string name="up_open_page">Release page</string>
+    <string name="reader_bookmarks">Reader bookmarks</string>
+    <string name="reading_history">Reading history</string>
+    <string name="reading_history_empty">No books closed yet</string>
+    <string name="reader_auto_mark">Automatic</string>
+    <string name="reader_manual_mark">Manual</string>
+    <string name="reader_bookmark_time">%1$s · %2$s</string>
+    <string name="reader_saved_position">%1$s · %2$d characters read</string>
+    <string name="reader_place_missing">This chapter is no longer in the book</string>
 </resources>

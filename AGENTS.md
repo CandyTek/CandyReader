@@ -664,7 +664,10 @@ plain HTTP yields nothing usable. Whole-book caching is user-started (3 workers,
 
 ### Data
 
-- SQLite `novel.db`, **schema version 3**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`.
+- SQLite `novel.db`, **schema version 4**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`.
+  Reader positions use chapter IDs and displayed-text offsets. Each launch updates one automatic bookmark
+  per book and retains the last three launches for that book. Finishing the reader adds a separate history
+  entry. Version 4 imports manual reader bookmarks from the previous `reader_marks` preferences.
   Shelf edits own a book's finished flag, rating and folder. Site refreshes must preserve them.
   A schema change needs a version bump and an `onUpgrade` step; `onCreate` must build the same result.
 - Chapter text lives in files, not the database. Books without a contents page are "linked" books chained

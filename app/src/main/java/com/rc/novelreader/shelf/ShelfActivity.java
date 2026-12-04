@@ -29,6 +29,9 @@ import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
 import com.rc.novelreader.reader.ReaderActivity;
+import com.rc.novelreader.data.ReadingPlaces;
+import com.rc.novelreader.reader.ReaderBookmarksActivity;
+import com.rc.novelreader.reader.ReadingHistoryActivity;
 import com.rc.novelreader.settings.SettingsActivity;
 
 import java.io.OutputStream;
@@ -57,6 +60,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_shelf);
+        if (savedInstanceState == null && isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction()))
+            ReadingPlaces.newLaunch();
         // a start from the launcher: not a file handed over, not the browser's shelf button
         ReaderActivity.resumeOnStart(this, Intent.ACTION_MAIN.equals(getIntent().getAction())
                 && getIntent().hasCategory(Intent.CATEGORY_LAUNCHER), savedInstanceState != null);
@@ -147,6 +152,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         findViewById(R.id.btnBrowser).setOnClickListener(v -> startActivity(new Intent(this, BrowserActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
         findViewById(R.id.btnMenu).setOnClickListener(this::showMenu);
+        findViewById(R.id.btnReaderBookmarks).setOnClickListener(v -> startActivity(new Intent(this, ReaderBookmarksActivity.class)));
         Events.add(this);
         if (savedInstanceState == null) openFile(getIntent());
     }
@@ -362,6 +368,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
     @Override
     public void onBackPressed() {
         leftByBack = true;
+        ReadingPlaces.newLaunch();
         if (BrowserActivity.alive) moveTaskToBack(true);
         else super.onBackPressed();
     }
@@ -445,6 +452,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         for (int i = 0; i < labels.length; i++) sm.add(1, 100 + i, i, labels[i]).setCheckable(true).setChecked(i == sort);
         sm.setGroupCheckable(1, true, true);
         m.getMenu().add(0, 7, 1, R.string.sh_manage_folders);
+        m.getMenu().add(0, 9, 1, R.string.reading_history);
         if (categories.active()) m.getMenu().add(0, 8, 1, R.string.sh_clear_filters);
         m.getMenu().add(0, 3, 1, R.string.bookmarks);
         m.getMenu().add(0, 1, 1, R.string.history);
@@ -465,6 +473,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
             else if (id == 6) showStats();
             else if (id == 7) categories.manageFolders();
             else if (id == 8) categories.clear();
+            else if (id == 9) startActivity(new Intent(this, ReadingHistoryActivity.class));
             return true;
         });
         m.show();

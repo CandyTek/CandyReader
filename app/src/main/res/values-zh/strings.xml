@@ -653,4 +653,12 @@
     <string name="up_failed_title">更新失败</string>
     <string name="up_failed">新版本未能安装&#xFF1A;%s</string>
     <string name="up_open_page">发布页面</string>
+    <string name="reader_bookmarks">阅读书签</string>
+    <string name="reading_history">阅读记录</string>
+    <string name="reading_history_empty">暂无关闭书籍的记录</string>
+    <string name="reader_auto_mark">自动书签</string>
+    <string name="reader_manual_mark">手动书签</string>
+    <string name="reader_bookmark_time">%1$s · %2$s</string>
+    <string name="reader_saved_position">%1$s · 已读 %2$d 字</string>
+    <string name="reader_place_missing">此章节已从本书目录移除</string>
 </resources>

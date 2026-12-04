@@ -89,6 +89,16 @@
             android:theme="@style/ReaderTheme" />
 
         <activity
+            android:name=".reader.ReaderBookmarksActivity"
+            android:exported="false"
+            android:label="@string/reader_bookmarks"
+            android:theme="@style/SettingsTheme" />
+        <activity
+            android:name=".reader.ReadingHistoryActivity"
+            android:exported="false"
+            android:label="@string/reading_history"
+            android:theme="@style/SettingsTheme" />
+        <activity
             android:name=".reader.ReplaceActivity"
             android:exported="false"
             android:label="@string/rd_replacements"

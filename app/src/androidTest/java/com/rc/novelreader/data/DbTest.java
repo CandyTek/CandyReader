@@ -44,6 +44,31 @@ public class DbTest {
     }
 
     @Test
+    public void versionThreeManualBookmarkKeepsPassageTimeAndTextOffset() {
+        String key = "b824901";
+        android.content.SharedPreferences prefs = App.I.getSharedPreferences("reader_marks", 0);
+        prefs.edit().putString(key, "[{\"i\":3,\"o\":83,\"x\":\"passage\",\"at\":7800,\"t\":\"four\"}]").commit();
+        try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
+            helper.onConfigure(old);
+            old.execSQL("CREATE TABLE books(id INTEGER PRIMARY KEY)");
+            old.execSQL("CREATE TABLE chapters(id INTEGER PRIMARY KEY,bookId INTEGER,idx INTEGER)");
+            old.execSQL("INSERT INTO books VALUES(824901)");
+            old.execSQL("INSERT INTO chapters VALUES(7,824901,3)");
+            helper.onUpgrade(old, 3, 4);
+            try (Cursor c = old.rawQuery("SELECT kind,chapterId,offset,time,excerpt FROM reader_places", null)) {
+                assertTrue(c.moveToFirst());
+                assertEquals(ReadingPlaces.MANUAL, c.getInt(0));
+                assertEquals(7, c.getLong(1));
+                assertEquals(83, c.getInt(2));
+                assertEquals(7800, c.getLong(3));
+                assertEquals("passage", c.getString(4));
+            }
+        } finally {
+            prefs.edit().remove(key).commit();
+        }
+    }
+
+    @Test
     public void folderChangesAndBackgroundBookUpdatesPreserveMarks() {
         long id = Db.saveFolder(0, ODD);
         assertTrue(id > 0);

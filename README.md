@@ -216,6 +216,11 @@ folder. The three controls above the covers filter by folder, reading status and
 remembers these choices. Manage folders from the shelf menu to create, rename or delete them. Deleting a
 folder returns its books to Unfiled and preserves their reading progress.
 
+The star at the top of the shelf opens all reader bookmarks. Each book keeps one automatic bookmark for
+each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
+Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
+each book closure. Tap a bookmark or a history entry to return to its chapter and text offset.
+
 `ShelfActivity` is the home screen: cover grid (as many columns as the width holds, three on a phone), search box into the browser, sort orders, pinning,
 update checks (manual; automatic every 2 hours only if switched on) with "N new" badges, per-book cache /
 clear cache / TXT export / remove. `DownloadService` caches chapters in a foreground service

@@ -167,6 +167,8 @@ public class ReaderScreenTest {
 
     @Test(timeout = 300000)
     public void endOfBookAndSavedPlace() throws Exception {
+        // The chapter in which we save a page turn must span multiple pages even in wide landscape.
+        site.longChapter = 7;
         long id = book();
         open(id, 11);
         assertTrue(settled(20000));

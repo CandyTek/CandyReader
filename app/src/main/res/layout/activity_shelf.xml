@@ -30,6 +30,12 @@
                 android:textStyle="bold" />
 
             <ImageButton
+                android:id="@+id/btnReaderBookmarks"
+                style="@style/BarButton"
+                android:contentDescription="@string/reader_bookmarks"
+                android:src="@drawable/ic_star_border" />
+
+            <ImageButton
                 android:id="@+id/btnRefresh"
                 style="@style/BarButton"
                 android:contentDescription="@string/check_updates"

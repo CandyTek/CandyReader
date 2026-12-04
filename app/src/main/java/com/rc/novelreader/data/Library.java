@@ -663,13 +663,13 @@ public final class Library {
         Events.post(Events.SHELF, bookId);
     }
 
-    public static void saveProgress(long bookId, int idx, int offset) {
+    public static boolean saveProgress(long bookId, int idx, int offset) {
         ContentValues v = new ContentValues();
         v.put("curIdx", idx);
         v.put("curOffset", offset);
         v.put("lastReadAt", System.currentTimeMillis());
         v.put("newCount", 0);
-        Db.updateBook(bookId, v);
+        return Db.updateBook(bookId, v) != 0;
     }
 
     public static void deleteBook(long bookId) {

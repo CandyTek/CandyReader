@@ -30,6 +30,7 @@ import com.rc.novelreader.data.Chapter;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
+import com.rc.novelreader.data.ReadingPlaces;
 import com.rc.novelreader.data.GlyphImages;
 import com.rc.novelreader.data.GlyphOcr;
 import com.rc.novelreader.net.FetchError;
@@ -46,6 +47,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private static final String EXTRA_BOOK = "book", EXTRA_CHAPTER = "chapter";
 
     static final int REQ_FONT = 11, REQ_IMAGE = 12;
+    static final int REQ_BOOKMARK = 13;
+    private Chapter lastReadChapter;
+    private int lastReadOffset;
+    private boolean closeRecorded;
 
     long bookId;
     Book book;
@@ -97,6 +102,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     public static void start(Context c, long bookId, int chapterIdx) {
         c.startActivity(new Intent(c, ReaderActivity.class).putExtra(EXTRA_BOOK, bookId).putExtra(EXTRA_CHAPTER, chapterIdx));
+    }
+
+    static void startAt(Context context, Chapter chapter, int offset) {
+        context.startActivity(new Intent(context, ReaderActivity.class).putExtra(EXTRA_BOOK, chapter.bookId)
+                .putExtra("chapterId", chapter.id).putExtra("offset", offset));
     }
 
     /** Back to the book read last: the reader that is open, or a new one. @return false when there is no such book */
@@ -224,6 +234,16 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         if (state != null) want = -1;
         int idx = want >= 0 ? want : book.curIdx;
         int offset = idx == book.curIdx ? book.curOffset : 0;
+        if (state == null && getIntent().hasExtra("chapterId")) {
+            Chapter target = Db.chapter(getIntent().getLongExtra("chapterId", -1));
+            if (target == null || target.bookId != bookId) {
+                App.toast(getString(R.string.reader_place_missing));
+                finish();
+                return;
+            }
+            idx = target.idx;
+            offset = getIntent().getIntExtra("offset", 0);
+        }
         if (chapters.isEmpty()) {
             savedIdx = idx;
             savedOffset = offset;
@@ -259,6 +279,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         keepAwake();
         lastTouch = now;
         inFront = true;
+        // A chapter may have finished loading while another screen was in front.
+        if (opened && !page.isLoading() && !page.isError()) saveProgress();
         if (ReplaceActivity.changed) {
             // the replacements were edited on their own screen
             ReplaceActivity.changed = false;
@@ -277,6 +299,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         inFront = false;
         App.prefs().edit().remove("reader_front").apply();
         saveProgress();
+        recordClose();
         ReaderPrefs.save();
         Stats.flush();
         listenForShake(false);
@@ -289,6 +312,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     @Override
     protected void onDestroy() {
+        recordClose();
         if (book != null) {
             speaker.release();
             App.MAIN.removeCallbacks(restTick);
@@ -306,7 +330,28 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     private void saveProgress() {
         if (book == null || !opened || page.currentIdx() >= chapters.size()) return;
-        Library.saveProgress(bookId, page.currentIdx(), page.currentOffset());
+        storePosition(page.currentIdx(), page.currentOffset());
+    }
+
+    private void storePosition(int idx, int offset) {
+        if (page.isLoading() || page.isError()) {
+            Library.saveProgress(bookId, idx, offset);
+            return;
+        }
+        lastReadChapter = chapters.get(idx);
+        lastReadOffset = offset;
+        ReadingPlaces.saveProgress(lastReadChapter, offset);
+    }
+
+    private void recordClose() {
+        if (!isFinishing() || closeRecorded || !opened) return;
+        if (lastReadChapter == null) {
+            if (page.currentIdx() >= chapters.size()) return;
+            lastReadChapter = chapters.get(page.currentIdx());
+            lastReadOffset = page.currentOffset();
+        }
+        ReadingPlaces.add(lastReadChapter, lastReadOffset, ReadingPlaces.CLOSED, null);
+        closeRecorded = true;
     }
 
     private final BroadcastReceiver battery = new BroadcastReceiver() {
@@ -572,7 +617,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     @Override
     public void onPosition(int idx, int pg, int pages, int offset) {
         // the page after the last chapter is no place in the book
-        if (idx >= chapters.size()) return;
+        if (!inFront || idx >= chapters.size()) return;
+        if (!page.isLoading() && !page.isError()) {
+            lastReadChapter = chapters.get(idx);
+            lastReadOffset = offset;
+        }
         // text passed since the last position, for the statistics; jumps are not reading
         if (idx == statIdx && offset > statOffset && offset - statOffset < 4000) pendingChars += offset - statOffset;
         statIdx = idx;
@@ -580,7 +629,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         if (seek.getProgress() != idx && !seekTracking) seek.setProgress(idx);
         if (idx != lastSavedIdx) {
             lastSavedIdx = idx;
-            Library.saveProgress(bookId, idx, offset);
+            storePosition(idx, offset);
             bindBook();
         } else {
             // the place inside the chapter too, once the page has rested: a killed process never reaches onPause
@@ -1700,6 +1749,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == REQ_BOOKMARK && result == RESULT_OK && data != null) {
+            Chapter c = Db.chapter(data.getLongExtra("chapterId", -1));
+            if (c != null && c.bookId == bookId) jump(c.idx, data.getIntExtra("offset", 0));
+            return;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         if (request == REQ_FONT) sheets.importFont(data.getData());
         else if (request == REQ_IMAGE) sheets.importImage(data.getData());
