@@ -60,6 +60,7 @@ final class TabSwitcher {
     private final View fitted, content;
     private View grid;
     private Carousel carousel;
+    private final int[] swipeOrigin = new int[2];
     /** Pictures asked from the files while a view is up (tab ids). */
     private final Set<Long> asked = new HashSet<>();
 
@@ -313,13 +314,14 @@ final class TabSwitcher {
     void swipeBegin(int from) {
         if (carousel != null || grid != null || from < 0) return;
         a.snapshot();
+        layer.getLocationOnScreen(swipeOrigin);
         carousel = new Carousel(new ArrayList<>(a.tabs), from);
         layer.addView(carousel, 1, new FrameLayout.LayoutParams(-1, -1));
     }
 
     /** @param fast the tab button: a short way of the finger per tab, so a small swipe crosses many */
-    void swipeMove(float dx, boolean fast) {
-        if (carousel != null) carousel.move(dx, fast);
+    void swipeMove(float dx, boolean fast, float rawX) {
+        if (carousel != null) carousel.move(dx, fast, rawX - swipeOrigin[0]);
     }
 
     void swipeEnd(boolean cancelled) {
@@ -347,7 +349,20 @@ final class TabSwitcher {
         private ValueAnimator anim;
         private boolean settling;
         private long lastAt;
-        private float lastPos, speed;
+        private float lastDx, speed, edgeSpeed;
+        private long edgeAt;
+        private final Runnable edgeStep = new Runnable() {
+            @Override public void run() {
+                if (settling || edgeSpeed == 0) return;
+                long now = android.os.SystemClock.uptimeMillis();
+                pos = clampPosition(pos + edgeSpeed * Math.min(50, now - edgeAt) / 1000f);
+                edgeAt = now;
+                speed = 0;
+                invalidate();
+                if (edgeSpeed > 0 ? pos < tabs.size() - 1 : pos > 0) postOnAnimation(this);
+                else edgeSpeed = 0;
+            }
+        };
         private final int back = 0xFFE3E7E4;
 
         Carousel(List<Tab> tabs, int from) {
@@ -399,17 +414,32 @@ final class TabSwitcher {
             anim.start();
         }
 
-        void move(float dx, boolean fast) {
+        private float clampPosition(float value) {
+            return Math.max(0, Math.min(tabs.size() - 1, value));
+        }
+
+        void move(float dx, boolean fast, float x) {
             if (settling) return;
-            float max = tabs.size() - 1, to = from - dx / (fast ? App.dp(44) : restPitch());
+            float max = tabs.size() - 1;
+            float to = fast ? clampPosition(pos + (lastDx - dx) / App.dp(44)) : from - dx / restPitch();
+            lastDx = dx;
             // past the first or the last card the row only gives a little
             if (to < 0) to *= 0.3f;
             else if (to > max) to = max + (to - max) * 0.3f;
             long now = android.os.SystemClock.uptimeMillis();
-            if (lastAt != 0 && now > lastAt) speed = speed * 0.4f + 0.6f * (to - lastPos) * 1000f / (now - lastAt);
+            if (lastAt != 0 && now > lastAt) speed = speed * 0.4f + 0.6f * (to - pos) * 1000f / (now - lastAt);
             lastAt = now;
-            lastPos = to;
             pos = to;
+            if (fast) {
+                float width = layer.getWidth(), band = Math.min(App.dp(56), width / 5f);
+                float depth = x < band ? band - x : x > width - band ? width - band - x : 0;
+                float rate = depth == 0 ? 0 : Math.signum(depth) * (1f + 4f * Math.min(1f, Math.abs(depth) / band));
+                if (rate != 0 && edgeSpeed == 0) {
+                    edgeAt = now;
+                    postOnAnimation(edgeStep);
+                } else if (rate == 0) removeCallbacks(edgeStep);
+                edgeSpeed = rate;
+            }
             invalidate();
         }
 
@@ -417,6 +447,8 @@ final class TabSwitcher {
         void settle(boolean cancelled) {
             if (settling) return;
             settling = true;
+            removeCallbacks(edgeStep);
+            if (edgeSpeed != 0) speed = 0;
             // a finger that rested before lifting throws nothing
             if (android.os.SystemClock.uptimeMillis() - lastAt > 120) speed = 0;
             int max = tabs.size() - 1;
@@ -437,6 +469,7 @@ final class TabSwitcher {
 
         @Override
         protected void onDetachedFromWindow() {
+            removeCallbacks(edgeStep);
             super.onDetachedFromWindow();
             if (anim != null) anim.cancel();
         }

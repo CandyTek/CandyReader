@@ -13,9 +13,9 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
+import android.widget.AbsListView;
 import android.widget.EditText;
 import android.widget.GridView;
-import android.widget.ImageView;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -49,6 +49,11 @@ public class ShelfActivity extends Activity implements Events.Listener {
 
     private final List<Book> books = new ArrayList<>();
     private BaseAdapter adapter;
+    private GridView grid;
+    private boolean scrolling, booksChanged;
+    private final Runnable refreshChangedBooks = () -> {
+        if (booksChanged && !scrolling) reload();
+    };
     private ShelfCategories categories;
     private boolean hasShelfBooks;
     private TextView status, empty;
@@ -63,13 +68,14 @@ public class ShelfActivity extends Activity implements Events.Listener {
         if (savedInstanceState == null && isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction()))
             ReadingPlaces.newLaunch();
         // a start from the launcher: not a file handed over, not the browser's shelf button
-        ReaderActivity.resumeOnStart(this, Intent.ACTION_MAIN.equals(getIntent().getAction())
+        if (savedInstanceState == null && startsBrowser(getIntent())) openBrowser();
+        else ReaderActivity.resumeOnStart(this, Intent.ACTION_MAIN.equals(getIntent().getAction())
                 && getIntent().hasCategory(Intent.CATEGORY_LAUNCHER), savedInstanceState != null);
         if (savedInstanceState == null) Updater.auto(this);
         status = findViewById(R.id.status);
         empty = findViewById(R.id.empty);
         search = findViewById(R.id.search);
-        GridView grid = findViewById(R.id.grid);
+        grid = findViewById(R.id.grid);
         categories = new ShelfCategories(this, this::reload);
         empty.setOnClickListener(v -> categories.clear());
 
@@ -90,9 +96,15 @@ public class ShelfActivity extends Activity implements Events.Listener {
             }
 
             @Override
+            public boolean hasStableIds() {
+                return true;
+            }
+
+            @Override
             public View getView(int position, View v, ViewGroup parent) {
                 if (v == null) v = getLayoutInflater().inflate(R.layout.item_book, parent, false);
                 Book b = books.get(position);
+                v.setTag(b);
                 ((TextView) v.findViewById(R.id.title)).setText((b.pinned ? "📌 " : "") + b.title);
                 String sub;
                 if (b.chapterCount == 0) sub = getString(R.string.chapters_loading);
@@ -104,23 +116,23 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 TextView category = v.findViewById(R.id.bookCategory);
                 String description = categories.description(b);
                 category.setText(description);
-                category.setVisibility(description.isEmpty() ? View.GONE : View.VISIBLE);
+                category.setVisibility(description.isEmpty() ? View.INVISIBLE : View.VISIBLE);
                 TextView badge = v.findViewById(R.id.badge);
                 badge.setVisibility(b.newCount > 0 ? View.VISIBLE : View.GONE);
                 badge.setText(getString(R.string.new_badge, b.newCount));
-                ProgressBar dl = v.findViewById(R.id.dl);
-                DownloadService.Job job = DownloadService.job(b.id);
-                dl.setVisibility(job != null ? View.VISIBLE : View.GONE);
-                if (job != null) {
-                    dl.setMax(Math.max(1, job.total));
-                    dl.setProgress(job.done.get());
-                }
-                ImageView cover = v.findViewById(R.id.cover);
-                if (!b.cover.equals(cover.getTag()) || b.cover.isEmpty()) Covers.load(cover, b);
+                bindDownload(v, b.id);
+                Covers.load(v.findViewById(R.id.cover), b);
                 return v;
             }
         };
         grid.setAdapter(adapter);
+        grid.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(AbsListView view, int state) {
+                scrolling = state != SCROLL_STATE_IDLE;
+                if (!scrolling && booksChanged) grid.postOnAnimation(refreshChangedBooks);
+            }
+            @Override public void onScroll(AbsListView view, int first, int visible, int total) {}
+        });
         // as many columns as the width holds, counted again whenever the width changes (rotation, split screen)
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l == or - ol) return;
@@ -153,7 +165,6 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
         findViewById(R.id.btnMenu).setOnClickListener(this::showMenu);
         findViewById(R.id.btnReaderBookmarks).setOnClickListener(v -> startActivity(new Intent(this, ReaderBookmarksActivity.class)));
-        Events.add(this);
         if (savedInstanceState == null) openFile(getIntent());
     }
 
@@ -171,7 +182,17 @@ public class ShelfActivity extends Activity implements Events.Listener {
         super.onNewIntent(intent);
         // brought back for a file, not started by the user
         leftByBack = false;
-        openFile(intent);
+        if (startsBrowser(intent)) openBrowser();
+        else openFile(intent);
+    }
+
+    private boolean startsBrowser(Intent intent) {
+        return Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+                && App.prefs().getBoolean("launch_browser", false);
+    }
+
+    private void openBrowser() {
+        startActivity(new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
 
     /** A text file or EPUB handed over by a file manager. */
@@ -385,7 +406,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
         super.onRestart();
         if (!leftByBack) return;
         leftByBack = false;
-        ReaderActivity.resumeOnStart(this, true, false);
+        if (App.prefs().getBoolean("launch_browser", false)) openBrowser();
+        else ReaderActivity.resumeOnStart(this, true, false);
     }
 
     @Override
@@ -397,18 +419,45 @@ public class ShelfActivity extends Activity implements Events.Listener {
     }
 
     @Override
-    protected void onDestroy() {
+    protected void onStart() {
+        super.onStart();
+        Events.add(this);
+    }
+
+    @Override
+    protected void onStop() {
         Events.remove(this);
-        super.onDestroy();
+        grid.removeCallbacks(refreshChangedBooks);
+        scrolling = false;
+        super.onStop();
     }
 
     @Override
     public void onEvent(int type, long bookId) {
-        if (type == Events.CACHE) adapter.notifyDataSetChanged();
-        else reload();
+        if (type == Events.CACHE) {
+            for (int i = 0; i < grid.getChildCount(); i++) {
+                View cell = grid.getChildAt(i);
+                long id = ((Book) cell.getTag()).id;
+                if (bookId == id || bookId == 0) bindDownload(cell, id);
+            }
+        } else if (!booksChanged) {
+            booksChanged = true;
+            if (!scrolling) grid.postOnAnimation(refreshChangedBooks);
+        }
+    }
+
+    private static void bindDownload(View cell, long bookId) {
+        ProgressBar dl = cell.findViewById(R.id.dl);
+        DownloadService.Job job = DownloadService.job(bookId);
+        dl.setVisibility(job == null ? View.GONE : View.VISIBLE);
+        if (job != null) {
+            dl.setMax(Math.max(1, job.total));
+            dl.setProgress(job.done.get());
+        }
     }
 
     private void reload() {
+        booksChanged = false;
         int sort = Math.max(0, Math.min(ORDERS.length - 1, App.prefs().getInt("shelf_sort", 0)));
         categories.refresh();
         books.clear();
@@ -524,7 +573,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         });
         if (!b.local()) {
             labels.add(getString(R.string.open_source_page));
-            acts.add(() -> BrowserActivity.open(this, b.detailUrl));
+            acts.add(() -> BrowserActivity.open(this, Library.originalPage(b.id)));
         }
         labels.add(getString(R.string.remove_book));
         acts.add(() -> new AlertDialog.Builder(this).setMessage(getString(R.string.remove_confirm, b.title))

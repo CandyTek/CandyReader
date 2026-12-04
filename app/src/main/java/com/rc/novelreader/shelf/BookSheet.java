@@ -24,7 +24,15 @@ import com.rc.novelreader.util.Urls;
 public final class BookSheet {
     private BookSheet() {}
 
+    public interface PagePicker {
+        void start(boolean cover);
+    }
+
     public static void show(final Activity a, final long bookId) {
+        show(a, bookId, null);
+    }
+
+    public static void show(final Activity a, final long bookId, final PagePicker picker) {
         final Book first = Db.book(bookId);
         if (first == null || a.isFinishing()) return;
         final Dialog d = new Dialog(a);
@@ -42,6 +50,11 @@ public final class BookSheet {
                 intro = d.findViewById(R.id.intro), btnShelf = d.findViewById(R.id.btnShelf),
                 btnRead = d.findViewById(R.id.btnRead), btnCache = d.findViewById(R.id.btnCache);
         final ImageView cover = d.findViewById(R.id.cover);
+        if (picker != null) {
+            cover.setContentDescription(a.getString(R.string.pick_cover));
+            cover.setOnClickListener(v -> { d.dismiss(); picker.start(true); });
+            title.setOnClickListener(v -> { d.dismiss(); picker.start(false); });
+        }
 
         final Runnable bind = () -> {
             Book b = Db.book(bookId);
@@ -54,7 +67,7 @@ public final class BookSheet {
             source.setText(a.getString(R.string.source_label, Urls.host(b.detailUrl)));
             intro.setText(b.intro);
             intro.setVisibility(b.intro.isEmpty() ? View.GONE : View.VISIBLE);
-            btnShelf.setText(b.inShelf ? R.string.in_shelf : R.string.add_to_shelf);
+            btnShelf.setText(b.inShelf ? R.string.checked_discovery : R.string.add_to_shelf);
             btnShelf.setAlpha(b.inShelf ? 0.5f : 1f);
             boolean started = b.curIdx > 0 || b.curOffset > 0;
             btnRead.setText(started ? R.string.continue_reading : R.string.start_reading);

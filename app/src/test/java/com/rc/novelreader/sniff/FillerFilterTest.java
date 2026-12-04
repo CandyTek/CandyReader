@@ -59,6 +59,8 @@ public class FillerFilterTest {
         String third = f.strip(3, story(12) + "\n" + slogan);
         assertFalse(third.contains(slogan));
         assertEquals(story(12), third);
+        assertEquals(first, f.strip(1, story(10, "城墙") + "\n" + slogan));
+        assertEquals(story(11, "山路") + "\n" + slogan, f.strip(2, story(11, "山路") + "\n" + slogan));
     }
 
     @Test

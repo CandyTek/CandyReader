@@ -43,6 +43,24 @@ public class DbTest {
         }
     }
 
+    @Test public void v4MigrationDistinguishesDiscoveredProfilesFromProvisionalChapterAddresses() {
+        try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
+            old.execSQL("CREATE TABLE books(id INTEGER PRIMARY KEY,urlKey TEXT,detailUrl TEXT,linked INTEGER,author TEXT,intro TEXT,cover TEXT)");
+            old.execSQL("CREATE TABLE chapters(bookId INTEGER,url TEXT)");
+            old.execSQL("INSERT INTO books VALUES(1,'chap:read/5','/read/5',1,'','','')");
+            old.execSQL("INSERT INTO books VALUES(2,'book/2','/book/2',0,'','','')");
+            old.execSQL("INSERT INTO chapters VALUES(1,'/read/5')");
+            helper.onUpgrade(old, 4, 5);
+            try (Cursor c = old.rawQuery("SELECT discoveredUrl,pickedTitle,pickedCover FROM books ORDER BY id", null)) {
+                assertTrue(c.moveToFirst());
+                assertTrue(c.isNull(0));
+                assertTrue(c.moveToNext());
+                assertEquals("/book/2", c.getString(0));
+                assertTrue(c.isNull(1) && c.isNull(2));
+            }
+        }
+    }
+
     @Test
     public void versionThreeManualBookmarkKeepsPassageTimeAndTextOffset() {
         String key = "b824901";

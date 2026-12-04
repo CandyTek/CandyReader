@@ -78,6 +78,9 @@ public final class ReadingPlaces {
         SQLiteDatabase db = Db.get();
         db.beginTransaction();
         try {
+            // The browser may just have inserted earlier chapters while the reader still has the old index.
+            chapter = Db.chapter(chapter.id);
+            if (chapter == null) return;
             if (!Library.saveProgress(chapter.bookId, chapter.idx, offset)) return;
             ContentValues v = position(chapter.bookId, chapter.id, chapter.idx, chapter.displayTitle(), offset, System.currentTimeMillis());
             v.put("kind", AUTO);
@@ -105,8 +108,9 @@ public final class ReadingPlaces {
     /** A zero book id includes all reader books, including books opened directly in the browser. */
     public static Cursor list(boolean history, long book) {
         String where = history ? "p.kind=" + CLOSED : "p.kind IN (" + MANUAL + "," + AUTO + ")";
-        return Db.get().rawQuery("SELECT p.id AS _id,b.title AS bookTitle,p.* FROM reader_places p"
-                + " JOIN books b ON b.id=p.bookId WHERE " + where + (book == 0 ? "" : " AND p.bookId=?")
+        return Db.get().rawQuery("SELECT p.id AS _id,COALESCE(b.pickedTitle,b.title) AS bookTitle,COALESCE(c.idx,p.idx) AS idx,"
+                + "p.bookId,p.chapterId,p.chapterTitle,p.offset,p.kind,p.time,p.excerpt,p.session,p.id FROM reader_places p"
+                + " JOIN books b ON b.id=p.bookId LEFT JOIN chapters c ON c.id=p.chapterId AND c.bookId=p.bookId WHERE " + where + (book == 0 ? "" : " AND p.bookId=?")
                 + " ORDER BY p.time DESC,p.id DESC", book == 0 ? null : new String[]{String.valueOf(book)});
     }
 

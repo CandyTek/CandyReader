@@ -1,0 +1,193 @@
+package com.rc.novelreader.browser;
+
+import static org.junit.Assert.*;
+
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.UiAutomation;
+import android.content.Intent;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.webkit.WebView;
+
+import com.rc.novelreader.App;
+import com.rc.novelreader.R;
+import com.rc.novelreader.data.Book;
+import com.rc.novelreader.data.Db;
+import com.rc.novelreader.data.Library;
+import com.rc.novelreader.testing.MiniSite;
+import com.rc.novelreader.testing.SuiteRunner;
+import com.rc.novelreader.testing.Ui;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+public class BrowserDiscoveryTest {
+    private BrowserActivity browser;
+    private MiniSite site;
+
+    @Before public void setUp() throws Exception { site = new MiniSite(); }
+    @After public void clean() {
+        Ui.finish(browser);
+        App.prefs().edit().remove("restore_tabs").remove("restore_cache").remove("restore_deferred").remove("launch_browser")
+                .remove("tabs_json").remove("tabs_current").remove("browser_front").commit();
+        for (Book book : Db.books(null, null)) Library.deleteBook(book.id);
+        Db.clearHistory();
+        site.close();
+    }
+
+    private void open(String path) {
+        browser = Ui.launch(new Intent(App.I, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_QUERY, site.url(path)));
+    }
+
+    private void js(String script) throws Exception {
+        ArrayBlockingQueue<String> result = new ArrayBlockingQueue<>(1);
+        Ui.main(() -> browser.current().web.evaluateJavascript(script, v -> result.offer(v)));
+        assertNotNull(result.poll(5, TimeUnit.SECONDS));
+    }
+
+    private void clickDialog(String id) {
+        UiAutomation automation = SuiteRunner.I.getUiAutomation();
+        AccessibilityServiceInfo info = automation.getServiceInfo();
+        info.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        automation.setServiceInfo(info);
+        long end = SystemClock.uptimeMillis() + 5000;
+        do {
+            AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+            if (root != null) {
+                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByViewId(id)) {
+                    if (node.isClickable() && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+                }
+            }
+            Ui.sleep(100);
+        } while (SystemClock.uptimeMillis() < end);
+        fail("No clickable dialog item " + id);
+    }
+
+    private void tapPageCenter() {
+        Ui.main(() -> {
+            WebView w = browser.current().web;
+            long down = SystemClock.uptimeMillis();
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                MotionEvent e = MotionEvent.obtain(down, down + action, action, w.getWidth() / 2f, w.getHeight() / 2f, 0);
+                w.dispatchTouchEvent(e);
+                e.recycle();
+            }
+        });
+    }
+
+    @Test public void freshDiscoverySheetPicksFromThePageAndKeepsTheUserChoices() throws Exception {
+        open("/b/");
+        assertTrue(Ui.waitFor(10000, () -> browser.current().sniffed != null));
+        js("document.querySelector('h1').textContent='更新书名';document.querySelector('#list dd a').textContent='第一章 修订'");
+        Ui.main(() -> browser.findViewById(R.id.fab).performClick());
+        clickDialog("com.rc.novelreader:id/btnShelf");
+        assertTrue(Ui.waitFor(5000, () -> browser.current().onShelf));
+        Book book = Db.books("inShelf=1", "id").get(0);
+        assertEquals("更新书名", book.title);
+        assertEquals("第一章 修订", Db.chapters(book.id).get(0).title);
+        String insert = "var el=document.createElement('%s');el.style.cssText='position:fixed;inset:0;width:100%%;height:100%%;z-index:2147483647';%s;document.body.appendChild(el)";
+        clickDialog("com.rc.novelreader:id/title");
+        js(String.format(java.util.Locale.ROOT, insert, "span", "el.textContent='我选的书名'"));
+        tapPageCenter();
+        clickDialog("android:id/button1");
+        assertTrue(Ui.waitFor(4000, () -> Db.book(book.id).title.equals("我选的书名")));
+        clickDialog("com.rc.novelreader:id/cover");
+        js(String.format(java.util.Locale.ROOT, insert, "img", "el.src='/picked-cover.jpg'"));
+        tapPageCenter();
+        assertTrue(Ui.waitFor(4000, () -> Db.book(book.id).cover.equals(site.url("/picked-cover.jpg"))));
+        SuiteRunner.I.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+        Ui.main(() -> browser.findViewById(R.id.fab).performLongClick());
+        assertEquals(View.GONE, (int) Ui.get(() -> browser.findViewById(R.id.fab).getVisibility()));
+        Ui.main(() -> browser.current().reload());
+        assertTrue(Ui.waitFor(10000, () -> browser.findViewById(R.id.fab).getVisibility() == View.VISIBLE && browser.current().onShelf));
+        assertEquals("我选的书名", Db.book(book.id).title);
+        assertEquals(site.url("/picked-cover.jpg"), Db.book(book.id).cover);
+    }
+
+    @Test public void restoredTabWaitsThenReadsOnlyItsHttpCache() {
+        open("/cacheable/");
+        assertTrue(Ui.waitFor(10000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
+        Ui.finish(browser);
+        site.resetHits();
+        App.prefs().edit().putBoolean("restore_tabs", true).putBoolean("restore_cache", true)
+                .putBoolean("restore_deferred", true).commit();
+        browser = Ui.launch(BrowserActivity.class);
+        assertTrue(Ui.get(() -> browser.current().deferred && browser.current().web == null));
+        assertEquals(site.url("/cacheable/"), Ui.get(() -> browser.current().address()));
+        Ui.main(() -> browser.findViewById(R.id.btnReload).performClick());
+        assertTrue(Ui.waitFor(8000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
+        assertEquals(0, site.hits("/cacheable/"));
+        Ui.main(() -> browser.current().load(site.url("/b/")));
+        assertTrue(Ui.waitFor(6000, () -> site.hits("/b/") == 1));
+    }
+
+    @Test public void addressSourcesCanBeDisabledIndependently() {
+        String b = site.url("/needle/bookmark"), h = site.url("/needle/history");
+        Db.addBookmark(b, "needle");
+        Db.addHistory(h, "needle");
+        try {
+            browser = Ui.launch(BrowserActivity.class);
+            android.widget.EditText address = browser.findViewById(R.id.url);
+            android.widget.ListView suggestions = browser.findViewById(R.id.suggest);
+            int prefix = 2;
+            for (boolean bookmarks : new boolean[]{false,true}) for (boolean history : new boolean[]{false,true}) {
+                App.prefs().edit().putBoolean("suggest_bookmarks", bookmarks).putBoolean("suggest_history", history).commit();
+                String query = "needle".substring(0, prefix++);
+                Ui.main(() -> {
+                    address.requestFocus();
+                    address.setText(query);
+                });
+                assertTrue(Ui.waitFor(4000, () -> {
+                    boolean foundQuery = false, foundBookmark = false, foundHistory = false;
+                    for (int i = 0; i < suggestions.getCount(); i++) {
+                        String[] row = (String[]) suggestions.getItemAtPosition(i);
+                        foundQuery |= row[0].equals("q") && row[2].equals(query);
+                        foundBookmark |= row[0].equals("b") && row[2].equals(b);
+                        foundHistory |= row[0].equals("h") && row[2].equals(h);
+                    }
+                    return foundQuery && foundBookmark == bookmarks && foundHistory == history;
+                }));
+            }
+        } finally {
+            App.prefs().edit().remove("suggest_bookmarks").remove("suggest_history").commit();
+            Db.removeBookmark(b);
+        }
+    }
+
+    @Test public void launcherCanOpenBrowserAndHomeBackBackgroundsTheTask() {
+        App.prefs().edit().putBoolean("launch_browser", true).commit();
+        android.app.Instrumentation.ActivityMonitor monitor = SuiteRunner.I.addMonitor(BrowserActivity.class.getName(), null, false);
+        com.rc.novelreader.shelf.ShelfActivity shelf = null;
+        try {
+            shelf = Ui.launch(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClass(App.I, com.rc.novelreader.shelf.ShelfActivity.class));
+            browser = (BrowserActivity) SuiteRunner.I.waitForMonitorWithTimeout(monitor, 6000);
+            assertNotNull(browser);
+            Ui.main(() -> browser.findViewById(R.id.btnHome).performClick());
+            Ui.main(browser::onBackPressed);
+            final android.app.Activity shelfScreen = shelf;
+            assertTrue(Ui.waitFor(5000, () -> !browser.hasWindowFocus() && !shelfScreen.hasWindowFocus()));
+            assertFalse(browser.isFinishing());
+        } finally {
+            SuiteRunner.I.removeMonitor(monitor);
+            Ui.finish(shelf);
+        }
+    }
+
+    @Test public void automaticCacheRestoreDoesNotFetchOnMissAndAllowsExplicitReload() throws Exception {
+        String url = site.url("/cacheable/?cold");
+        String tabs = new org.json.JSONArray().put(new org.json.JSONObject().put("u", url).put("t","")).toString();
+        App.prefs().edit().putString("tabs_json", tabs).putInt("tabs_current", 0)
+                .putBoolean("restore_tabs", true).putBoolean("restore_cache", true).commit();
+        browser = Ui.launch(BrowserActivity.class);
+        assertTrue(Ui.waitFor(8000, () -> browser.current().web != null && !browser.current().busy()));
+        assertEquals(0, site.hits("/cacheable/"));
+        Ui.main(() -> browser.findViewById(R.id.btnReload).performClick());
+        assertTrue(Ui.waitFor(8000, () -> site.hits("/cacheable/") == 1 && "Saved locally".equals(browser.current().title)));
+    }
+}

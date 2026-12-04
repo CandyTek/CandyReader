@@ -139,11 +139,15 @@ public final class MiniSite implements Closeable {
     }
 
     private static String contents(String dir, String book, int count) {
+        return contents(dir, book, 1, count);
+    }
+
+    private static String contents(String dir, String book, int first, int last) {
         StringBuilder sb = new StringBuilder(head(book + "最新章节_" + book + "全文阅读_某某书屋", "utf-8"));
         sb.append("<div id=\"maininfo\"><div id=\"info\"><h1>").append(book).append("</h1><p>作者:青山客</p></div>")
                 .append("<div id=\"intro\"><p>少年自山中来，一剑开天门。十年磨一剑，霜刃未曾试。</p></div></div><div id=\"list\"><dl><dt>")
                 .append(book).append("正文</dt>");
-        for (int i = 1; i <= count; i++) {
+        for (int i = first; i <= last; i++) {
             sb.append("<dd><a href=\"").append(dir).append(i).append(".html\">").append(title(i)).append("</a></dd>\n");
         }
         return sb.append("</dl></div><div class=\"footer\">本站所有小说为转载作品</div></body></html>").toString();
@@ -183,6 +187,15 @@ public final class MiniSite implements Closeable {
     private Answer answer(String path) {
         Answer a;
         int n = number(path);
+        if (path.equals("/cacheable/")) return html("<title>Saved locally</title><p>Cache fixture</p>");
+        if (path.equals("/profile/river")) return html("<meta property='og:novel:book_name' content='渡河记'>"
+                + "<meta property='og:image' content='/river-cover.jpg'><h1>渡河记</h1><p>作者:江客</p>"
+                + "<div class='intro'>" + paragraph(12) + "</div><a href='/b/'>全部章节</a>");
+        if (path.startsWith("/parts/") && n >= 1 && n <= 3) {
+            String nav = (n > 1 ? "<a href='" + (n - 1) + ".html'>上一页</a>" : "")
+                    + (n < 3 ? "<a href='" + (n + 1) + ".html'>下一页</a>" : "");
+            return html(contents("/b/", "万古剑神", 4 * n - 3, 4 * n).replace("</body>", nav + "</body>"));
+        }
         if (path.equals("/works/71")) return html(contents("/shared/", "山间来信", 12));
         if (path.startsWith("/shared/") && n >= 1 && n <= 12) {
             return html(chapterPage("/shared/", "山间来信", n, 12, paragraphs(n, 12), "utf-8", true)
@@ -228,10 +241,11 @@ public final class MiniSite implements Closeable {
                     + glyph + "西" + glyph + "。</p><p>" + paragraph(801) + paragraph(802)
                     + "</p></article><a href='/inline/2.html'>下一章</a></body></html>");
         }
-        if (path.equals("/glyphs/cloud.png")) {
+        if (path.equals("/glyphs/cloud.png") || path.equals("/covers/jacket.png")) {
             Answer answer = new Answer();
             answer.type = "image/png";
-            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888);
+            int width = path.startsWith("/covers/") ? 96 : 8;
+            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(width, width, android.graphics.Bitmap.Config.ARGB_8888);
             bitmap.eraseColor(android.graphics.Color.MAGENTA);
             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
             bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes);
@@ -262,6 +276,12 @@ public final class MiniSite implements Closeable {
             sb.append("</div>");
             for (int i = 0; i < 4000; i++) sb.append("</div>");
             return html(sb.append("</body></html>").toString());
+        }
+        if (path.equals("/links/")) {
+            return html("<html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    + "<title>Links</title><style>body{margin:0}a{display:block;height:25vh}</style></head><body>"
+                    + "<a href='/redir'>Follow redirect</a><a target='_blank' href='/b/2.html'>New window</a>"
+                    + "<a href='#here'>Same page</a><p id='here'>Here</p></body></html>");
         }
         if (path.equals("/redir") || path.equals("/loop")) {
             a = new Answer();
@@ -341,6 +361,7 @@ public final class MiniSite implements Closeable {
                     .append("Content-Length: ").append(a.body.length + a.missing).append("\r\n")
                     .append("Connection: close\r\n");
             if (a.location != null) h.append("Location: ").append(a.location).append("\r\n");
+            if (path.equals("/cacheable/")) h.append("Cache-Control: public, max-age=3600\r\n");
             OutputStream out = sock.getOutputStream();
             out.write(h.append("\r\n").toString().getBytes(StandardCharsets.ISO_8859_1));
             if (!parts[0].equals("HEAD")) out.write(a.body);

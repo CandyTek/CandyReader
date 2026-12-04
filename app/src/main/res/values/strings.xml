@@ -81,7 +81,13 @@
     <string name="adblock_site_on">Ad blocking on this site: ON</string>
     <string name="adblock_site_off">Ad blocking on this site: OFF</string>
     <string name="desktop_mode">Desktop site</string>
+    <string name="mobile_mode">Mobile site</string>
+    <string name="offline_page">Saved offline page</string>
+    <string name="local_web_page">Local web page</string>
+    <string name="local_page_denied">Could not open this HTML document</string>
     <string name="copy_link">Copy link</string>
+    <string name="copy_link_text">Copy link text</string>
+    <string name="select_text_manually">Select text manually</string>
     <string name="link_copied">Link copied</string>
     <string name="open_external">Open in another browser</string>
     <string name="blocked_count">%d blocked</string>
@@ -216,6 +222,8 @@
     <string name="pref_preload">Preload neighbouring chapters</string>
     <string name="pref_preload_sum">Downloads the next and previous chapter ahead of time. Off: a chapter is requested when you turn to it</string>
     <string name="pref_auto_toc">Fetch contents when opening from a chapter</string>
+    <string name="pref_complete_shelf_toc">Fetch remaining contents for shelf books</string>
+    <string name="pref_complete_shelf_toc_sum">The open page can update your shelf. Turn this on to also read linked contents pages on the same site and match books by their chapter addresses.</string>
     <string name="pref_auto_toc_sum">Also requests the book’s contents page when reading mode starts on a chapter page. Off: use Refresh in the contents drawer</string>
     <string name="pref_covers">Download cover images</string>
     <string name="pref_covers_sum">Off: covers already saved are shown, others get a generated cover</string>
@@ -350,6 +358,8 @@
     <string name="pref_search_suggest_sum">Sends what you type to the search engine to get suggestions</string>
     <string name="pref_restore_tabs">Open the last page on start</string>
     <string name="pref_restore_tabs_sum">Off: the tabs of last time wait in the tab view and load only when you pick one</string>
+    <string name="pref_links_new_tab">Open all links in a new tab</string>
+    <string name="pref_links_new_tab_sum">Follow links in a new tab. Back returns to the original page.</string>
     <string name="pref_same_tab">Open new-window links in the same tab</string>
     <string name="pref_same_tab_sum">Useful on sites that open every chapter in a new window</string>
     <string name="pref_long_press">Long-press actions of the buttons</string>
@@ -666,4 +676,16 @@
     <string name="reader_bookmark_time">%1$s · %2$s</string>
     <string name="reader_saved_position">%1$s · %2$d characters read</string>
     <string name="reader_place_missing">This chapter is no longer in the book</string>
+    <string name="launch_browser">Open the browser on launch</string>
+    <string name="suggest_bookmarks">Search bookmarks in the address bar</string>
+    <string name="suggest_history">Search history in the address bar</string>
+    <string name="restore_deferred">Wait for a tap before loading the restored page</string>
+    <string name="restore_cache">Open the restored page from the local cache</string>
+    <string name="restore_cache_help">Uses cached web content only. Reload to access the site if the page is unavailable.</string>
+    <string name="load_restored">Load this page</string>
+    <string name="checked_discovery">✓ On bookshelf</string>
+    <string name="pick_title">Tap the book title on the page · Cancel</string>
+    <string name="pick_cover">Tap the cover on the page · Cancel</string>
+    <string name="pick_again">Tap another element on the page</string>
+    <string name="confirm_book_title">Confirm book title</string>
 </resources>

@@ -35,6 +35,8 @@ public final class PageResult {
         public String nextUrl;
         public String prevUrl;
         public String tocUrl;
+        /** An explicit link to this book's profile, when distinct from its chapter list. */
+        public String detailUrl;
         /** A parent directory inferred from the chapter URL may serve many unrelated books. */
         public boolean tocGuessed;
         /** nextUrl is a continuation page of this same chapter (paginated chapter). */
@@ -57,10 +59,17 @@ public final class PageResult {
     /** Filled whenever a chapter list was found, even if type != DETAIL. */
     public BookInfo book = new BookInfo();
     public List<ChapterRef> toc = new ArrayList<>();
+    /** The detected list is explicitly labelled as a preview of recent chapters. */
+    public boolean tocPreview;
+    /** Reading entry points explicitly identified by the book profile, not a chapter list. */
+    public final List<String> bookEntryUrls = new ArrayList<>();
     /** Further pages of a paginated chapter list (from a page selector). */
     public List<String> tocPages = new ArrayList<>();
+    /** Position of the displayed page among the selector's distinct addresses. */
+    public int tocPageIndex;
     /** "Next page" of a paginated chapter list. */
     public String tocNextUrl;
+    public String tocPrevUrl;
     /** Link to the complete chapter list when this page only shows part of it. */
     public String moreTocUrl;
 

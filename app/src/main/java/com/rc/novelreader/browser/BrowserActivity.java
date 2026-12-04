@@ -37,6 +37,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
@@ -94,6 +95,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public class BrowserActivity extends Activity {
     public static final String EXTRA_QUERY = "q";
+    static final String EXTRA_LIBRARY_LINK = "library_link";
     private static final int REQ_FILE = 11, REQ_PERM = 12, REQ_SCAN = 13;
     /** WebViews kept alive at once; older tabs are put to sleep and reload when shown. */
     private static final int MAX_LIVE = 6;
@@ -103,6 +105,17 @@ public class BrowserActivity extends Activity {
     private Tab cur;
 
     private FrameLayout webHolder, customBox;
+    private android.widget.Button loadRestored;
+    private BookPagePicker picker;
+    private final com.rc.novelreader.data.Events.Listener shelfChanges = (type, id) -> {
+        if (type == com.rc.novelreader.data.Events.SHELF) refreshShelfMark();
+    };
+
+    private void refreshShelfMark() {
+        Tab tab = cur;
+        PageResult detail = tab == null ? null : tab.sniffed;
+        if (detail != null && detail.type == PageResult.Type.DETAIL) App.IO.execute(() -> tab.updateShelfMark(detail));
+    }
     private View home, topBar, findBar, bottomBar, bottomLine, exitFull;
     private LinearLayout homeBox;
     private EditText urlBox, findText;
@@ -113,6 +126,7 @@ public class BrowserActivity extends Activity {
     private TabSwitcher switcher;
     /** What the icon in front of the address shows now ("e:" + engine while it is the search engine's). */
     private String siteIconKey;
+    private View localIncognito;
 
     private boolean homeDirty = true, fullscreen;
     private String starUrl;
@@ -160,6 +174,9 @@ public class BrowserActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_browser);
         webHolder = findViewById(R.id.webHolder);
+        loadRestored = new android.widget.Button(this);
+        loadRestored.setText(R.string.load_restored);
+        loadRestored.setOnClickListener(v -> cur.reload());
         customBox = findViewById(R.id.customBox);
         home = findViewById(R.id.home);
         homeBox = findViewById(R.id.homeBox);
@@ -183,6 +200,7 @@ public class BrowserActivity extends Activity {
         btnClear = findViewById(R.id.btnClear);
         switcher = new TabSwitcher(this, (ViewGroup) customBox.getParent(), (View) topBar.getParent(), (View) webHolder.getParent());
         siteIcon = findViewById(R.id.siteIcon);
+        localIncognito = findViewById(R.id.localIncognito);
         suggestList = findViewById(R.id.suggest);
         suggestList.setAdapter(suggestAdapter);
         suggestList.setOnItemClickListener((p, v, pos, id) -> pickSuggestion(suggestions.get(pos)));
@@ -241,16 +259,21 @@ public class BrowserActivity extends Activity {
         });
         // always there on a page: a novel that was found opens, anything else is looked at now
         btnRead.setOnClickListener(v -> {
-            if (cur.sniffed != null) enterReadingMode();
+            if (cur.sniffed != null) readDetected();
             else if (cur.web != null) {
                 App.toast(getString(R.string.sniffing));
                 cur.sniffThenRead();
             }
         });
         btnReload.setOnClickListener(v -> {
-            if (cur.web == null) return;
+            if (cur.web == null && !cur.deferred) return;
             if (cur.busy()) cur.stop();
             else cur.reload();
+        });
+        btnRead.setOnLongClickListener(v -> {
+            cur.hideReadButton = true;
+            refreshUi();
+            return true;
         });
         btnBack.setOnClickListener(v -> goBack(true));
         btnForward.setOnClickListener(v -> {
@@ -267,14 +290,22 @@ public class BrowserActivity extends Activity {
             final String name = names[i];
             held[i].setOnLongClickListener(v -> runAction(BarActions.of(name)));
         }
-        fab.setOnClickListener(v -> enterReadingMode());
+        fab.setOnClickListener(v -> readDetected());
+        fab.setOnLongClickListener(v -> {
+            cur.hideDiscovery = true;
+            refreshUi();
+            return true;
+        });
         exitFull.setOnClickListener(v -> setFullscreen(false));
         setupFind();
 
         // "browser_front" still set: the last process died with the browser on screen (see saveTabsSoon), which
         // is the same loss as the system recreating it, so the tabs come back the same way
-        restoreTabs(savedInstanceState != null || App.prefs().getBoolean("restore_tabs", false)
-                || App.prefs().getBoolean("browser_front", false));
+        Intent incoming = getIntent();
+        boolean hasDestination = incoming.getData() != null || incoming.hasExtra(EXTRA_QUERY)
+                || Intent.ACTION_SEND.equals(incoming.getAction()) || Intent.ACTION_WEB_SEARCH.equals(incoming.getAction());
+        restoreTabs(!hasDestination && (savedInstanceState != null || App.prefs().getBoolean("restore_tabs", false)
+                || App.prefs().getBoolean("browser_front", false)));
         alive = true;
         handleIntent(getIntent());
         com.rc.novelreader.reader.ReaderActivity.resumeAfterKill(this);
@@ -288,6 +319,11 @@ public class BrowserActivity extends Activity {
     }
 
     private void handleIntent(Intent i) {
+        Uri document = i.getData();
+        boolean local = Intent.ACTION_VIEW.equals(i.getAction()) && document != null && "content".equals(document.getScheme());
+        String documentType = i.getType();
+        boolean libraryLink = i.getBooleanExtra(EXTRA_LIBRARY_LINK, false);
+        i.removeExtra(EXTRA_LIBRARY_LINK);
         String q = i.getStringExtra(EXTRA_QUERY);
         if (q == null && i.getData() != null) q = i.getData().toString();
         if (q == null && Intent.ACTION_SEND.equals(i.getAction())) q = firstUrlOrText(i.getStringExtra(Intent.EXTRA_TEXT));
@@ -296,13 +332,37 @@ public class BrowserActivity extends Activity {
         i.removeExtra(EXTRA_QUERY);
         i.setData(null);
         i.setAction(null);
+        if (local) {
+            boolean readable = (i.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0 && canReadDocument(document);
+            if (readable && documentType == null) {
+                try {
+                    documentType = getContentResolver().getType(document);
+                } catch (SecurityException ignored) {
+                }
+            }
+            if (readable && "text/html".equalsIgnoreCase(documentType)) {
+                Tab t = cur != null && cur.isHome() ? cur : openTab(null, cur, cur != null && cur.incognito, false);
+                t.allowDocument(document);
+                t.load(document.toString());
+                refreshUi();
+            } else {
+                if (cur == null) openTab(null, null, false, false);
+                App.toast(getString(R.string.local_page_denied));
+            }
+            return;
+        }
         String u = q == null ? null : resolve(q);
         if (u != null) {
+            if (libraryLink && openLinkInNewTab(cur, u)) return;
             // coming back from the reader to the page it was opened from: no second tab for the same address
             String key = Urls.normalize(u);
             for (Tab t : tabs) {
                 if (!t.incognito && !t.address().isEmpty() && Urls.normalize(t.address()).equals(key)) {
                     if (t != cur) switchTo(t);
+                    if (t.deferred) {
+                        t.restoreFromCache = false;
+                        t.reload();
+                    }
                     return;
                 }
             }
@@ -325,6 +385,8 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.rc.novelreader.data.Events.add(shelfChanges);
+        refreshShelfMark();
         App.prefs().edit().putBoolean("browser_front", true).apply();
         AdBlocker.reload();
         if (tabsCleared) closeAllTabs();
@@ -337,12 +399,13 @@ public class BrowserActivity extends Activity {
         starUrl = null;
         siteIconKey = null;
         if (cur != null) refreshUi();
-        if (cur != null && urlBox.hasFocus() && !SearchEngines.current().id.equals(suggestEngine))
-            updateSuggestions();
+        if (cur != null && urlBox.hasFocus()) updateSuggestions();
     }
 
     @Override
     protected void onPause() {
+        com.rc.novelreader.data.Events.remove(shelfChanges);
+        cancelTabSwipe();
         snapshot();
         if (cur != null && cur.web != null) cur.web.onPause();
         if (customView != null) hideCustomView();
@@ -368,8 +431,21 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ tabs
 
+    private boolean canReadDocument(Uri document) {
+        return checkUriPermission(document, android.os.Process.myPid(), android.os.Process.myUid(),
+                Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED;
+    }
+
     Tab openTab(String url, Tab parent, boolean incognito, boolean background) {
         Tab t = new Tab(this, incognito);
+        if (url != null && url.startsWith("content:")) {
+            Uri doc = Uri.parse(Urls.stripFragment(url));
+            if (canReadDocument(doc)) t.allowDocument(doc);
+            else {
+                App.toast(getString(R.string.local_page_denied));
+                url = null;
+            }
+        }
         t.parent = parent;
         t.pendingUrl = url;
         int at = parent == null ? -1 : tabs.indexOf(parent);
@@ -464,18 +540,22 @@ public class BrowserActivity extends Activity {
                 return true;
             }
             swiping = true;
-            swipeX = x;
             switcher.swipeBegin(tabs.indexOf(cur));
-            return true;
         }
         if (!end) {
-            switcher.swipeMove(dx, swipeZone == SWIPE_BUTTON);
+            switcher.swipeMove(dx, swipeZone == SWIPE_BUTTON, x);
             return true;
         }
         swipeZone = 0;
         swiping = false;
         switcher.swipeEnd(action == android.view.MotionEvent.ACTION_CANCEL);
         return true;
+    }
+
+    private void cancelTabSwipe() {
+        if (swiping) switcher.swipeEnd(true);
+        swiping = false;
+        swipeZone = 0;
     }
 
     private static boolean inside(View v, float rawX, float rawY) {
@@ -576,7 +656,12 @@ public class BrowserActivity extends Activity {
                 tabs.add(t);
                 if (i == current) show = t;
             }
-            if (load && show != null) switchTo(show);
+            if (load && show != null) {
+                boolean restore = App.prefs().getBoolean("restore_tabs", false);
+                show.deferred = restore && App.prefs().getBoolean("restore_deferred", false);
+                show.restoreFromCache = restore && App.prefs().getBoolean("restore_cache", false);
+                switchTo(show);
+            }
         } catch (Exception ignored) {
         }
         TabThumbs.prune(ids);
@@ -605,29 +690,36 @@ public class BrowserActivity extends Activity {
         cur.web.requestFocus();
     }
 
+    boolean openLinkInNewTab(Tab parent, String url) {
+        if (parent == null || parent != cur || !Tab.linksInNewTabs()
+                || !(url.startsWith("https://") || url.startsWith("http://"))) return false;
+        openTab(url, parent, parent.incognito, false);
+        return true;
+    }
+
+    private void followLink(String url) {
+        if (!openLinkInNewTab(cur, url)) go(url);
+    }
+
     private boolean goBack(boolean mayFinish) {
         if (cur.web != null && cur.web.canGoBack()) {
             cur.web.goBack();
             return true;
         }
-        if (cur.parent != null && tabs.contains(cur.parent)) {
-            closeTab(cur); // a tab opened from a link returns to where it came from
+        if (!cur.isHome()) {
+            goHome();
             return true;
         }
         if (mayFinish) leave();
         return false;
     }
 
-    /**
-     * Back with nowhere to go back to. The browser is not closed: closing it would throw away every tab and
-     * its history. It steps behind the reader it was opened from, or behind the shelf.
-     */
+    /** Back from the start page backgrounds the whole task, preserving its tabs. */
     private void leave() {
+        moveTaskToBack(true);
         if (App.prefs().getBoolean("clear_on_exit", false)) {
             finish();
-            return;
         }
-        if (!ReaderActivity.bringToFront(this)) toShelf();
     }
 
     private void goHome() {
@@ -636,6 +728,7 @@ public class BrowserActivity extends Activity {
         cur.url = "";
         cur.title = "";
         cur.pendingUrl = null;
+        cur.restoreFromCache = cur.deferred = false;
         cur.pageHost = "";
         cur.blocked = 0;
         homeDirty = true;
@@ -719,9 +812,7 @@ public class BrowserActivity extends Activity {
                 setFullscreen(!fullscreen);
                 break;
             case "desktop":
-                cur.desktop = !cur.desktop;
-                cur.applySettings();
-                if (cur.web != null) cur.reload();
+                cur.toggleUserAgent();
                 break;
             case "night":
                 p.edit().putBoolean("web_night", !p.getBoolean("web_night", false)).apply();
@@ -745,7 +836,7 @@ public class BrowserActivity extends Activity {
                 toShelf();
                 break;
             case "reading_mode":
-                if (cur.sniffed != null) enterReadingMode();
+                if (cur.sniffed != null) readDetected();
                 else App.toast(getString(R.string.act_no_novel));
                 break;
             case "detect_novel":
@@ -788,6 +879,13 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ chrome state
 
     private void attach() {
+        if (cur.deferred) {
+            if (loadRestored.getParent() != webHolder) {
+                webHolder.removeAllViews();
+                webHolder.addView(loadRestored, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            }
+            return;
+        }
         if (cur.web == null) {
             if (webHolder.getChildCount() > 0) webHolder.removeAllViews();
         } else if (cur.web.getParent() != webHolder) {
@@ -799,6 +897,7 @@ public class BrowserActivity extends Activity {
 
     private void refreshUi() {
         if (cur == null) return;
+        if (picker != null && !picker.valid()) picker.close(false);
         attach();
         boolean isHome = cur.isHome();
         home.setVisibility(isHome ? View.VISIBLE : View.GONE);
@@ -822,6 +921,8 @@ public class BrowserActivity extends Activity {
         blockedBadge.setVisibility(n > 0 && !editing ? View.VISIBLE : View.GONE);
         blockedBadge.setText(String.valueOf(Math.min(n, 999)));
 
+        int source = cur.pageSourceLabel();
+        localIncognito.setVisibility(!editing && source != 0 && cur.incognito ? View.VISIBLE : View.GONE);
         if (editing || (isHome && !cur.incognito)) {
             // where a search is typed, the icon is the engine it goes to; a tap on it switches engines
             SearchEngines.Engine engine = SearchEngines.current();
@@ -834,12 +935,13 @@ public class BrowserActivity extends Activity {
             }
         } else {
             int icon, tint = getColor(R.color.text_secondary);
-            if (cur.incognito) icon = R.drawable.ic_incognito;
+            if (source != 0) icon = source == R.string.offline_page ? R.drawable.ic_save : R.drawable.ic_local_page;
+            else if (cur.incognito) icon = R.drawable.ic_incognito;
             else if (cur.secure()) {
                 icon = R.drawable.ic_lock;
                 tint = getColor(R.color.brand);
             } else icon = R.drawable.ic_info;
-            if (siteIconKey != null) siteIcon.setContentDescription(getString(R.string.page_info));
+            siteIcon.setContentDescription(getString(source != 0 ? source : R.string.page_info));
             siteIconKey = null;
             siteIcon.setImageResource(icon);
             siteIcon.setImageTintList(ColorStateList.valueOf(tint));
@@ -847,7 +949,9 @@ public class BrowserActivity extends Activity {
 
         String u = cur.url;
         btnStar.setVisibility(!editing && u.startsWith("http") ? View.VISIBLE : View.GONE);
-        btnRead.setVisibility(!editing && u.startsWith("http") ? View.VISIBLE : View.GONE);
+        btnRead.setVisibility(!editing && !cur.hideReadButton && u.startsWith("http") ? View.VISIBLE : View.GONE);
+        btnRead.setImageResource(cur.onShelf ? R.drawable.ic_book_checked : R.drawable.ic_book);
+        btnRead.setContentDescription(getString(cur.onShelf ? R.string.checked_discovery : R.string.reading_mode));
         btnRead.setImageTintList(ColorStateList.valueOf(getColor(cur.sniffed != null ? R.color.brand : R.color.text_secondary)));
         if (!u.equals(starUrl)) {
             starUrl = u;
@@ -857,9 +961,9 @@ public class BrowserActivity extends Activity {
         btnStar.setImageTintList(ColorStateList.valueOf(getColor(starOn ? R.color.brand : R.color.text_secondary)));
 
         PageResult r = cur.sniffed;
-        if (r == null) fab.setVisibility(View.GONE);
+        if (r == null || cur.hideDiscovery) fab.setVisibility(View.GONE);
         else {
-            fab.setText(r.type == PageResult.Type.CHAPTER ? R.string.reading_mode : R.string.book_detected);
+            fab.setText(r.type == PageResult.Type.CHAPTER ? R.string.reading_mode : cur.onShelf ? R.string.checked_discovery : R.string.book_detected);
             if (fab.getVisibility() != View.VISIBLE) {
                 fab.setVisibility(View.VISIBLE);
                 fab.setScaleX(0.6f);
@@ -873,7 +977,7 @@ public class BrowserActivity extends Activity {
     private String displayUrl() {
         String u = cur.address();
         if (u.isEmpty()) return "";
-        if (u.startsWith("file:")) return cur.title.isEmpty() ? getString(R.string.offline_pages) : cur.title;
+        if (u.startsWith("file:") || u.startsWith("content:")) return cur.title.isEmpty() ? getString(cur.pageSourceLabel()) : cur.title;
         String s = u.replaceFirst("^https?://", "");
         return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
@@ -1067,7 +1171,7 @@ public class BrowserActivity extends Activity {
         label.setPadding(0, App.dp(6), 0, 0);
         box.addView(label, new LinearLayout.LayoutParams(-1, -2));
 
-        box.setOnClickListener(v -> go(url));
+        box.setOnClickListener(v -> followLink(url));
         box.setOnLongClickListener(v -> {
             PopupMenu m = new PopupMenu(this, v);
             m.getMenu().add(0, 1, 0, R.string.open_new_tab);
@@ -1095,7 +1199,6 @@ public class BrowserActivity extends Activity {
     /** Rows of {kind, title, value}: c = clipboard, q = search for the text, s = search suggestion, b / h = page. */
     private final List<String[]> suggestions = new ArrayList<>();
     private int suggestSeq;
-    private String suggestEngine;
 
     private final BaseAdapter suggestAdapter = new BaseAdapter() {
         @Override
@@ -1175,14 +1278,14 @@ public class BrowserActivity extends Activity {
             ClipData clip = ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
             CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).coerceToText(this);
             if (text != null && text.length() > 0) go(text.toString());
-        } else go(s[2]);
+        } else if (s[0].equals("b") || s[0].equals("h")) followLink(s[2]);
+        else go(s[2]);
     }
 
     private void updateSuggestions() {
         final String text = urlBox.getText().toString().trim();
         final int seq = ++suggestSeq;
         final String engine = SearchEngines.current().id;
-        suggestEngine = engine;
         final boolean blank = text.isEmpty() || text.equals(cur.address());
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         final boolean hasClip = blank && cm.hasPrimaryClip() && cm.getPrimaryClipDescription() != null
@@ -1193,11 +1296,12 @@ public class BrowserActivity extends Activity {
             final List<String[]> out = new ArrayList<>();
             if (blank) {
                 if (hasClip) out.add(new String[]{"c", "", ""});
-                List<String[]> recent = Db.history();
+                List<String[]> recent = App.prefs().getBoolean("suggest_history", true) ? Db.history() : Collections.emptyList();
                 for (int i = 0; i < recent.size() && i < 8; i++) out.add(new String[]{"h", recent.get(i)[1], recent.get(i)[0]});
             } else {
                 if (Urls.fromInput(text) == null) out.add(new String[]{"q", getString(R.string.search_for, text), text});
-                for (String[] r : Db.suggest(text, 8)) out.add(new String[]{r[2], r[1] == null ? "" : r[1], r[0]});
+                for (String[] r : Db.suggest(text, 8, App.prefs().getBoolean("suggest_bookmarks", true),
+                        App.prefs().getBoolean("suggest_history", true))) out.add(new String[]{r[2], r[1] == null ? "" : r[1], r[0]});
             }
             postSuggestions(seq, out);
             if (!online) return;
@@ -1460,7 +1564,7 @@ public class BrowserActivity extends Activity {
                     row.addView(del, new LinearLayout.LayoutParams(App.dp(44), App.dp(44)));
                     row.setOnClickListener(v -> {
                         d.dismiss();
-                        go(e.url);
+                        followLink(e.url);
                     });
                     box.addView(row);
                 }
@@ -1506,11 +1610,9 @@ public class BrowserActivity extends Activity {
         }));
         items.add(new Item(R.drawable.ic_fullscreen, R.string.fullscreen, fullscreen, true, () -> setFullscreen(!fullscreen)));
 
-        items.add(new Item(R.drawable.ic_desktop, R.string.desktop_mode, cur.desktop, true, () -> {
-            cur.desktop = !cur.desktop;
-            cur.applySettings();
-            if (cur.web != null) cur.reload();
-        }));
+        boolean desktop = cur.desktopMode();
+        items.add(new Item(desktop ? R.drawable.ic_desktop : R.drawable.ic_phone,
+                desktop ? R.string.desktop_mode : R.string.mobile_mode, desktop, true, cur::toggleUserAgent));
         items.add(new Item(R.drawable.ic_night, R.string.night_mode, p.getBoolean("web_night", false), true, () -> {
             p.edit().putBoolean("web_night", !p.getBoolean("web_night", false)).apply();
             for (Tab t : tabs) t.applyNight();
@@ -1627,8 +1729,12 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ page tools
 
     private void copy(String text) {
+        copy(text, R.string.link_copied);
+    }
+
+    private void copy(String text, int confirmation) {
         ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("text", text));
-        App.toast(getString(R.string.link_copied));
+        App.toast(getString(confirmation));
     }
 
     private void share(String url, String title) {
@@ -1707,6 +1813,7 @@ public class BrowserActivity extends Activity {
         StringBuilder sb = new StringBuilder();
         if (!cur.title.isEmpty()) sb.append(cur.title).append("\n\n");
         sb.append(cur.url).append("\n\n");
+        if (cur.pageSourceLabel() != 0) sb.append(getString(cur.pageSourceLabel()));
         if (cur.url.startsWith("http")) {
             sb.append(getString(cur.secure() ? R.string.info_secure : R.string.info_insecure));
             SslCertificate cert = cur.web == null ? null : cur.web.getCertificate();
@@ -1796,37 +1903,44 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ long-press menu
 
     boolean onLongPress(final Tab t) {
-        if (t.web == null) return false;
-        WebView.HitTestResult hit = t.web.getHitTestResult();
+        if (picker != null && picker.valid()) return true;
+        final WebView web = t.web;
+        if (web == null) return false;
+        WebView.HitTestResult hit = web.getHitTestResult();
         final String extra = hit.getExtra();
         switch (hit.getType()) {
-            case WebView.HitTestResult.SRC_ANCHOR_TYPE:
-                if (extra == null) return false;
-                showLinkMenu(t, extra, null);
-                return true;
             case WebView.HitTestResult.IMAGE_TYPE:
                 if (extra == null) return false;
-                showLinkMenu(t, null, extra);
+                showLinkMenu(t, null, extra, null);
                 return true;
-            case WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE:
-                // an image inside a link: ask the page for the link address as well
+            case WebView.HitTestResult.SRC_ANCHOR_TYPE:
+            case WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE: {
+                final boolean linkedImage = hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE;
+                final String page = web.getUrl();
                 Message msg = new Handler(getMainLooper(), m -> {
+                    if (isFinishing() || isDestroyed() || cur != t || t.web != web || !TextUtils.equals(page, web.getUrl())) return true;
                     String link = m.getData().getString("url");
                     String src = m.getData().getString("src");
-                    if (!isDestroyed()) showLinkMenu(t, link, src == null ? extra : src);
+                    // WebView calls the text of the pressed anchor "title", even with JavaScript off.
+                    String text = m.getData().getString("title");
+                    if (TextUtils.isEmpty(link)) link = linkedImage ? null : extra;
+                    if (TextUtils.isEmpty(src)) src = extra;
+                    showLinkMenu(t, link, linkedImage ? src : null, text);
                     return true;
                 }).obtainMessage();
-                t.web.requestFocusNodeHref(msg);
+                web.requestFocusNodeHref(msg);
                 return true;
+            }
             default:
                 return false;
         }
     }
 
-    private void showLinkMenu(final Tab t, final String link, final String image) {
+    private void showLinkMenu(final Tab t, final String link, final String image, final String linkText) {
         final List<String> labels = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
-        if (link != null && (link.startsWith("http") || link.startsWith("file:"))) {
+        boolean canOpen = link != null && (link.startsWith("http") || link.startsWith("file:"));
+        if (canOpen) {
             labels.add(getString(R.string.open_new_tab));
             actions.add(() -> openTab(link, t, t.incognito, false));
             labels.add(getString(R.string.open_background));
@@ -1835,15 +1949,22 @@ public class BrowserActivity extends Activity {
                 labels.add(getString(R.string.open_incognito));
                 actions.add(() -> openTab(link, t, true, false));
             }
+        }
+        if (link != null) {
             labels.add(getString(R.string.copy_link));
             actions.add(() -> copy(link));
+        }
+        if (linkText != null && !linkText.trim().isEmpty()) {
+            labels.add(getString(R.string.copy_link_text));
+            actions.add(() -> copy(linkText, R.string.rd_copied));
+            labels.add(getString(R.string.select_text_manually));
+            actions.add(() -> selectLinkText(linkText));
+        }
+        if (canOpen) {
             labels.add(getString(R.string.share_link));
             actions.add(() -> share(link, null));
             labels.add(getString(R.string.download_link));
             actions.add(() -> Downloads.ask(this, link, t.web == null ? null : t.web.getSettings().getUserAgentString(), null, null, -1, t.url));
-        } else if (link != null) {
-            labels.add(getString(R.string.copy_link));
-            actions.add(() -> copy(link));
         }
         if (image != null) {
             if (image.startsWith("http")) {
@@ -1865,9 +1986,24 @@ public class BrowserActivity extends Activity {
         }
         if (labels.isEmpty()) return;
         String title = link != null ? link : image;
+        if (title == null) title = linkText;
         if (title.startsWith("data:")) title = getString(R.string.save_image);
         new AlertDialog.Builder(this).setTitle(title.length() > 100 ? title.substring(0, 100) + "…" : title)
                 .setItems(labels.toArray(new CharSequence[0]), (d, w) -> actions.get(w).run()).show();
+    }
+
+    private void selectLinkText(String text) {
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.select_text_manually)
+                .setMessage(text).setPositiveButton(R.string.ok, null).show();
+        TextView message = dialog.findViewById(android.R.id.message);
+        message.setTextIsSelectable(true);
+        message.post(() -> {
+            if (!dialog.isShowing()) return;
+            Bundle range = new Bundle();
+            range.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0);
+            range.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, text.length());
+            message.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, range);
+        });
     }
 
     void onDownload(Tab t, String url, String ua, String disposition, String mime, long length) {
@@ -2145,6 +2281,8 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ reading mode (opening the book)
 
     private void enterReadingMode() {
+        final Tab tab = cur;
+        final int document = tab.pageSeq;
         final PageResult r = cur.sniffed;
         if (r == null) return;
         fab.setEnabled(false);
@@ -2169,11 +2307,29 @@ public class BrowserActivity extends Activity {
             final String err = error;
             App.MAIN.post(() -> {
                 fab.setEnabled(true);
-                if (isDestroyed()) return;
+                if (isDestroyed() || isFinishing() || cur != tab || document != tab.pageSeq) return;
                 if (err != null) App.toast(getString(R.string.open_failed, err));
                 else if (r.type == PageResult.Type.CHAPTER) ReaderActivity.start(this, id, chapter);
-                else BookSheet.show(this, id);
+                else showDetectedBook(tab, document, id);
             });
+        });
+    }
+
+    private void readDetected() {
+        if (cur.sniffed != null && cur.sniffed.type == PageResult.Type.DETAIL) cur.sniffThenRead();
+        else enterReadingMode();
+    }
+
+    private void showDetectedBook(Tab tab, int document, long id) {
+        if (isFinishing() || isDestroyed() || cur != tab || tab.pageSeq != document) return;
+        BookSheet.show(this, id, cover -> {
+            if (cur != tab || tab.pageSeq != document || tab.web == null) return;
+            if (picker != null) picker.close(false);
+            picker = new BookPagePicker(this, tab, id, cover, (FrameLayout) webHolder.getParent(),
+                    reopen -> {
+                        picker = null;
+                        if (reopen) showDetectedBook(tab, document, id);
+                    });
         });
     }
 
@@ -2182,6 +2338,7 @@ public class BrowserActivity extends Activity {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        cancelTabSwipe();
         homeDirty = true;
         if (cur != null) refreshUi();
         if (switcher.gridShown()) {
@@ -2195,7 +2352,8 @@ public class BrowserActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (switcher.gridShown()) switcher.dismissGrid();
+        if (picker != null) picker.close(true);
+        else if (switcher.gridShown()) switcher.dismissGrid();
         else if (switcher.swiping()) return;
         else if (customView != null) hideCustomView();
         else if (findBar.getVisibility() == View.VISIBLE) closeFind();

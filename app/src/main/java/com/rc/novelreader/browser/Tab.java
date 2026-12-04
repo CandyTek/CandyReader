@@ -28,6 +28,7 @@ import android.widget.LinearLayout;
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
+import com.rc.novelreader.data.Library;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.net.RenderedPage;
 import com.rc.novelreader.net.WebFetcher;
@@ -35,6 +36,7 @@ import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.util.Urls;
 
 import java.io.File;
+import java.io.InputStream;
 
 /**
  * One browser tab: a lazily created WebView plus everything that belongs to the page in it (ad-block counters,
@@ -60,13 +62,32 @@ final class Tab {
     WebView web;
     /** Address of the page ("" = start page) and what to load when the tab is first shown. */
     String url = "", title = "", pendingUrl;
+    /** The single HTML document handed to this tab by a file manager. */
+    private volatile Uri localDocument;
+    private volatile String localFileUrl;
+
+    void allowDocument(Uri document) {
+        localDocument = document;
+        // WebView refuses content: before interception when content access is off.
+        // This tab's virtual file is streamed from the one grant, never written to disk.
+        localFileUrl = Uri.fromFile(new File(a.getCacheDir(), "local-page-" + id + ".html")).toString();
+    }
+
+    private boolean isDocumentFile(String u) {
+        return localFileUrl != null && u != null && localFileUrl.equals(Urls.stripFragment(u));
+    }
+
+    private String pageAddress(String u) {
+        return isDocumentFile(u) ? localDocument.toString() + u.substring(localFileUrl.length()) : u;
+    }
     Tab parent;
     Bitmap icon;
     long lastActive;
 
     volatile String pageHost = "";
     volatile int blocked;
-    boolean loading, desktop, cosmeticInjected;
+    boolean loading, cosmeticInjected;
+    private Boolean desktopOverride;
     /** Asked for but not answered yet: onPageStarted only comes once the server has replied. */
     boolean starting;
     int progress;
@@ -74,10 +95,14 @@ final class Tab {
 
     int sniffSeq;
     /** Counts page loads: what was started for an earlier page gives up. */
-    private int pageSeq;
+    int pageSeq;
     /** The reading-mode button asked for this look: a novel found by it is opened at once. */
     private boolean readAfterSniff;
     PageResult sniffed;
+    private boolean shelfDetailOffered;
+    boolean hideDiscovery, hideReadButton, onShelf, deferred, restoreFromCache;
+    private boolean cacheOnly;
+    private PageResult referringProfile;
     /** The page has loaded but the sniffer has not yet said what it is. */
     private boolean sniffPending;
     /** A script-initiated jump to another site, held back until the sniffer has decided (see Client). */
@@ -107,6 +132,18 @@ final class Tab {
 
     boolean secure() {
         return url.startsWith("https://") && !pageHost.equals(sslBadHost);
+    }
+
+    int pageSourceLabel() {
+        String u = address();
+        if (u.startsWith("file:")) {
+            String path = Uri.parse(u).getPath();
+            String name = path == null ? "" : path.toLowerCase(java.util.Locale.ROOT);
+            if (name.endsWith(".mht") || name.endsWith(".mhtml")) return R.string.offline_page;
+            return R.string.local_web_page;
+        }
+        return u.startsWith("content:") || u.startsWith("view-source:") || u.startsWith("data:")
+                ? R.string.local_web_page : 0;
     }
 
     String label() {
@@ -167,24 +204,42 @@ final class Tab {
         return web;
     }
 
+    private String preferredUserAgent() {
+        SharedPreferences p = App.prefs();
+        switch (p.getString("ua", "default")) {
+            case "desktop": return DESKTOP_UA;
+            case "iphone": return IPHONE_UA;
+            case "custom":
+                String ua = p.getString("ua_custom", "").trim();
+                return ua.isEmpty() ? App.UA : ua;
+            default: return App.UA;
+        }
+    }
+
+    private boolean prefersDesktop() {
+        String ua = preferredUserAgent();
+        if (ua.equals(App.UA)) return false;
+        String lower = ua.toLowerCase(java.util.Locale.ROOT);
+        return !(lower.contains("android") || lower.contains("mobile") || lower.contains("ipad") || lower.contains("iphone"));
+    }
+
+    boolean desktopMode() {
+        return desktopOverride != null ? desktopOverride : prefersDesktop();
+    }
+
+    void toggleUserAgent() {
+        boolean next = !desktopMode();
+        desktopOverride = next == prefersDesktop() ? null : Boolean.valueOf(next);
+        applySettings();
+        if (web != null) reload();
+    }
+
     /** Applies the global preferences and this tab's own switches. */
     void applySettings() {
         if (web == null) return;
         SharedPreferences p = App.prefs();
         WebSettings s = web.getSettings();
-        String ua;
-        if (desktop) ua = DESKTOP_UA;
-        else {
-            switch (p.getString("ua", "default")) {
-                case "desktop": ua = DESKTOP_UA; break;
-                case "iphone": ua = IPHONE_UA; break;
-                case "custom":
-                    ua = p.getString("ua_custom", "").trim();
-                    if (ua.isEmpty()) ua = App.UA;
-                    break;
-                default: ua = App.UA;
-            }
-        }
+        String ua = desktopOverride == null ? preferredUserAgent() : desktopOverride ? DESKTOP_UA : App.UA;
         if (!ua.equals(s.getUserAgentString())) s.setUserAgentString(ua);
         s.setTextZoom(p.getInt("text_zoom", 100));
         boolean noImages = p.getBoolean("block_images", false);
@@ -204,14 +259,19 @@ final class Tab {
     }
 
     void load(String u) {
+        boolean cachedRestore = restoreFromCache && u.equals(pendingUrl);
+        deferred = false;
         pendingUrl = null;
         view();
+        setCacheOnly(cachedRestore);
+        restoreFromCache = false;
         applySite(u);
         url = u;
         title = "";
         navUrl = u;
         navRetries = 0;
-        web.loadUrl(u);
+        String doc = localDocument == null ? null : localDocument.toString();
+        web.loadUrl(doc != null && doc.equals(Urls.stripFragment(u)) ? localFileUrl + u.substring(doc.length()) : u);
         if (!u.startsWith("javascript:")) begin();
     }
 
@@ -241,8 +301,10 @@ final class Tab {
     /** Called when the tab is brought to the front. */
     void activate() {
         lastActive = System.currentTimeMillis();
+        if (deferred) return;
         view();
         if (pendingUrl != null) load(pendingUrl);
+        else offerShelfDetail();
     }
 
     /** Frees the WebView but keeps the tab, which reloads when shown again. */
@@ -260,9 +322,20 @@ final class Tab {
     }
 
     void reload() {
+        if (deferred) {
+            load(pendingUrl);
+            return;
+        }
         if (web == null) return;
+        setCacheOnly(false);
         web.reload();
         begin();
+    }
+
+    private void setCacheOnly(boolean enabled) {
+        if (cacheOnly == enabled) return;
+        cacheOnly = enabled;
+        web.getSettings().setCacheMode(enabled ? WebSettings.LOAD_CACHE_ONLY : WebSettings.LOAD_DEFAULT);
     }
 
     void stop() {
@@ -280,9 +353,12 @@ final class Tab {
     static final int FIRST_PROGRESS = 12;
 
     void destroyWeb() {
+        cacheOnly = false;
         sniffSeq++;
         pageSeq++;
         sniffed = null;
+        shelfDetailOffered = false;
+        referringProfile = null;
         loading = starting = false;
         if (web == null) return;
         if (web.getParent() != null) ((ViewGroup) web.getParent()).removeView(web);
@@ -303,17 +379,44 @@ final class Tab {
         if (App.prefs().getBoolean("web_night", false)) applyNight();
     }
 
+    static boolean linksInNewTabs() {
+        return App.prefs().getBoolean("links_new_tab", false);
+    }
+
+    private boolean openLinkInNewTab(String u, String from) {
+        if (from != null && u.contains("#") && Urls.stripFragment(u).equals(Urls.stripFragment(from))) return false;
+        if (!a.openLinkInNewTab(this, u)) return false;
+        navUrl = null;
+        return true;
+    }
+
     private final class Client extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, String u) {
+            if (view.getHitTestResult() != null && view.getHitTestResult().getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE) setCacheOnly(false);
+            // Android 6 supplies only a URL. Look for a tapped anchor before taking over navigation.
+            if (!linksInNewTabs() || !(u.startsWith("http://") || u.startsWith("https://"))) return false;
+            WebView.HitTestResult hit = view.getHitTestResult();
+            if (hit == null || !(hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE && u.equals(hit.getExtra())
+                    || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) return false;
+            String from = view.getUrl();
+            if (from != null && AdBlocker.shouldBlockNavigation(u, from, true, false)) return true;
+            return openLinkInNewTab(u, from);
+        }
+
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             final String u = request.getUrl().toString();
             if (!u.startsWith("http://") && !u.startsWith("https://")) {
+                if (u.startsWith("content:")) return true;
+                if (isDocumentFile(u)) return !request.isForMainFrame();
                 if (u.startsWith("about:") || u.startsWith("blob:") || u.startsWith("data:")) return false;
                 if (u.startsWith("file:")) return !isOfflinePage(u);
                 if (request.hasGesture() && request.isForMainFrame()) a.askOpenApp(u);
                 return true; // pages never launch other apps on their own
             }
             if (!request.isForMainFrame()) return false;
+            if (request.hasGesture()) setCacheOnly(false);
             String cur = view.getUrl();
             final String real = hijackedFrom(view, request, u, cur);
             if (real != null) {
@@ -322,6 +425,7 @@ final class Tab {
                 a.onTabChanged(Tab.this);
                 view.post(() -> {
                     if (web != view) return;
+                    if (request.hasGesture() && !request.isRedirect() && openLinkInNewTab(real, cur)) return;
                     navUrl = real;
                     view.loadUrl(real);
                 });
@@ -341,12 +445,16 @@ final class Tab {
                 heldNavigation = u;
                 return true;
             }
+            if (request.hasGesture() && !request.isRedirect() && "GET".equals(request.getMethod())
+                    && openLinkInNewTab(u, cur)) return true;
             applySite(u);
             return false;
         }
 
         @Override
         public void onPageStarted(WebView view, String u, Bitmap favicon) {
+            hideReadButton = hideDiscovery = onShelf = false;
+            u = pageAddress(u);
             if (u == null || u.startsWith("about:")) url = url.startsWith("view-source:") ? url : "";
             else url = u;
             pageHost = Urls.host(url);
@@ -357,7 +465,13 @@ final class Tab {
             loading = true;
             starting = false;
             cosmeticInjected = false;
+            if (!incognito && !linksTo(referringProfile, url)) {
+                PageResult from = sniffed;
+                if (!linksTo(from, url) && parent != null && !parent.incognito) from = parent.sniffed;
+                referringProfile = linksTo(from, url) ? from : null;
+            }
             sniffed = null;
+            shelfDetailOffered = false;
             sniffSeq++;
             pageSeq++;
             readAfterSniff = false;
@@ -377,7 +491,7 @@ final class Tab {
         public void onPageFinished(WebView view, String u) {
             loading = starting = false;
             navUrl = null; // reloads and history moves start no tracked navigation, so nothing stale may remain
-            if (u != null && !u.startsWith("about:")) url = u;
+            if (u != null && !u.startsWith("about:")) url = pageAddress(u);
             String t = view.getTitle();
             title = t == null || t.equals(u) || t.startsWith("http") ? "" : t;
             a.onTabChanged(Tab.this);
@@ -399,7 +513,7 @@ final class Tab {
 
         @Override
         public void doUpdateVisitedHistory(WebView view, String u, boolean isReload) {
-            if (u != null && !u.startsWith("about:") && !u.startsWith("data:")) url = u;
+            if (u != null && !u.startsWith("about:") && !u.startsWith("data:")) url = pageAddress(u);
             a.onTabChanged(Tab.this);
             // single-page sites change the URL without a page load
             if (!loading && sniffed != null && u != null && !Urls.normalize(u).equals(Urls.normalize(sniffed.url))) {
@@ -412,6 +526,20 @@ final class Tab {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             String u = request.getUrl().toString();
+            if (isDocumentFile(u)) {
+                if (request.isForMainFrame()) {
+                    try {
+                        InputStream in = a.getContentResolver().openInputStream(localDocument);
+                        if (in != null) return new WebResourceResponse("text/html", null, in);
+                    } catch (java.io.IOException | SecurityException ignored) {
+                    }
+                    App.MAIN.post(() -> {
+                        if (!a.isDestroyed() && a.current() == Tab.this && web == view)
+                            App.toast(a.getString(R.string.local_page_denied));
+                    });
+                }
+                return AdBlocker.emptyResponse();
+            }
             if (u.startsWith("file:")) return isOfflinePage(u) ? null : AdBlocker.emptyResponse();
             if (AdBlocker.shouldBlock(u, pageHost, request.isForMainFrame(), request.getRequestHeaders())) {
                 blocked++;
@@ -534,7 +662,7 @@ final class Tab {
                         App.toast(a.getString(R.string.blocked_popup));
                         blocked++;
                         a.onTabChanged(Tab.this);
-                    } else if (App.prefs().getBoolean("new_window_same_tab", false)) load(u);
+                    } else if (!linksInNewTabs() && App.prefs().getBoolean("new_window_same_tab", false)) load(u);
                     else a.openTab(u, Tab.this, incognito, false);
                     App.MAIN.post(probe::destroy);
                 }
@@ -595,6 +723,7 @@ final class Tab {
     // ------------------------------------------------------------------ sniffing
 
     void scheduleSniff(long delay, final int attempt) {
+        if (readAfterSniff) return;
         final int seq = ++sniffSeq;
         App.MAIN.postDelayed(() -> sniff(seq, false, attempt), delay);
     }
@@ -619,7 +748,7 @@ final class Tab {
     }
 
     private void domScan(int seq) {
-        if (seq != pageSeq || web == null || sniffed != null) return;
+        if (seq != pageSeq || web == null || sniffed != null || readAfterSniff) return;
         // while the page still loads, the look after the load event does the repeating
         sniff(++sniffSeq, false, loading ? 2 : 1);
     }
@@ -631,8 +760,9 @@ final class Tab {
 
     /** The reading-mode button on a page that was not recognised (yet): look now, and read if it is a novel. */
     void sniffThenRead() {
-        sniff(++sniffSeq, true, 9);
+        if (web == null || web.getUrl() == null || !web.getUrl().startsWith("http")) return;
         readAfterSniff = true;
+        sniff(++sniffSeq, true, 9);
     }
 
     /** Hands the rendered DOM to the dual-engine sniffer on a background thread. */
@@ -646,7 +776,10 @@ final class Tab {
             final int cut = page.indexOf('\n');
             if (cut < 0 || !Urls.sameSite(u, page.substring(0, cut)) || seq != sniffSeq) {
                 if (manual) App.toast(a.getString(R.string.sniff_none, 0, 0));
-                if (seq == sniffSeq) settleHeldNavigation(false);
+                if (seq == sniffSeq) {
+                    readAfterSniff = false;
+                    settleHeldNavigation(false);
+                }
                 return;
             }
             final String shownUrl = page.substring(0, cut), html = page.substring(cut + 1);
@@ -699,7 +832,9 @@ final class Tab {
         settleHeldNavigation(r != null && r.isNovel());
         if (r != null && r.isNovel()) {
             sniffed = r;
+            shelfDetailOffered = false;
             boolean chapter = r.type == PageResult.Type.CHAPTER;
+            offerShelfDetail();
             if (r.confidence() >= 70 && !RuleStore.isNovelHost(pageHost)) {
                 RuleStore.addNovelHost(pageHost);
                 cosmeticInjected = false;
@@ -715,10 +850,39 @@ final class Tab {
             return;
         }
         if (manual) {
+            if (read) {
+                sniffed = null;
+                a.onTabChanged(this);
+            }
             App.toast(a.getString(R.string.sniff_none, r == null ? 0 : r.chapterScore, r == null ? 0 : r.detailScore));
         } else if (attempt < 2) {
             // content rendered late by script: look again
             App.MAIN.postDelayed(() -> sniff(seq, false, attempt + 1), attempt == 0 ? 1500 : 3500);
         }
+    }
+
+    private void offerShelfDetail() {
+        final PageResult detail = sniffed;
+        if (shelfDetailOffered || detail == null || detail.type != PageResult.Type.DETAIL || a.current() != this) return;
+        shelfDetailOffered = true;
+        final PageResult profile = referringProfile;
+        App.IO.execute(() -> {
+            if (!incognito) Library.observeShelfDetail(detail, profile);
+            updateShelfMark(detail);
+        });
+    }
+
+    void updateShelfMark(PageResult detail) {
+        boolean marked = Library.isShelfDetail(detail);
+        App.MAIN.post(() -> {
+            if (sniffed != detail || web == null) return;
+            onShelf = marked;
+            a.onTabChanged(this);
+        });
+    }
+
+    private static boolean linksTo(PageResult profile, String catalogue) {
+        return profile != null && profile.type == PageResult.Type.DETAIL && profile.moreTocUrl != null
+                && profile.moreTocUrl.equals(Urls.stripFragment(catalogue));
     }
 }

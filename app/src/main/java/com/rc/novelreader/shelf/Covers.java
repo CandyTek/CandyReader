@@ -21,6 +21,11 @@ import com.rc.novelreader.net.Http;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /** Cover images: memory + disk cache, with a generated title cover as placeholder and fallback. */
 public final class Covers {
@@ -33,24 +38,66 @@ public final class Covers {
         }
     };
 
+    // Main-thread state. Each recycled view keeps only its latest request, and views
+    // waiting for the same URL share one read. A long fling cannot flood App.IO.
+    private static final Map<ImageView, Binding> waiting = new WeakHashMap<>();
+    private static final Set<String> loading = new HashSet<>();
+
+    private static final class Binding {
+        final String url, title, referer;
+        final boolean loadCovers;
+
+        Binding(Book book, boolean loadCovers) {
+            url = book.cover;
+            title = book.title;
+            referer = book.detailUrl;
+            this.loadCovers = loadCovers;
+        }
+    }
+
     public static void load(final ImageView view, final Book b) {
         final String url = b.cover;
-        view.setTag(url);
+        boolean loadCovers = !url.isEmpty() && App.prefs().getBoolean("load_covers", false);
+        Binding old = (Binding) view.getTag();
+        if (old != null && old.loadCovers == loadCovers && old.url.equals(url) && old.title.equals(b.title)) return;
+        waiting.remove(view);
+        Binding binding = new Binding(b, loadCovers);
+        view.setTag(binding);
         Bitmap hit = url.isEmpty() ? null : MEM.get(url);
         if (hit != null) {
             view.setImageBitmap(hit);
             return;
         }
         view.setImageDrawable(new TitleCover(b.title));
-        if (url.isEmpty()) return;
-        App.IO.execute(() -> {
-            final Bitmap bmp = fetch(url, b.detailUrl);
-            if (bmp == null) return;
-            MEM.put(url, bmp);
-            App.MAIN.post(() -> {
-                if (url.equals(view.getTag())) view.setImageBitmap(bmp);
+        if (!url.isEmpty()) {
+            waiting.put(view, binding);
+            loadWaiting();
+        }
+    }
+
+    private static void loadWaiting() {
+        for (Binding b : waiting.values()) {
+            if (loading.size() >= 2) break;
+            final String url = b.url;
+            if (!loading.add(url)) continue;
+            App.IO.execute(() -> {
+                final Bitmap bmp = fetch(url, b.referer);
+                App.MAIN.post(() -> deliver(url, bmp));
             });
-        });
+        }
+    }
+
+    private static void deliver(String url, Bitmap bmp) {
+        loading.remove(url);
+        if (bmp != null) MEM.put(url, bmp);
+        Iterator<Map.Entry<ImageView, Binding>> it = waiting.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<ImageView, Binding> request = it.next();
+            if (!url.equals(request.getValue().url)) continue;
+            if (bmp != null) request.getKey().setImageBitmap(bmp);
+            it.remove();
+        }
+        loadWaiting();
     }
 
     private static Bitmap fetch(String url, String referer) {
@@ -70,7 +117,7 @@ public final class Covers {
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(f.getPath(), o);
             int sample = 1;
-            while (o.outWidth / sample > 600) sample *= 2;
+            while (o.outWidth / sample > 600 || o.outHeight / sample > 800) sample *= 2;
             o = new BitmapFactory.Options();
             o.inSampleSize = sample;
             Bitmap bmp = BitmapFactory.decodeFile(f.getPath(), o);
@@ -87,10 +134,14 @@ public final class Covers {
         private final String title;
         private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint spine = new Paint();
+        private StaticLayout layout;
+        private int layoutWidth;
 
         TitleCover(String title) {
             this.title = title == null ? "" : title;
-            bg.setColor(COLORS[Math.abs(this.title.hashCode()) % COLORS.length]);
+            bg.setColor(COLORS[Math.abs(this.title.hashCode() % COLORS.length)]);
+            spine.setColor(0x33FFFFFF);
             text.setColor(0xFFF4EFE4);
             text.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         }
@@ -99,18 +150,19 @@ public final class Covers {
         public void draw(Canvas c) {
             Rect r = getBounds();
             c.drawRect(r, bg);
-            Paint line = new Paint();
-            line.setColor(0x33FFFFFF);
-            c.drawRect(r.left + r.width() * 0.07f, r.top, r.left + r.width() * 0.09f, r.bottom, line);
-            text.setTextSize(r.width() * 0.15f);
+            c.drawRect(r.left + r.width() * 0.07f, r.top, r.left + r.width() * 0.09f, r.bottom, spine);
             int w = (int) (r.width() * 0.72f);
             if (w <= 0) return;
-            StaticLayout l = StaticLayout.Builder.obtain(title, 0, title.length(), text, w)
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(4)
-                    .setEllipsize(android.text.TextUtils.TruncateAt.END).build();
+            if (layout == null || layoutWidth != r.width()) {
+                layoutWidth = r.width();
+                text.setTextSize(layoutWidth * 0.15f);
+                layout = StaticLayout.Builder.obtain(title, 0, title.length(), text, w)
+                        .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(4)
+                        .setEllipsize(android.text.TextUtils.TruncateAt.END).build();
+            }
             c.save();
-            c.translate(r.left + r.width() * 0.17f, r.top + Math.max(r.height() * 0.12f, (r.height() * 0.8f - l.getHeight()) / 2f));
-            l.draw(c);
+            c.translate(r.left + r.width() * 0.17f, r.top + Math.max(r.height() * 0.12f, (r.height() * 0.8f - layout.getHeight()) / 2f));
+            layout.draw(c);
             c.restore();
         }
 

@@ -14,6 +14,41 @@ import org.junit.Test;
 import java.util.List;
 
 public class SnifferTest {
+    @Test public void latestChapterPreviewIsDistinguishedFromTheFullList() {
+        String head = "<title>渡船最新章节</title><h1>渡船</h1><p>作者:青山客</p>";
+        StringBuilder entries = new StringBuilder();
+        for (int i = 21; i < 35; i++) entries.append("<li><a href='").append(i).append("'>第").append(i).append("章 风</a></li>");
+        String url = "https://fiction.example/river/";
+        PageResult recent = new Sniffer().analyze(url, head + "<h2>最新章节</h2><ul>" + entries + "</ul>");
+        assertEquals(PageResult.Type.DETAIL, recent.type);
+        assertTrue(recent.tocPreview);
+        assertFalse(new Sniffer().analyze(url, head + "<h2>全部章节</h2><ul>" + entries + "</ul>").tocPreview);
+    }
+    @Test public void standaloneProfileRecognizesItsCatalogueAndOwnReadingButton() {
+        String url = "https://fiction.example/works/9";
+        String profile = "<title>雾海</title><h1>雾海</h1><p>作者:青山客</p><div class='intro'>" + PARA
+                + "</div><a href='/list/9'>全部章节</a>";
+        String button = "<a href='/read/75'>开始阅读</a>";
+        PageResult r = new Sniffer().analyze(url, profile + button
+                + "<aside><a href='/read/another'>开始阅读</a></aside>");
+        assertEquals(PageResult.Type.DETAIL, r.type);
+        assertEquals("雾海", r.book.title);
+        assertTrue(r.toc.isEmpty());
+        assertEquals("https://fiction.example/list/9", r.moreTocUrl);
+        assertEquals(java.util.Collections.singletonList("https://fiction.example/read/75"), r.bookEntryUrls);
+        assertTrue(new Sniffer().analyze(url, profile + button + button.replace("75", "76")).bookEntryUrls.isEmpty());
+        assertEquals(PageResult.Type.NONE, new Sniffer().analyze(url, "<h1>图书分类</h1><a href='/list/9'>全部章节</a>").type);
+    }
+
+    @Test public void chapterCanNameAProfileSeparateFromItsCatalogue() {
+        String html = "<meta property='og:novel:book_url' content='/works/9'><h1>第一章 归来</h1><article>"
+                + paras(6, "", "<p>", "</p>") + "</article><a href='/list/9'>目录</a><a href='76'>下一章</a>";
+        PageResult r = new Sniffer().analyze("https://fiction.example/read/75", html);
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals("https://fiction.example/works/9", r.chapter.detailUrl);
+        assertEquals("https://fiction.example/list/9", r.chapter.tocUrl);
+    }
+
     @Test public void serialPostContainsProseAfterAReverseDirectory() {
         String links = "<b><a href='p7'>【海上来信】(7-9)</a><a href='p4'>【海上来信】(4-6)</a></b>";
         String story = "<p>序幕</p><p>" + PARA + "</p><p>第一章 灯塔</p><p>" + PARA

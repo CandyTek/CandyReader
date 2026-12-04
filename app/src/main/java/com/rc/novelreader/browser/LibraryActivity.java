@@ -302,7 +302,8 @@ public class LibraryActivity extends Activity {
 
     private void click(Row r) {
         if (tab == BOOKMARKS || tab == HISTORY) {
-            BrowserActivity.open(this, r.key);
+            startActivity(new Intent(this, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_QUERY, r.key)
+                    .putExtra(BrowserActivity.EXTRA_LIBRARY_LINK, true));
             finish();
         } else if (tab == OFFLINE) {
             BrowserActivity.open(this, Uri.fromFile(new File(r.key)).toString());

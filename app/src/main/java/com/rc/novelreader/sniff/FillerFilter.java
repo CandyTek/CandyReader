@@ -3,9 +3,7 @@ package com.rc.novelreader.sniff;
 import com.rc.novelreader.util.Texts;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -41,7 +39,18 @@ public final class FillerFilter {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern RULE = Pattern.compile("^[-\\u2014=*_~\\u00B7.\\s]{4,}$");
 
-    private final Map<String, Set<Long>> edges = new HashMap<>();
+    private static final class Edge {
+        int lastChapter, count, learnedAt;
+
+        void observe(int chapter) {
+            if (chapter == lastChapter || learnedAt != 0) return;
+            lastChapter = chapter;
+            if (++count == 3) learnedAt = chapter;
+        }
+    }
+
+    private final Map<String, Edge> edges = new HashMap<>();
+    private final Map<Long, Integer> chapterOrder = new HashMap<>();
 
     private static boolean filler(String s) {
         if (s.length() > 200) return false;
@@ -55,21 +64,20 @@ public final class FillerFilter {
         return b.length() >= 8 && b.length() <= 80 ? b : null;
     }
 
-    private boolean repeated(String line) {
-        String k = edgeKey(line);
-        Set<Long> seen = k == null ? null : edges.get(k);
-        return seen != null && seen.size() >= 3;
+    private boolean repeated(int chapter, String line) {
+        Edge edge = edges.get(edgeKey(line));
+        return edge != null && edge.learnedAt > 0 && chapter >= edge.learnedAt;
     }
 
-    private void learn(long chapterId, String[] lines) {
+    private void learn(int chapter, String[] lines) {
         int n = lines.length;
         for (int i = 0; i < n; i++) {
             if (i >= 2 && i < n - 3) continue;
             String k = edgeKey(lines[i]);
             if (k == null) continue;
-            Set<Long> seen = edges.get(k);
-            if (seen == null) edges.put(k, seen = new HashSet<>());
-            if (seen.size() < 4) seen.add(chapterId);
+            Edge edge = edges.get(k);
+            if (edge == null) edges.put(k, edge = new Edge());
+            edge.observe(chapter);
         }
     }
 
@@ -83,11 +91,18 @@ public final class FillerFilter {
         if (text == null || text.isEmpty()) return text;
         String[] lines = text.split("\n");
         int n = lines.length;
-        learn(chapterId, lines);
+        // A refresh uses the evidence available when this chapter was first shown.
+        // Loading neighbours must not retroactively remove paragraphs from it.
+        Integer chapter = chapterOrder.get(chapterId);
+        if (chapter == null) {
+            chapter = chapterOrder.size() + 1;
+            chapterOrder.put(chapterId, chapter);
+            learn(chapter, lines);
+        }
         if (n < 4) return text;
         int head = 0, tail = n;
         int headZone = Math.min(5, n / 4), tailZone = Math.min(12, n * 35 / 100);
-        while (head < headZone && (filler(lines[head]) || repeated(lines[head]))) head++;
+        while (head < headZone && (filler(lines[head]) || repeated(chapter, lines[head]))) head++;
         // an author's note at the end runs to the end
         for (int i = n - tailZone; i < n; i++) {
             if (i > head && NOTE.matcher(lines[i]).find()) {
@@ -96,7 +111,7 @@ public final class FillerFilter {
             }
         }
         int floor = Math.max(head, n - tailZone);
-        while (tail > floor && (filler(lines[tail - 1]) || repeated(lines[tail - 1]))) tail--;
+        while (tail > floor && (filler(lines[tail - 1]) || repeated(chapter, lines[tail - 1]))) tail--;
         if (head == 0 && tail == n) return text;
         StringBuilder sb = new StringBuilder(text.length());
         for (int i = head; i < tail; i++) {

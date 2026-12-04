@@ -350,7 +350,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 - **Tabs after a restart (owner's request, 2026-11-24):** `restoreTabs` always brings the saved tabs back as
   `pendingUrl` entries with their id, title and picture, and loads none of them; the browser opens a start
   page. Only the switch `restore_tabs`, a recreated activity or a death in front (`browser_front`) also show
-  the tab that was in front, which loads it. Nothing may `activate()` a restored tab the user did not pick.
+  the tab that was in front. With `restore_tabs`, `restore_deferred` waits for a tap and `restore_cache`
+  uses WebView's cache-only mode for the restored address. Background tabs remain dormant.
 - The icon in front of the address is the search engine's while a search can be typed (editing, or the start
   page), and then opens `SearchEngines.pick`; on a page it is the security icon and opens the page info.
   The engine icon is the site icon the browser already has, else a letter: never fetch one.
@@ -375,13 +376,15 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   fallbackIcon, tint)` instead of drawing its own placeholder. Clearing history deletes the icons of sites that
   are not bookmarked.
 - File access is on only so saved offline pages (`files/offline/*.mht`) can load; `Tab.isOfflinePage` gates
-  both navigation and sub-requests. Keep that gate if you touch file handling.
+  both navigation and sub-requests. An HTML document opened from a file manager is streamed from its explicit
+  read grant into a tab-specific virtual main-frame URL. WebView content access stays off. Keep those gates
+  if you touch file handling.
 - Pages never launch other apps without a user gesture **and** a confirmation dialog (`askOpenApp`).
 
 - **Leaving the browser never destroys it.** `BrowserActivity` holds all tabs and their history in memory, so
-  nothing may `finish()` it or start an activity below it with `FLAG_ACTIVITY_CLEAR_TOP`. The shelf button and
-  Back-with-nowhere-to-go bring the shelf (or a reader that is still open) to the front with
-  `FLAG_ACTIVITY_REORDER_TO_FRONT` (`leave()`); `ShelfActivity` answers Back with `moveTaskToBack` while
+  nothing may `finish()` it or start an activity below it with `FLAG_ACTIVITY_CLEAR_TOP`. The shelf button
+  brings the shelf to the front with `FLAG_ACTIVITY_REORDER_TO_FRONT`. Back at the first web page opens
+  the native home page and Back there backgrounds the task. `ShelfActivity` answers Back with `moveTaskToBack` while
   `BrowserActivity.alive`. Only "clear data on exit" still finishes it. An address handed to the browser that
   is already open in a tab switches to that tab.
 
@@ -590,9 +593,11 @@ The answers are random per request, so the rule everywhere is: ask the same addr
 - Browser (`Tab.hijackedFrom`, novel hosts in strict mode only): a tapped same-site link whose navigation goes
   to another site is replaced by the link's own address; a server redirect from a same-site address to another
   site is re-requested up to 2 times, then allowed (a consistent redirect is the site's own: login, new domain).
-- A linked book becomes a normal one only inside `Library.refreshToc`, after a list containing the URL of its
+- A linked book becomes a normal one through `Library.installContents`, after a list containing the URL of its
   first stored chapter has been merged. A guessed parent directory may hold unrelated books and cannot
   identify one. A manual refresh can recover the contents link from that first chapter for older shelf entries.
+  A normal browser tab offers its displayed profile to `ShelfDetails`. A passive merge requires every stored
+  chapter URL in the catalogue and preserves existing chapter rows. Private tabs skip this operation.
   Nothing else may clear `linked` (doing so in `openFromDetail` froze books at the
   chapters read so far; `Library.repair` re-links those at start-up).
 
@@ -633,6 +638,7 @@ not block the domain (covered by `BrowserLogicTest`).
 | `preload_chapters` | `PageView.ensureNeighbours` fetching the previous/next chapter | fetched on turning to it; cached neighbours still preload (`Host.mayPreload`) |
 | `auto_toc` | contents fetch after `Library.openFromChapter` | book stays "linked"; Refresh chip in the drawer |
 | `load_covers` | `Covers.fetch` network download | disk-cached covers, else generated cover |
+| `complete_shelf_toc` | follow a profile's same-site catalogue and pagination to verify and complete shelf books | use the displayed page, open the catalogue or refresh the book manually |
 | `search_suggest` | completions from the search engine | local history/bookmark suggestions |
 | `restore_tabs` | loading the tab that was in front last time on start | start page; last time's tabs wait unloaded in the tab views |
 | `auto_retry` (**on** by default, see "Failed chapters") | a failed chapter asked for again once a minute while reading | Retry button on the page |
@@ -664,7 +670,8 @@ plain HTTP yields nothing usable. Whole-book caching is user-started (3 workers,
 
 ### Data
 
-- SQLite `novel.db`, **schema version 4**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`.
+- SQLite `novel.db`, **schema version 5**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`.
+  Books store the confirmed profile address and user-picked title and cover separately from sniffed data.
   Reader positions use chapter IDs and displayed-text offsets. Each launch updates one automatic bookmark
   per book and retains the last three launches for that book. Finishing the reader adds a separate history
   entry. Version 4 imports manual reader bookmarks from the previous `reader_marks` preferences.

@@ -10,6 +10,8 @@ public final class Book {
     public String intro = "";
     /** Page the book was found on. */
     public String detailUrl = "";
+    public String discoveredUrl = "";
+    boolean pickedTitle, pickedCover;
     /** Page holding the chapter list (may equal detailUrl). */
     public String tocUrl = "";
     public boolean inShelf;

@@ -30,7 +30,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     Db(Context c) {
-        super(c, "novel.db", null, 4);
+        super(c, "novel.db", null, 5);
     }
 
     @Override
@@ -54,6 +54,7 @@ public final class Db extends SQLiteOpenHelper {
         db.execSQL(BOOKMARKS);
         addShelfCategories(db);
         ReadingPlaces.create(db);
+        addDiscovery(db);
     }
 
     private static final String BOOKMARKS =
@@ -70,6 +71,18 @@ public final class Db extends SQLiteOpenHelper {
             ReadingPlaces.create(db);
             ReadingPlaces.importManual(db, App.I);
         }
+        if (oldV < 5 && newV >= 5) {
+            addDiscovery(db);
+            db.execSQL("UPDATE books SET discoveredUrl=detailUrl WHERE urlKey NOT LIKE 'local:%' AND "
+                    + "(linked=0 OR (urlKey NOT LIKE 'chap:%' AND (author<>'' OR intro<>'' OR cover<>'')))"
+                    + " AND NOT EXISTS(SELECT 1 FROM chapters WHERE bookId=books.id AND url=books.detailUrl)");
+        }
+    }
+
+    private static void addDiscovery(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE books ADD COLUMN discoveredUrl TEXT");
+        db.execSQL("ALTER TABLE books ADD COLUMN pickedTitle TEXT");
+        db.execSQL("ALTER TABLE books ADD COLUMN pickedCover TEXT");
     }
 
     private static void addShelfCategories(SQLiteDatabase db) {
@@ -90,6 +103,12 @@ public final class Db extends SQLiteOpenHelper {
         b.cover = str(c, "cover");
         b.intro = str(c, "intro");
         b.detailUrl = str(c, "detailUrl");
+        b.discoveredUrl = str(c, "discoveredUrl");
+        String pickedTitle = str(c, "pickedTitle"), pickedCover = str(c, "pickedCover");
+        b.pickedTitle = !pickedTitle.isEmpty();
+        b.pickedCover = !pickedCover.isEmpty();
+        if (b.pickedTitle) b.title = pickedTitle;
+        if (b.pickedCover) b.cover = pickedCover;
         b.tocUrl = str(c, "tocUrl");
         b.inShelf = num(c, "inShelf") != 0;
         b.pinned = num(c, "pinned") != 0;
@@ -378,9 +397,14 @@ public final class Db extends SQLiteOpenHelper {
 
     /** Address-bar completion: rows of {url, title, kind} where kind is "b" (bookmark) or "h" (history). */
     public static List<String[]> suggest(String text, int limit) {
+        return suggest(text, limit, true, true);
+    }
+
+    public static List<String[]> suggest(String text, int limit, boolean bookmarks, boolean history) {
         String like = "%" + text.replace("%", "").replace("_", "") + "%";
-        List<String[]> out = rows("SELECT url, title, 'b' FROM bookmarks WHERE url LIKE ? OR title LIKE ? ORDER BY time DESC LIMIT 4",
-                like, like);
+        List<String[]> out = bookmarks ? rows("SELECT url, title, 'b' FROM bookmarks WHERE url LIKE ? OR title LIKE ? ORDER BY time DESC LIMIT " + Math.min(4, limit),
+                like, like) : new java.util.ArrayList<>();
+        if (!history) return out;
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (String[] r : out) seen.add(r[0]);
         for (String[] r : rows("SELECT url, title, 'h' FROM history WHERE url LIKE ? OR title LIKE ? ORDER BY visits DESC, time DESC"

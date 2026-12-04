@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
     <PreferenceCategory android:title="@string/pref_cat_reading">
+        <SwitchPreference android:key="launch_browser" android:defaultValue="false"
+            android:disableDependentsState="true" android:title="@string/launch_browser"
+            android:summaryOff="@string/bookshelf" android:summaryOn="@string/pref_cat_browser" />
         <SwitchPreference
+            android:dependency="launch_browser"
             android:defaultValue="false"
             android:key="resume_reading"
             android:summary="@string/pref_resume_sum"
@@ -18,6 +22,8 @@
         <Preference
             android:key="manage_engines"
             android:title="@string/pref_search_engine" />
+        <SwitchPreference android:key="suggest_bookmarks" android:defaultValue="true" android:title="@string/suggest_bookmarks" />
+        <SwitchPreference android:key="suggest_history" android:defaultValue="true" android:title="@string/suggest_history" />
         <SwitchPreference
             android:defaultValue="false"
             android:key="search_suggest"
@@ -28,8 +34,19 @@
             android:key="restore_tabs"
             android:summary="@string/pref_restore_tabs_sum"
             android:title="@string/pref_restore_tabs" />
+        <SwitchPreference android:key="restore_deferred" android:defaultValue="false" android:dependency="restore_tabs"
+            android:title="@string/restore_deferred" />
+        <SwitchPreference android:key="restore_cache" android:defaultValue="false" android:dependency="restore_tabs"
+            android:title="@string/restore_cache" android:summary="@string/restore_cache_help" />
         <SwitchPreference
             android:defaultValue="false"
+            android:disableDependentsState="true"
+            android:key="links_new_tab"
+            android:summary="@string/pref_links_new_tab_sum"
+            android:title="@string/pref_links_new_tab" />
+        <SwitchPreference
+            android:defaultValue="false"
+            android:dependency="links_new_tab"
             android:key="new_window_same_tab"
             android:summary="@string/pref_same_tab_sum"
             android:title="@string/pref_same_tab" />
@@ -173,6 +190,11 @@
             android:key="auto_toc"
             android:summary="@string/pref_auto_toc_sum"
             android:title="@string/pref_auto_toc" />
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="complete_shelf_toc"
+            android:summary="@string/pref_complete_shelf_toc_sum"
+            android:title="@string/pref_complete_shelf_toc" />
         <SwitchPreference
             android:defaultValue="false"
             android:key="load_covers"

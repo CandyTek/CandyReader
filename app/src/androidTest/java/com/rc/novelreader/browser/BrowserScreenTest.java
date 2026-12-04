@@ -8,11 +8,21 @@ import static org.junit.Assert.assertTrue;
 import android.content.Intent;
 import android.app.AlertDialog;
 import android.app.DialogFragment;
+import android.os.SystemClock;
+import android.net.Uri;
+import android.preference.SwitchPreference;
+import android.view.MotionEvent;
+import android.view.View;
+import android.webkit.WebView;
 import android.widget.EditText;
 import android.widget.ListView;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
+import com.rc.novelreader.data.Library;
+import com.rc.novelreader.net.PageFetcher;
+import com.rc.novelreader.settings.SettingsActivity;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.testing.MiniSite;
 import com.rc.novelreader.testing.Ui;
@@ -20,6 +30,10 @@ import com.rc.novelreader.testing.Ui;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+
+import java.io.File;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 /** The real browser with real WebViews on the site inside the test. */
 public class BrowserScreenTest {
@@ -60,6 +74,243 @@ public class BrowserScreenTest {
             for (Tab t : browser.tabs) if (t.web != null) n++;
             return n;
         });
+    }
+
+    @Test(timeout = 45000)
+    public void visitingAProfileEnrichesOnlyInANormalTab() throws Exception {
+        PageResult seed = PageFetcher.fetch(site.url("/b/5.html"), null, false);
+        seed.chapter.bookTitle = "临时书名";
+        long id = Library.openFromChapter(seed)[0];
+        Library.setShelf(id, true);
+        Library.saveProgress(id, 0, 31);
+        try {
+            site.resetHits();
+            open("/links/?shelf");
+            Ui.main(() -> browser.openTab(site.url("/b/?private"), browser.current(), true, false));
+            assertTrue(sniffedAs(PageResult.Type.DETAIL, 10000));
+            assertTrue(Ui.get(() -> browser.current().incognito));
+            assertEquals("临时书名", Db.book(id).title);
+            Ui.main(() -> browser.openTab(site.url("/b/?normal"), browser.current(), false, false));
+            assertTrue(sniffedAs(PageResult.Type.DETAIL, 10000));
+            assertTrue(Ui.waitFor(10000, () -> Db.book(id).chapterCount == 12));
+            assertEquals("万古剑神", Db.book(id).title);
+            assertEquals(4, Db.book(id).curIdx);
+            assertEquals(31, Db.book(id).curOffset);
+            assertEquals(0, site.hits("/b/5.html"));
+            assertEquals(0, site.hits("/b/6.html"));
+        } finally {
+            Library.deleteBook(id);
+        }
+    }
+
+    @Test(timeout = 45000)
+    public void followingTheProfileCatalogueCanVerifyAnOldBookWithoutAnExtraRequest() throws Exception {
+        PageResult seed = PageFetcher.fetch(site.url("/b/7.html"), null, false);
+        seed.chapter.tocUrl = seed.chapter.detailUrl = null;
+        seed.chapter.bookTitle = "未识别";
+        long id = Library.openFromChapter(seed)[0];
+        Library.setShelf(id, true);
+        try {
+            site.resetHits();
+            open("/profile/river");
+            assertTrue(sniffedAs(PageResult.Type.DETAIL, 10000));
+            assertEquals(0, site.hits("/b/"));
+            assertEquals("未识别", Db.book(id).title);
+            Ui.main(() -> browser.current().web.evaluateJavascript("document.querySelector('a').click()", null));
+            assertTrue(Ui.waitFor(12000, () -> Db.book(id).chapterCount == 12));
+            assertEquals("渡河记", Db.book(id).title);
+            assertEquals("江客", Db.book(id).author);
+            assertEquals(site.url("/profile/river"), Db.book(id).detailUrl);
+            assertEquals(site.url("/river-cover.jpg"), Db.book(id).cover);
+            assertEquals(6, Db.book(id).curIdx);
+            assertEquals(1, site.hits("/b/"));
+            assertEquals(0, site.hits("/river-cover.jpg"));
+        } finally {
+            Library.deleteBook(id);
+        }
+    }
+
+    private void tapLink(Tab tab, float heightFraction) {
+        Ui.main(() -> {
+            WebView view = tab.web;
+            long down = SystemClock.uptimeMillis();
+            float x = view.getWidth() / 2f, y = view.getHeight() * heightFraction;
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+                view.dispatchTouchEvent(event);
+                event.recycle();
+            }
+        });
+    }
+
+    private void toggleLinkSetting(boolean enable) {
+        SettingsActivity settings = Ui.launch(SettingsActivity.class);
+        try {
+            Ui.get(() -> {
+                SettingsActivity.Prefs prefs = (SettingsActivity.Prefs) settings.getFragmentManager()
+                        .findFragmentById(android.R.id.content);
+                SwitchPreference all = (SwitchPreference) prefs.findPreference("links_new_tab");
+                SwitchPreference same = (SwitchPreference) prefs.findPreference("new_window_same_tab");
+                assertEquals(!enable, all.isChecked());
+                all.setChecked(enable);
+                assertEquals(!enable, same.isEnabled());
+                assertTrue(same.isChecked());
+                return null;
+            });
+        } finally {
+            Ui.finish(settings);
+        }
+    }
+
+    private void tabGesture(long down, int action, float x, float y) {
+        Ui.main(() -> {
+            MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+            browser.dispatchTouchEvent(e);
+            e.recycle();
+        });
+    }
+
+    @Test(timeout = 45000)
+    public void holdingTheTabButtonAtEitherEdgeContinuesUntilRelease() {
+        open("/links/?carousel");
+        assertTrue(Ui.waitFor(10000, () -> "Links".equals(browser.current().title) && !browser.current().busy()));
+        Tab original = Ui.get(browser::current);
+        int[] bar = Ui.get(() -> {
+            View button = browser.findViewById(R.id.btnTabs);
+            int[] at = new int[2];
+            button.getLocationInWindow(at);
+            int width = browser.getWindow().getDecorView().getWidth();
+            int perSide = width / App.dp(44) + 15;
+            for (int i = 0; i < 2 * perSide; i++) {
+                Tab tab = new Tab(browser, false);
+                tab.pendingUrl = site.url("/portal/?tab=" + i);
+                browser.tabs.add(i < perSide ? 0 : browser.tabs.size(), tab);
+            }
+            return new int[]{at[0] + button.getWidth() / 2, at[1] + button.getHeight() / 2, width};
+        });
+        int originalIndex = Ui.get(() -> browser.tabs.indexOf(original));
+        for (int edge : new int[]{1, bar[2] - 1}) {
+            Ui.main(() -> browser.switchTo(original));
+            int hits = site.hits("/portal/");
+            long down = SystemClock.uptimeMillis();
+            tabGesture(down, MotionEvent.ACTION_DOWN, bar[0], bar[1]);
+            tabGesture(down, MotionEvent.ACTION_MOVE, edge, bar[1]);
+            Ui.sleep(1300);
+            assertEquals(original, Ui.get(browser::current));
+            assertEquals(hits, site.hits("/portal/"));
+            tabGesture(down, MotionEvent.ACTION_UP, edge, bar[1]);
+            assertTrue(Ui.waitFor(4000, () -> browser.current() != original));
+            float direct = (bar[0] - edge) / (float) App.dp(44);
+            int delta = Ui.get(() -> browser.tabs.indexOf(browser.current())) - originalIndex;
+            assertTrue("edge scroll beyond finger travel: " + delta + " vs " + direct,
+                    (delta - direct) * Math.signum(direct) >= 2);
+            assertTrue(Ui.waitFor(5000, () -> site.hits("/portal/") == hits + 1));
+            Ui.sleep(350);
+        }
+        Ui.main(() -> browser.switchTo(original));
+        long down = SystemClock.uptimeMillis();
+        tabGesture(down, MotionEvent.ACTION_DOWN, bar[0], bar[1]);
+        tabGesture(down, MotionEvent.ACTION_MOVE, 1, bar[1]);
+        Ui.sleep(350);
+        tabGesture(down, MotionEvent.ACTION_CANCEL, 1, bar[1]);
+        Ui.sleep(850);
+        assertEquals(original, Ui.get(browser::current));
+        down = SystemClock.uptimeMillis();
+        tabGesture(down, MotionEvent.ACTION_DOWN, bar[0], bar[1]);
+        tabGesture(down, MotionEvent.ACTION_MOVE, 1, bar[1]);
+        Ui.sleep(1100);
+        tabGesture(down, MotionEvent.ACTION_MOVE, bar[0], bar[1]);
+        Ui.sleep(1300);
+        tabGesture(down, MotionEvent.ACTION_UP, bar[0], bar[1]);
+        assertTrue(Ui.waitFor(4000, () -> browser.current() != original));
+        int gained = Ui.get(() -> browser.tabs.indexOf(browser.current())) - originalIndex;
+        assertTrue("moving out of the edge stops its extra travel: " + gained, gained >= 2 && gained <= 7);
+        Ui.sleep(350);
+        Ui.main(() -> {
+            browser.switchTo(original);
+            for (int i = browser.tabs.size() - 1; i >= 0; i--) {
+                if (browser.tabs.get(i) != original) browser.closeTab(browser.tabs.get(i));
+            }
+        });
+    }
+
+    @Test(timeout = 40000)
+    public void savedArchiveShowsItsSourceAndUserAgentReflectsGlobalAndTabMode() throws Exception {
+        open("/links/?archive");
+        assertTrue("source page did not load", Ui.waitFor(10000, () -> "Links".equals(browser.current().title) && !browser.current().busy()));
+        Tab tab = Ui.get(browser::current);
+        File archive = new File(Tab.offlineDir(), "source-indicator.mht");
+        try {
+            ArrayBlockingQueue<Boolean> saved = new ArrayBlockingQueue<>(1);
+            Ui.main(() -> tab.web.saveWebArchive(archive.getAbsolutePath(), false, path -> saved.offer(path != null)));
+            assertEquals(Boolean.TRUE, saved.poll(10, TimeUnit.SECONDS));
+            Ui.main(() -> browser.openTab(Uri.fromFile(archive).toString(), tab, false, false));
+            assertTrue("saved archive missing its indicator", Ui.waitFor(10000, () -> !browser.current().busy() && browser.getString(R.string.offline_page)
+                    .contentEquals(browser.findViewById(R.id.siteIcon).getContentDescription())));
+            Ui.main(() -> browser.switchTo(tab));
+            assertEquals(browser.getString(R.string.page_info), Ui.get(() -> browser.findViewById(R.id.siteIcon).getContentDescription()));
+            App.prefs().edit().putString("ua", "desktop").commit();
+            Ui.main(tab::applySettings);
+            assertTrue(Ui.get(tab::desktopMode));
+            assertEquals(Tab.DESKTOP_UA, Ui.get(() -> tab.web.getSettings().getUserAgentString()));
+            Ui.main(tab::toggleUserAgent);
+            assertFalse(Ui.get(tab::desktopMode));
+            assertEquals(App.UA, Ui.get(() -> tab.web.getSettings().getUserAgentString()));
+            Ui.main(tab::toggleUserAgent);
+            assertTrue(Ui.get(tab::desktopMode));
+        } finally {
+            App.prefs().edit().remove("ua").commit();
+            archive.delete();
+        }
+    }
+
+    @Test(timeout = 60000)
+    public void linkSettingOpensOneChildAndBackOnItsFirstPageOpensHome() {
+        App.prefs().edit().remove("links_new_tab").putBoolean("new_window_same_tab", true).commit();
+        try {
+            open("/portal/");
+            toggleLinkSetting(true);
+            Tab parent = Ui.get(() -> browser.openTab(site.url("/links/"), browser.current(), true, false));
+            assertTrue(Ui.waitFor(10000, () -> "Links".equals(parent.title) && !parent.busy()));
+            int count = Ui.get(() -> browser.tabs.size());
+            tapLink(parent, 0.625f);
+            assertTrue(Ui.waitFor(5000, () -> parent.web.getUrl().endsWith("#here")));
+            assertEquals(count, (int) Ui.get(() -> browser.tabs.size()));
+
+            String[] paths = {"/b/1.html", "/b/2.html"};
+            float[] targets = {0.125f, 0.375f};
+            for (int i = 0; i < paths.length; i++) {
+                String destination = site.url(paths[i]);
+                tapLink(parent, targets[i]);
+                assertTrue(Ui.waitFor(10000, () -> browser.current().parent == parent
+                        && destination.equals(browser.current().web.getUrl()) && !browser.current().busy()));
+                assertEquals(count + 1, (int) Ui.get(() -> browser.tabs.size()));
+                assertTrue(Ui.get(() -> browser.current().incognito));
+                Ui.main(browser::onBackPressed);
+                assertTrue(Ui.get(() -> browser.current().isHome() && browser.current() != parent));
+                Ui.main(() -> browser.closeTab(browser.current()));
+                assertTrue(Ui.waitFor(5000, () -> browser.current() == parent));
+                assertEquals(site.url("/links/#here"), Ui.get(() -> parent.web.getUrl()));
+            }
+            assertEquals(1, site.hits("/redir"));
+            assertEquals(1, site.hits("/b/1.html"));
+            Ui.main(() -> browser.startActivity(new Intent(browser, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, site.url("/portal/"))
+                    .putExtra(BrowserActivity.EXTRA_LIBRARY_LINK, true)));
+            assertTrue(Ui.waitFor(10000, () -> browser.current().parent == parent
+                    && site.url("/portal/").equals(browser.current().address()) && !browser.current().busy()));
+            assertTrue(Ui.get(() -> browser.current().incognito));
+            Ui.main(browser::onBackPressed);
+            assertTrue(Ui.get(() -> browser.current().isHome()));
+            Ui.main(() -> browser.closeTab(browser.current()));
+            assertTrue(Ui.waitFor(5000, () -> browser.current() == parent));
+            toggleLinkSetting(false);
+            tapLink(parent, 0.375f);
+            assertTrue(Ui.waitFor(10000, () -> site.url("/b/2.html").equals(parent.web.getUrl()) && !parent.busy()));
+            assertEquals(count, (int) Ui.get(() -> browser.tabs.size()));
+        } finally {
+            App.prefs().edit().remove("links_new_tab").remove("new_window_same_tab").commit();
+        }
     }
 
     @Test(timeout = 60000)

@@ -77,8 +77,36 @@ public final class Library {
 
     /** Creates or finds the book for a sniffed detail page. @return book id */
     public static long openFromDetail(PageResult r) {
+        Book b = findOrCreateDetail(r);
+        return openDetailContents(b, r);
+    }
+
+    public static boolean isShelfDetail(PageResult page) {
+        return ShelfDetails.match(page) != null;
+    }
+
+    static void rememberProfile(Book book, String url) {
+        if (url.equals(book.discoveredUrl)) return;
+        ContentValues values = new ContentValues();
+        values.put("discoveredUrl", url);
+        Db.updateBook(book.id, values);
+        book.discoveredUrl = url;
+    }
+
+    public static String originalPage(long id) {
+        Book book = Db.book(id);
+        if (book == null || book.local()) return "";
+        if (!book.discoveredUrl.isEmpty()) return book.discoveredUrl;
+        try (android.database.Cursor c = Db.get().rawQuery("SELECT url FROM chapters WHERE bookId=? AND idx<=?"
+                + " ORDER BY idx DESC LIMIT 1", new String[]{String.valueOf(id), String.valueOf(Math.max(0, book.curIdx))})) {
+            return c.moveToFirst() ? c.getString(0) : book.detailUrl;
+        }
+    }
+
+    private static synchronized Book findOrCreateDetail(PageResult r) {
         String key = Urls.normalize(r.url);
-        Book b = Db.bookByKey(key);
+        Book b = ShelfDetails.match(r);
+        if (b == null) b = Db.bookByKey(key);
         if (b == null && !r.toc.isEmpty()) {
             // A chapter-only book (including older books keyed by a shared folder) can now
             // acquire its real contents page. An exact chapter URL anchors the original chain.
@@ -105,20 +133,31 @@ public final class Library {
             b.intro = r.book.intro;
             b.addedAt = b.lastReadAt = System.currentTimeMillis();
             Db.insert(b);
-        } else if (!b.linked) {
-            fillMeta(b, r.book);
-            Db.update(b);
+        } else if (b.discoveredUrl.isEmpty() || !r.url.equals(b.tocUrl) || r.url.equals(b.discoveredUrl)) {
+            ContentValues meta = new ContentValues();
+            if (!b.pickedTitle && !Texts.empty(r.book.title)) meta.put("title", r.book.title);
+            if (!Texts.empty(r.book.author)) meta.put("author", r.book.author);
+            String cover = Urls.resolve(r.url, r.book.cover);
+            if (!b.pickedCover && cover != null) meta.put("cover", cover);
+            if (!Texts.empty(r.book.intro)) meta.put("intro", r.book.intro);
+            if (meta.size() > 0) Db.updateBook(b.id, meta);
+            b = Db.book(b.id);
         }
+        if (b.discoveredUrl.isEmpty() || !r.url.equals(b.tocUrl)) rememberProfile(b, r.url);
+        return b;
+    }
+
+    private static long openDetailContents(Book b, PageResult r) {
         // the page in the browser may show only part of the list (pagination, "all chapters" link)
-        boolean partial = r.toc.isEmpty() || !r.tocPages.isEmpty() || r.tocNextUrl != null || r.moreTocUrl != null;
-        if (b.linked && !partial) {
+        boolean partial = partialContents(r);
+        if (b.linked && !partial && !r.tocPreview) {
             try {
                 refreshToc(b, r, false);
             } catch (IOException ignored) {
             }
             return b.id;
         }
-        if (!b.linked && !r.toc.isEmpty() && Db.chapters(b.id).size() < r.toc.size()) {
+        if (!b.linked && !r.toc.isEmpty() && (!partial && !r.tocPreview || Db.firstChapter(b.id) == null)) {
             if (!partial && b.lastCheckAt == 0) b.lastCheckAt = System.currentTimeMillis();
             mergeChapters(b, r.toc, false);
         }
@@ -134,6 +173,36 @@ public final class Library {
             });
         }
         return id;
+    }
+
+    static boolean partialContents(PageResult r) {
+        return r.toc.isEmpty() || !r.tocPages.isEmpty() || r.tocNextUrl != null || r.tocPrevUrl != null || r.moreTocUrl != null;
+    }
+
+    /** Enrich an existing shelf entry from the page the user is already viewing. */
+    public static void observeShelfDetail(PageResult page) {
+        observeShelfDetail(page, null);
+    }
+
+    public static void observeShelfDetail(PageResult page, PageResult from) {
+        if (page.type != PageResult.Type.DETAIL) return;
+        PageResult profile = from != null && page.url.equals(from.moreTocUrl) && Urls.sameSite(from.url, page.url) ? from : page;
+        boolean partial = partialContents(page) || page.tocPreview;
+        Book matched = ShelfDetails.apply(partial ? page : profile, partial ? null : page.toc, page.url, 0);
+        if (!partial
+                || !App.prefs().getBoolean("complete_shelf_toc", false)
+                || (page.moreTocUrl == null && page.tocNextUrl == null && page.tocPrevUrl == null && page.tocPages.isEmpty())) return;
+        if (matched == null && !ShelfDetails.hasUnresolvedBook(page.url)) return;
+        synchronized (lock(TOC_LOCKS, matched == null ? page.url.hashCode() : matched.id)) {
+            Book now = matched == null ? ShelfDetails.match(page) : Db.book(matched.id);
+            if (matched != null && (now == null || !now.inShelf)) return;
+            if (now != null && !now.linked && System.currentTimeMillis() - now.lastCheckAt < 5000) return;
+            try {
+                readToc(now, page, false, profile);
+            } catch (IOException ignored) {
+                // Keep the visible profile and previous chapters if another contents page failed.
+            }
+        }
     }
 
     /** Creates or finds the book for a sniffed chapter page. @return {book id, chapter index} */
@@ -183,7 +252,7 @@ public final class Library {
         if (b == null) {
             b = new Book();
             b.urlKey = useTocKey ? Urls.normalize(tocUrl) : "chap:" + chKey;
-            b.detailUrl = useTocKey ? tocUrl : r.url;
+            b.detailUrl = Texts.or(cc.detailUrl, useTocKey ? tocUrl : r.url);
             b.tocUrl = Texts.or(tocUrl, "");
             // on a chapter page the page-level title is usually the chapter's, not the book's
             String pageTitle = Texts.bare(r.book.title).equals(Texts.bare(cc.title)) ? "" : r.book.title;
@@ -341,7 +410,7 @@ public final class Library {
                 return 0;
             }
             try {
-                int added = readToc(b, have, rediscover);
+                int added = readToc(b, have, rediscover, null);
                 TOC_DONE.put(b.id, new Object[]{System.currentTimeMillis(), null});
                 return added;
             } catch (IOException e) {
@@ -365,7 +434,13 @@ public final class Library {
         return set[(int) ((id & 0x7fffffff) % set.length)];
     }
 
-    private static int readToc(Book b, PageResult have, boolean rediscover) throws IOException {
+    private static boolean usableContentsPage(PageResult page, String origin) {
+        return page.type == PageResult.Type.DETAIL && !page.toc.isEmpty() && !page.tocPreview
+                && Urls.sameSite(origin, page.url);
+    }
+
+    private static int readToc(Book b, PageResult have, boolean rediscover, PageResult profile) throws IOException {
+        boolean displayed = have != null;
         String detailUrl = have == null ? b.tocUrl : have.url;
         if (rediscover && b.linked) {
             Chapter first = Db.firstChapter(b.id);
@@ -381,17 +456,20 @@ public final class Library {
                 }
             }
         }
-        PageResult r = have != null && !have.toc.isEmpty() ? have : PageFetcher.fetch(detailUrl, b.detailUrl, false);
+        PageResult r = displayed ? have : PageFetcher.fetch(detailUrl, b.detailUrl, false);
         PageResult.BookInfo info = r.book;
         String tocUrl = detailUrl;
-        if (r.moreTocUrl != null && r.toc.size() < 40) {
+        if (r.moreTocUrl != null && (displayed || r.toc.size() < 40)) {
             try {
+                if (displayed && !Urls.sameSite(detailUrl, r.moreTocUrl)) return 0;
                 PageResult more = PageFetcher.fetch(r.moreTocUrl, detailUrl, false);
-                if (more.toc.size() > r.toc.size()) {
+                if (displayed && (!usableContentsPage(more, detailUrl) || more.moreTocUrl != null)) return 0;
+                if (displayed || more.toc.size() > r.toc.size()) {
                     tocUrl = r.moreTocUrl;
                     r = more;
                 }
             } catch (IOException ignored) {
+                if (displayed) return 0;
             }
         }
         List<List<ChapterRef>> pages = new ArrayList<>();
@@ -402,21 +480,40 @@ public final class Library {
         for (ChapterRef c : r.toc) seenChapters.add(Urls.normalize(c.url));
         if (!r.tocPages.isEmpty()) {
             for (String p : r.tocPages) {
+                if (displayed && (!Urls.sameSite(detailUrl, p) || pages.size() >= 400)) return 0;
                 if (pages.size() >= 400 || !seenPages.add(Urls.normalize(p))) continue;
-                List<ChapterRef> fresh = fresh(PageFetcher.fetch(p, tocUrl, false).toc, seenChapters);
+                PageResult part = PageFetcher.fetch(p, tocUrl, false);
+                if (displayed && !usableContentsPage(part, detailUrl)) return 0;
+                List<ChapterRef> fresh = fresh(part.toc, seenChapters);
                 if (!fresh.isEmpty()) pages.add(fresh);
+            }
+            if (r.tocPageIndex > 0 && pages.size() == r.tocPages.size() + 1) {
+                pages.add(r.tocPageIndex, pages.remove(0));
+                tocUrl = r.tocPages.get(0);
             }
         } else {
             String next = r.tocNextUrl;
             String ref = tocUrl;
+            String prev = r.tocPrevUrl;
+            while (prev != null) {
+                if (pages.size() >= 400 || !Urls.sameSite(detailUrl, prev) || !seenPages.add(Urls.normalize(prev))) return 0;
+                PageResult earlier = PageFetcher.fetch(prev, tocUrl, false);
+                if (!usableContentsPage(earlier, detailUrl)) return 0;
+                pages.add(0, fresh(earlier.toc, seenChapters));
+                tocUrl = prev;
+                prev = earlier.tocPrevUrl;
+            }
             while (next != null && pages.size() < 400 && seenPages.add(Urls.normalize(next))) {
+                if (displayed && !Urls.sameSite(detailUrl, next)) return 0;
                 PageResult p = PageFetcher.fetch(next, ref, false);
+                if (displayed && !usableContentsPage(p, detailUrl)) return 0;
                 List<ChapterRef> fresh = fresh(p.toc, seenChapters);
                 if (fresh.isEmpty()) break;
                 pages.add(fresh);
                 ref = next;
                 next = p.tocNextUrl;
             }
+            if (displayed && next != null) return 0;
         }
         // newest-first paginated lists: every page is already flipped, so flip the page order too
         if (pages.size() >= 2) {
@@ -426,6 +523,10 @@ public final class Library {
         List<ChapterRef> list = new ArrayList<>();
         for (List<ChapterRef> p : pages) list.addAll(p);
         if (list.isEmpty()) throw new IOException("No chapter list found");
+        if (profile != null) {
+            ShelfDetails.apply(profile, list, tocUrl, b == null ? 0 : b.id);
+            return 0;
+        }
 
         Book fresh = Db.book(b.id);
         if (fresh == null) return 0;
@@ -443,21 +544,28 @@ public final class Library {
                 }
             }
             if (!found) return 0;
-            String key = Urls.normalize(detailUrl);
+            boolean separateProfile = !fresh.detailUrl.equals(fresh.tocUrl) && !fresh.detailUrl.equals(old.get(0).url)
+                    && detailUrl.equals(fresh.tocUrl);
+            String key = Urls.normalize(separateProfile ? fresh.detailUrl : detailUrl);
             Book owner = Db.bookByKey(key);
             if (owner == null || owner.id == fresh.id) fresh.urlKey = key;
-            fresh.detailUrl = detailUrl;
+            if (!separateProfile) fresh.detailUrl = detailUrl;
         }
         fillMeta(fresh, info);
         fresh.tocUrl = tocUrl;
         // chapters only count as "new" once the complete list has been seen before
         boolean established = fresh.lastCheckAt > 0 && !fresh.linked;
-        fresh.linked = false;
-        fresh.lastCheckAt = System.currentTimeMillis();
-        int added = mergeChapters(fresh, list, established);
+        int added = installContents(fresh, list, established);
         b.tocUrl = fresh.tocUrl;
         b.linked = false;
         return added;
+    }
+
+    /** Call only after verifying that the complete list belongs to this book. */
+    static int installContents(Book book, List<ChapterRef> list, boolean established) {
+        book.linked = false;
+        book.lastCheckAt = System.currentTimeMillis();
+        return mergeChapters(book, list, established);
     }
 
     private static List<ChapterRef> fresh(List<ChapterRef> in, Set<String> seen) {
@@ -480,14 +588,21 @@ public final class Library {
      */
     private static synchronized int mergeChapters(Book b, List<ChapterRef> list, boolean countNew) {
         SQLiteDatabase db = Db.get();
-        List<Chapter> old = Db.chapters(b.id);
-        Map<String, Chapter> byKey = new HashMap<>();
-        for (Chapter c : old) byKey.put(c.urlKey, c);
-        String curKey = old.isEmpty() ? null : old.get(Math.max(0, Math.min(b.curIdx, old.size() - 1))).urlKey;
-        String curTitle = old.isEmpty() ? "" : Texts.bare(old.get(Math.max(0, Math.min(b.curIdx, old.size() - 1))).title);
         int added = 0, newCur = -1, titleCur = -1;
         db.beginTransaction();
         try {
+            Book now = Db.book(b.id);
+            if (now == null) return 0;
+            b.curIdx = now.curIdx;
+            b.curOffset = now.curOffset;
+            b.newCount = now.newCount;
+            b.updatedAt = now.updatedAt;
+            List<Chapter> old = Db.chapters(b.id);
+            Map<String, Chapter> byKey = new HashMap<>();
+            for (Chapter c : old) byKey.put(c.urlKey, c);
+            Chapter current = old.isEmpty() ? null : old.get(Math.max(0, Math.min(b.curIdx, old.size() - 1)));
+            String curKey = current == null ? null : current.urlKey;
+            String curTitle = current == null ? "" : Texts.bare(current.title);
             Set<Long> kept = new HashSet<>();
             int idx = 0;
             for (ChapterRef ref : list) {
@@ -530,12 +645,17 @@ public final class Library {
                 b.newCount += added;
                 b.updatedAt = System.currentTimeMillis();
             }
-            db.update("books", Db.values(b), "id=?", new String[]{String.valueOf(b.id)});
+            ContentValues values = Db.values(b);
+            values.remove("inShelf");
+            values.remove("pinned");
+            values.remove("addedAt");
+            values.remove("lastReadAt");
+            Db.updateBook(b.id, values);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
-        Events.post(Events.BOOK, b.id);
+        if (!db.inTransaction()) Events.post(Events.BOOK, b.id);
         return added;
     }
 
@@ -670,6 +790,13 @@ public final class Library {
         v.put("lastReadAt", System.currentTimeMillis());
         v.put("newCount", 0);
         return Db.updateBook(bookId, v) != 0;
+    }
+
+    /** Save a loading or failed chapter without creating a bookmark, even if its index just moved. */
+    public static void saveProgress(Chapter chapter, int offset) {
+        Db.get().execSQL("UPDATE books SET curIdx=(SELECT idx FROM chapters WHERE id=?),curOffset=?,lastReadAt=?,newCount=0"
+                + " WHERE id=? AND EXISTS(SELECT 1 FROM chapters WHERE id=? AND bookId=books.id)",
+                new Object[]{chapter.id, offset, System.currentTimeMillis(), chapter.bookId, chapter.id});
     }
 
     public static void deleteBook(long bookId) {

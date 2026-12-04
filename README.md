@@ -34,16 +34,21 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 background tabs cost nothing until shown (at most six stay live, older ones reload on return).
 
 - **Tabs** - background and incognito tabs, links that ask for a new window open as child tabs
-  (Back returns to the parent), reopen closed tab, crash recovery of a single tab. The tab button opens a
+  (closing a child returns to its parent), reopen closed tab, crash recovery of a single tab. Browser settings can also
+  open every tapped web link in a new foreground tab. The tab button opens a
   **grid of previews**, two to a row, each with title, close button and the top of its page. A swipe along the
   address bar (or on the tab button, where a short swipe crosses many tabs) turns the page into a card in a
   **row of previews** that follows the finger, like the recent-apps view of Android; the row glides to the
-  nearest card when the finger lifts and only then is that tab switched to. The previews are drawn from what
+  nearest card when the finger lifts and only then is that tab switched to. While swiping from the tab button,
+  hold near either edge to keep moving through the previews. The previews are drawn from what
   is on screen and kept per tab, so they cost no request.
 - **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
-  loaded until you pick it; the browser starts on the start page (a setting opens the last page instead).
+  loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
+  it from the WebView cache. After a cache miss, tap reload to load the page online.
+  The app can start in the bookshelf or browser. Back on the first page of a tab opens the browser home
+  page. Back again sends the app to the background.
 - **Address bar** - URL or search, suggestions from bookmarks, history and the search engine, paste-and-go,
-  security icon with certificate details, bookmark star, per-page blocked counter. While you type (and on the
+  independent switches for bookmark and history results, security icon with certificate details, bookmark star, per-page blocked counter. While you type (and on the
   start page) the icon in front opens the search engine picker. Choose an engine or open the manager to
   add, rename, edit or remove custom engines. The manager is also available in Settings.
   On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
@@ -60,7 +65,11 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   choice (Settings > "Long-press actions of the buttons"): tabs, navigation, lists, page switches, and the
   novel actions (bookshelf, reading mode, detect novel, continue the book read last). Defaults: Back closes
   the tab, Forward opens the history, Home opens the bookshelf, Tabs opens a new tab.
-- **Page tools** - find in page, share, long-press menus for links and images, desktop site, night mode
+- The menu shows a phone or a monitor for the current tab's user agent. The address bar marks a saved offline
+  archive with a disk and a local HTML document with a file icon. A file manager can open an HTML document
+  in the browser by granting read access to that document.
+- **Page tools** - find in page, share, long-press menus for links and images (copy a link's text or select
+  part of it with the system selection handles), desktop site, night mode
   (colour inversion), no-images mode, text zoom, per-site JavaScript switch, view source, save as PDF, save
   offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
 - **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
@@ -215,6 +224,19 @@ Long-press a book to mark it as finished, rate it from one to five stars, clear 
 folder. The three controls above the covers filter by folder, reading status and rating together. The shelf
 remembers these choices. Manage folders from the shelf menu to create, rename or delete them. Deleting a
 folder returns its books to Unfiled and preserves their reading progress.
+
+When you visit a novel’s profile in a regular browser tab, the browser can correct the title, author,
+cover and description of an existing shelf book, including a book added from a middle chapter.
+A complete chapter list on the page is merged around the chapters you already have. Cached text, reading
+position, bookmarks and reading history stay attached to their original chapters. A recent-chapters preview
+keeps the existing list in place. If a profile has no identifying chapter link, opening its catalogue lets
+the browser check the chapters and apply the profile’s details. To follow separate and paginated lists
+automatically, enable **Fetch remaining contents for shelf books** in the optional request settings.
+
+Tap the book discovery button to scan the current page again and open its details. Tap the cover or title
+in that sheet to pick its replacement on the page. The browser marks books already on the shelf with a check.
+Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
+the discovered profile, or the current reading chapter when the book has no known profile.
 
 The star at the top of the shelf opens all reader bookmarks. Each book keeps one automatic bookmark for
 each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.

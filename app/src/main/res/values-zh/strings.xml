@@ -79,7 +79,13 @@
     <string name="adblock_site_on">本站广告拦截&#xFF1A;开</string>
     <string name="adblock_site_off">本站广告拦截&#xFF1A;关</string>
     <string name="desktop_mode">电脑版网页</string>
+    <string name="mobile_mode">手机版网页</string>
+    <string name="offline_page">离线缓存网页</string>
+    <string name="local_web_page">本地网页</string>
+    <string name="local_page_denied">无法打开这个 HTML 文件</string>
     <string name="copy_link">复制链接</string>
+    <string name="copy_link_text">复制链接文本</string>
+    <string name="select_text_manually">手动选择文本</string>
     <string name="link_copied">链接已复制</string>
     <string name="open_external">用其他浏览器打开</string>
     <string name="blocked_count">已拦截 %d</string>
@@ -211,6 +217,8 @@
     <string name="pref_preload">预加载相邻章节</string>
     <string name="pref_preload_sum">提前下载上一章和下一章。关闭后翻到该章时才请求</string>
     <string name="pref_auto_toc">从章节页打开时获取目录</string>
+    <string name="pref_complete_shelf_toc">自动获取书架书籍的完整目录</string>
+    <string name="pref_complete_shelf_toc_sum">默认使用当前网页补全书架资料。开启后还会读取同站简介所链接的目录及分页&#xFF0C;用章节地址核对书籍归属。</string>
     <string name="pref_auto_toc_sum">在章节页进入阅读模式时同时请求该书的目录页。关闭后可在目录抽屉中点刷新</string>
     <string name="pref_covers">下载封面图片</string>
     <string name="pref_covers_sum">关闭后只显示已保存的封面&#xFF0C;其余使用生成的封面</string>
@@ -345,6 +353,8 @@
     <string name="pref_search_suggest_sum">输入时向搜索引擎请求建议</string>
     <string name="pref_restore_tabs">启动时打开上次的页面</string>
     <string name="pref_restore_tabs_sum">关闭时&#xFF0C;上次的标签页留在标签页视图里&#xFF0C;点选后才加载</string>
+    <string name="pref_links_new_tab">所有链接在新窗口中打开</string>
+    <string name="pref_links_new_tab_sum">点击链接时打开新标签页，按返回键可回到原页面。</string>
     <string name="pref_same_tab">新窗口链接在当前标签打开</string>
     <string name="pref_same_tab_sum">适合每章都弹出新窗口的网站</string>
     <string name="pref_long_press">按钮长按操作</string>
@@ -661,4 +671,16 @@
     <string name="reader_bookmark_time">%1$s · %2$s</string>
     <string name="reader_saved_position">%1$s · 已读 %2$d 字</string>
     <string name="reader_place_missing">此章节已从本书目录移除</string>
+    <string name="launch_browser">启动时进入浏览器</string>
+    <string name="suggest_bookmarks">地址栏搜索书签</string>
+    <string name="suggest_history">地址栏搜索历史记录</string>
+    <string name="restore_deferred">恢复上次页面时等待手动加载</string>
+    <string name="restore_cache">使用本地缓存打开上次页面</string>
+    <string name="restore_cache_help">仅使用本地网页缓存。若没有缓存&#xFF0C;点击刷新可联网加载。</string>
+    <string name="load_restored">加载此页面</string>
+    <string name="checked_discovery">✓ 已在书架</string>
+    <string name="pick_title">点选网页书名 · 取消</string>
+    <string name="pick_cover">点选网页封面 · 取消</string>
+    <string name="pick_again">请点选网页上的其他内容</string>
+    <string name="confirm_book_title">确认书名</string>
 </resources>

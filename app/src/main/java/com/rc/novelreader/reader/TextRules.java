@@ -83,4 +83,25 @@ final class TextRules {
         // a removed passage must not leave empty paragraphs behind
         return text.replaceAll("\n{2,}", "\n").replaceAll("^\n+|\n+$", "");
     }
+
+    /** Position of the same passage after hiding every literal match and collapsing empty paragraphs. */
+    static int offsetAfterHide(String text, String literal, int offset) {
+        if (text == null || literal.isEmpty() || offset <= 0) return offset;
+        int end = Math.min(offset, text.length());
+        int match = text.indexOf(literal);
+        if (match < 0 || match >= end) return end;
+        int written = 0;
+        boolean afterNewline = true;
+        for (int i = 0; i < end;) {
+            if (i == match) {
+                i += literal.length();
+                if (i < end) match = text.indexOf(literal, i);
+            } else {
+                char c = text.charAt(i++);
+                if (c != '\n' || !afterNewline) written++;
+                afterNewline = c == '\n';
+            }
+        }
+        return written;
+    }
 }

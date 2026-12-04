@@ -335,7 +335,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     private void storePosition(int idx, int offset) {
         if (page.isLoading() || page.isError()) {
-            Library.saveProgress(bookId, idx, offset);
+            Library.saveProgress(chapters.get(idx), offset);
             return;
         }
         lastReadChapter = chapters.get(idx);
@@ -1036,12 +1036,15 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     /** The filter or the replacements changed: typeset the open chapter again. */
     void reprocess() {
+        reprocess(opened ? page.currentOffset() : 0);
+    }
+
+    private void reprocess(int offset) {
         memory.evictAll();
         noteRanges.clear();
         if (!opened) return;
-        int idx = page.currentIdx(), off = page.currentOffset();
         if (speaker.active()) speaker.stop();
-        openAt(idx, off);
+        openAt(page.currentIdx(), offset);
     }
 
     /** Adds a view that floats over the page (and its warm tint) but stays under the menus and panels. */
@@ -1633,7 +1636,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 r.book = bookId;
                 TextRules.all().add(r);
                 TextRules.save();
-                reprocess();
+                reprocess(TextRules.offsetAfterHide(shownText(page.currentIdx()), sel, page.currentOffset()));
                 App.toast(getString(R.string.rd_hidden));
                 break;
             }
