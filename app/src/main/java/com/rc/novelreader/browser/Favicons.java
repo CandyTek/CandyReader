@@ -96,7 +96,7 @@ final class Favicons {
         }
     }
 
-    /** History was cleared: icons are a trace of visited sites too. Those of bookmarked sites stay. */
+    /** Retain icons used by bookmarks and home favorites after clearing history. */
     static void clearUnbookmarked() {
         MEM.evictAll();
         synchronized (MISSING) {
@@ -104,7 +104,9 @@ final class Favicons {
         }
         App.IO.execute(() -> {
             Set<String> keep = new HashSet<>();
-            for (String[] b : Db.bookmarks()) {
+            java.util.List<String[]> saved = Db.bookmarks();
+            saved.addAll(Db.homeFavorites());
+            for (String[] b : saved) {
                 String k = key(b[0]);
                 if (k != null) keep.add(k + ".png");
             }

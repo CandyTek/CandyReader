@@ -386,7 +386,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
     public void onBackPressed() {
         leftByBack = true;
         ReadingPlaces.newLaunch();
-        if (BrowserActivity.alive) moveTaskToBack(true);
+        if (BrowserActivity.alive()) moveTaskToBack(true);
         else super.onBackPressed();
     }
 

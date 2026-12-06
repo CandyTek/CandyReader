@@ -3,9 +3,6 @@ package com.rc.novelreader.browser;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Typeface;
@@ -24,7 +21,6 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.PopupMenu;
 import android.widget.SearchView;
 import android.widget.TextView;
 
@@ -64,8 +60,9 @@ public class LibraryActivity extends Activity {
     private String filter = "";
     private boolean resumed;
 
-    public static void open(Context c, int tab) {
-        c.startActivity(new Intent(c, LibraryActivity.class).putExtra("tab", tab));
+    public static void open(BrowserActivity browser, int tab) {
+        browser.startActivityForResult(new Intent(browser, LibraryActivity.class).putExtra("tab", tab),
+                BrowserActivity.REQ_LIBRARY);
     }
 
     private final BaseAdapter adapter = new BaseAdapter() {
@@ -172,7 +169,7 @@ public class LibraryActivity extends Activity {
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, pos, id) -> click(rows.get(pos)));
         list.setOnItemLongClickListener((p, v, pos, id) -> {
-            longClick(v, rows.get(pos));
+            longClick(rows.get(pos));
             return true;
         });
         setContentView(root);
@@ -361,41 +358,27 @@ public class LibraryActivity extends Activity {
         }
     }
 
-    private void longClick(View anchor, final Row r) {
-        PopupMenu m = new PopupMenu(this, anchor, Gravity.END);
-        if (tab == BOOKMARKS) m.getMenu().add(0, 1, 0, R.string.edit);
-        if (tab == HISTORY) m.getMenu().add(0, 2, 0, R.string.add_bookmark);
-        if (tab != OFFLINE && r.extra != null || tab == BOOKMARKS || tab == HISTORY) m.getMenu().add(0, 3, 0, R.string.copy_link);
-        if (tab == BOOKMARKS || tab == HISTORY) m.getMenu().add(0, 4, 0, R.string.share);
-        m.getMenu().add(0, 5, 0, R.string.remove);
-        m.setOnMenuItemClickListener(item -> {
-            String link = tab == DOWNLOADS ? r.extra : r.key;
-            switch (item.getItemId()) {
-                case 1:
-                    editBookmark(r.key, r.title);
-                    break;
-                case 2:
-                    Db.addBookmark(r.key, r.title);
-                    App.toast(getString(R.string.bookmark_added));
-                    break;
-                case 3:
-                    ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("url", link));
-                    App.toast(getString(R.string.link_copied));
-                    break;
-                case 4:
-                    startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_TEXT, link), null));
-                    break;
-                default:
-                    if (tab == BOOKMARKS) Db.removeBookmark(r.key);
-                    else if (tab == HISTORY) Db.deleteHistory(r.key);
-                    else if (tab == DOWNLOADS) ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).remove(Long.parseLong(r.key));
-                    else new File(r.key).delete();
-                    load();
-            }
-            return true;
+    private void longClick(final Row r) {
+        String url = tab == OFFLINE ? Uri.fromFile(new File(r.key)).toString() : tab == DOWNLOADS ? r.extra : r.key;
+        LinkMenu menu = new LinkMenu(this);
+        menu.link(url, r.title, mode -> {
+            if (mode == LinkMenu.Open.BACKGROUND && BrowserActivity.openBehindLibrary(url)) return;
+            setResult(RESULT_OK, new Intent().putExtra(BrowserActivity.EXTRA_QUERY, url).putExtra("open_mode", mode));
+            finish();
+        }, null, this::load);
+        if (tab == BOOKMARKS) menu.add(R.string.edit, () -> editBookmark(r.key, r.title));
+        if (tab == BOOKMARKS || tab == HISTORY) {
+            menu.add(R.string.share, () -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TEXT, url), null)));
+        }
+        menu.add(R.string.remove, () -> {
+            if (tab == BOOKMARKS) Db.removeBookmark(r.key);
+            else if (tab == HISTORY) Db.deleteHistory(r.key);
+            else if (tab == DOWNLOADS) ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).remove(Long.parseLong(r.key));
+            else new File(r.key).delete();
+            load();
         });
-        m.show();
+        menu.show(r.title);
     }
 
     /** Also used for a new bookmark when url is null. */

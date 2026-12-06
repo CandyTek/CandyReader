@@ -84,7 +84,8 @@
     <string name="local_web_page">本地网页</string>
     <string name="local_page_denied">无法打开这个 HTML 文件</string>
     <string name="copy_link">复制链接</string>
-    <string name="copy_link_text">复制链接文本</string>
+    <string name="copy_name">复制名称</string>
+    <string name="fill_link_name">名称上屏</string>
     <string name="select_text_manually">手动选择文本</string>
     <string name="link_copied">链接已复制</string>
     <string name="open_external">用其他浏览器打开</string>
@@ -273,7 +274,10 @@
     <string name="paste_and_go">粘贴并访问</string>
     <string name="search_for">搜索 %s</string>
     <string name="most_visited">经常访问</string>
-    <string name="home_empty">在上方搜索或输入网址。收藏和常访问的网站会显示在这里。</string>
+    <string name="home_favorites">主页收藏</string>
+    <string name="home_favorites_empty">长按链接并选择“添加到主页收藏”即可在这里找到它。</string>
+    <string name="add_home_favorite">添加到主页收藏</string>
+    <string name="home_favorite_added">已添加到主页收藏</string>
     <string name="open_new_tab">新标签页打开</string>
     <string name="open_background">后台打开</string>
     <string name="open_incognito">无痕标签页打开</string>

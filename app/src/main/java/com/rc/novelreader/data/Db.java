@@ -30,7 +30,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     Db(Context c) {
-        super(c, "novel.db", null, 5);
+        super(c, "novel.db", null, 6);
     }
 
     @Override
@@ -52,6 +52,7 @@ public final class Db extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE history(id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, title TEXT, time INTEGER,"
                 + " visits INTEGER DEFAULT 1)");
         db.execSQL(BOOKMARKS);
+        db.execSQL(HOME_FAVORITES);
         addShelfCategories(db);
         ReadingPlaces.create(db);
         addDiscovery(db);
@@ -59,6 +60,8 @@ public final class Db extends SQLiteOpenHelper {
 
     private static final String BOOKMARKS =
             "CREATE TABLE IF NOT EXISTS bookmarks(id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT UNIQUE, title TEXT, time INTEGER)";
+    private static final String HOME_FAVORITES =
+            "CREATE TABLE home_favorites(url TEXT PRIMARY KEY, title TEXT NOT NULL)";
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldV, int newV) {
@@ -77,6 +80,7 @@ public final class Db extends SQLiteOpenHelper {
                     + "(linked=0 OR (urlKey NOT LIKE 'chap:%' AND (author<>'' OR intro<>'' OR cover<>'')))"
                     + " AND NOT EXISTS(SELECT 1 FROM chapters WHERE bookId=books.id AND url=books.detailUrl)");
         }
+        if (oldV < 6 && newV >= 6) db.execSQL(HOME_FAVORITES);
     }
 
     private static void addDiscovery(SQLiteDatabase db) {
@@ -343,7 +347,11 @@ public final class Db extends SQLiteOpenHelper {
     private static List<String[]> rows(String sql, String... args) {
         List<String[]> out = new ArrayList<>();
         try (Cursor c = get().rawQuery(sql, args)) {
-            while (c.moveToNext()) out.add(new String[]{c.getString(0), c.getString(1), c.getString(2)});
+            while (c.moveToNext()) {
+                String[] row = new String[c.getColumnCount()];
+                for (int i = 0; i < row.length; i++) row[i] = c.getString(i);
+                out.add(row);
+            }
         }
         return out;
     }
@@ -400,6 +408,21 @@ public final class Db extends SQLiteOpenHelper {
 
     public static void removeBookmark(String url) {
         get().delete("bookmarks", "url=?", new String[]{url});
+    }
+
+    public static List<String[]> homeFavorites() {
+        return rows("SELECT url, title FROM home_favorites ORDER BY rowid DESC");
+    }
+
+    public static void addHomeFavorite(String url, String title) {
+        ContentValues v = new ContentValues();
+        v.put("url", url);
+        v.put("title", title);
+        get().insertWithOnConflict("home_favorites", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public static void removeHomeFavorite(String url) {
+        get().delete("home_favorites", "url=?", new String[]{url});
     }
 
     /** Address-bar completion: rows of {url, title, kind} where kind is "b" (bookmark) or "h" (history). */

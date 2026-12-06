@@ -56,7 +56,6 @@ import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -98,6 +97,7 @@ public class BrowserActivity extends Activity {
     public static final String EXTRA_QUERY = "q";
     static final String EXTRA_LIBRARY_LINK = "library_link";
     private static final int REQ_FILE = 11, REQ_PERM = 12, REQ_SCAN = 13;
+    static final int REQ_LIBRARY = 14;
     /** WebViews kept alive at once; older tabs are put to sleep and reload when shown. */
     private static final int MAX_LIVE = 6;
 
@@ -139,7 +139,11 @@ public class BrowserActivity extends Activity {
     private Runnable permGranted, permDenied;
 
     /** A browser with its tabs exists in this app run (the shelf then steps aside instead of closing the app). */
-    public static boolean alive;
+    private static java.lang.ref.WeakReference<BrowserActivity> live = new java.lang.ref.WeakReference<>(null);
+
+    public static boolean alive() {
+        return live.get() != null;
+    }
 
     public static void open(Context c, String queryOrUrl) {
         Intent i = new Intent(c, BrowserActivity.class);
@@ -209,6 +213,21 @@ public class BrowserActivity extends Activity {
         searchPanel.setOnClickListener(v -> dismissSearch());
         suggestList.setAdapter(suggestAdapter);
         suggestList.setOnItemClickListener((p, v, pos, id) -> pickSuggestion(suggestions.get(pos)));
+        suggestList.setOnItemLongClickListener((p, v, pos, id) -> {
+            String[] result = suggestions.get(pos);
+            boolean page = result[0].equals("b") || result[0].equals("h");
+            String name = page && !TextUtils.isEmpty(result[1]) ? result[1] : result[2];
+            String url = page ? result[2] : resolve(result[2]);
+            if (url != null) {
+                LinkMenu menu = linkActions(cur, url, name, () -> {
+                    focusUrl();
+                    urlBox.setText(name);
+                    urlBox.setSelection(urlBox.length());
+                });
+                menu.show(name);
+            }
+            return true;
+        });
 
         App.numpadEnter(urlBox);
         App.numpadEnter(findText);
@@ -319,7 +338,7 @@ public class BrowserActivity extends Activity {
                 || Intent.ACTION_SEND.equals(incoming.getAction()) || Intent.ACTION_WEB_SEARCH.equals(incoming.getAction());
         restoreTabs(!hasDestination && (savedInstanceState != null || App.prefs().getBoolean("restore_tabs", false)
                 || App.prefs().getBoolean("browser_front", false)));
-        alive = true;
+        live = new java.lang.ref.WeakReference<>(this);
         handleIntent(getIntent());
         com.rc.novelreader.reader.ReaderActivity.resumeAfterKill(this);
     }
@@ -436,7 +455,7 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        alive = false;
+        if (live.get() == this) live.clear();
         for (Tab t : tabs) t.destroyWeb();
         if (isFinishing() && App.prefs().getBoolean("clear_on_exit", false)) {
             clearData(this, new boolean[]{true, true, true, true, true});
@@ -1061,27 +1080,56 @@ public class BrowserActivity extends Activity {
             Db.addBookmark(u, TextUtils.isEmpty(title) ? Urls.host(u) : title);
             App.toast(getString(R.string.bookmark_added));
         }
+        savedLinksChanged();
+    }
+
+    private void savedLinksChanged() {
         starUrl = null;
         homeDirty = true;
         refreshUi();
+        if (urlBox.hasFocus()) updateSuggestions();
+    }
+
+    private LinkMenu linkActions(Tab tab, String url, String name, Runnable fillName) {
+        LinkMenu menu = new LinkMenu(this);
+        menu.link(url, name, mode -> openLinkTab(tab, url, mode), fillName, this::savedLinksChanged);
+        return menu;
+    }
+
+    private void openLinkTab(Tab tab, String url, LinkMenu.Open mode) {
+        openTab(url, tab, mode == LinkMenu.Open.INCOGNITO || tab != null && tab.incognito,
+                mode == LinkMenu.Open.BACKGROUND);
+    }
+
+    /** Keep the library in front and persist the dormant tab while this activity is paused. */
+    static boolean openBehindLibrary(String url) {
+        BrowserActivity a = live.get();
+        if (a == null || a.cur == null) return false;
+        a.openLinkTab(a.cur, url, LinkMenu.Open.BACKGROUND);
+        a.saveTabs();
+        return true;
     }
 
     // ------------------------------------------------------------------ start page
 
     private static final int[] TILE_COLORS = {0xFF2F6F62, 0xFF5B6ABF, 0xFFB5651D, 0xFF8E4585, 0xFF2E7DA6, 0xFFB23A48, 0xFF5E7D3A, 0xFF6B5B95};
 
+    private int homeSeq;
+
     private void buildHome() {
         homeDirty = false;
+        final int seq = ++homeSeq;
         App.IO.execute(() -> {
+            final List<String[]> favorites = Db.homeFavorites();
             final List<String[]> marks = Db.bookmarks();
             final List<String[]> top = Db.topSites(8);
             App.MAIN.post(() -> {
-                if (!isDestroyed()) fillHome(marks, top);
+                if (!isDestroyed() && seq == homeSeq) fillHome(favorites, marks, top);
             });
         });
     }
 
-    private void fillHome(List<String[]> marks, List<String[]> top) {
+    private void fillHome(List<String[]> favorites, List<String[]> marks, List<String[]> top) {
         homeBox.removeAllViews();
         // keep the column readable on tablets and in landscape
         int side = Math.max(App.dp(16), (getResources().getDisplayMetrics().widthPixels - App.dp(560)) / 2);
@@ -1121,26 +1169,18 @@ public class BrowserActivity extends Activity {
         quick.addView(quickLink(R.drawable.ic_download, R.string.downloads, () -> LibraryActivity.open(this, 2)));
         homeBox.addView(quick, new LinearLayout.LayoutParams(-1, -2));
 
+        addTiles(R.string.home_favorites, favorites);
         Set<String> seen = new HashSet<>();
         List<String[]> shown = new ArrayList<>();
         for (String[] r : marks) {
             if (shown.size() < 12 && seen.add(r[0])) shown.add(r);
         }
-        addTiles(R.string.bookmarks, shown, true);
+        addTiles(R.string.bookmarks, shown);
         shown = new ArrayList<>();
         for (String[] r : top) {
             if (seen.add(r[0])) shown.add(r);
         }
-        addTiles(R.string.most_visited, shown, false);
-        if (marks.isEmpty() && top.isEmpty()) {
-            TextView hint = new TextView(this);
-            hint.setText(R.string.home_empty);
-            hint.setTextSize(13);
-            hint.setTextColor(getColor(R.color.text_secondary));
-            hint.setGravity(Gravity.CENTER);
-            hint.setPadding(App.dp(24), App.dp(40), App.dp(24), 0);
-            homeBox.addView(hint);
-        }
+        addTiles(R.string.most_visited, shown);
     }
 
     private View quickLink(int icon, int label, final Runnable action) {
@@ -1165,28 +1205,37 @@ public class BrowserActivity extends Activity {
         return v.resourceId;
     }
 
-    private void addTiles(int heading, List<String[]> rows, final boolean bookmark) {
-        if (rows.isEmpty()) return;
+    private void addTiles(int heading, List<String[]> rows) {
+        if (rows.isEmpty() && heading != R.string.home_favorites) return;
         TextView h = new TextView(this);
         h.setText(heading);
         h.setTextSize(12.5f);
         h.setTextColor(getColor(R.color.text_secondary));
         h.setPadding(App.dp(6), App.dp(16), 0, App.dp(4));
         homeBox.addView(h);
+        if (rows.isEmpty()) {
+            TextView hint = new TextView(this);
+            hint.setText(R.string.home_favorites_empty);
+            hint.setTextSize(13);
+            hint.setTextColor(getColor(R.color.text_secondary));
+            hint.setPadding(App.dp(6), App.dp(4), 0, App.dp(8));
+            homeBox.addView(hint);
+            return;
+        }
         LinearLayout row = null;
         for (int i = 0; i < rows.size(); i++) {
             if (i % 4 == 0) {
                 row = new LinearLayout(this);
                 homeBox.addView(row, new LinearLayout.LayoutParams(-1, -2));
             }
-            row.addView(tile(rows.get(i), bookmark));
+            row.addView(tile(rows.get(i), heading));
         }
         for (int i = rows.size(); i % 4 != 0; i++) {
             row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         }
     }
 
-    private View tile(final String[] r, final boolean bookmark) {
+    private View tile(final String[] r, int heading) {
         final String url = r[0], host = Urls.host(url);
         String title = r[1] == null || r[1].isEmpty() ? host : r[1];
         LinearLayout box = new LinearLayout(this);
@@ -1197,7 +1246,7 @@ public class BrowserActivity extends Activity {
 
         TextView letter = new TextView(this);
         String bare = host.startsWith("www.") ? host.substring(4) : host;
-        String first = bookmark && !title.equals(host) ? title : bare;
+        String first = heading != R.string.most_visited && !title.equals(host) ? title : bare;
         letter.setText(first.isEmpty() ? "?" : first.substring(0, first.offsetByCodePoints(0, 1)).toUpperCase());
         letter.setTextSize(19);
         letter.setTextColor(Color.WHITE);
@@ -1217,7 +1266,7 @@ public class BrowserActivity extends Activity {
         }
 
         TextView label = new TextView(this);
-        label.setText(bookmark ? title : bare);
+        label.setText(heading == R.string.most_visited ? bare : title);
         label.setTextSize(11.5f);
         label.setTextColor(getColor(R.color.text_primary));
         label.setSingleLine(true);
@@ -1228,21 +1277,14 @@ public class BrowserActivity extends Activity {
 
         box.setOnClickListener(v -> followLink(url));
         box.setOnLongClickListener(v -> {
-            PopupMenu m = new PopupMenu(this, v);
-            m.getMenu().add(0, 1, 0, R.string.open_new_tab);
-            m.getMenu().add(0, 2, 0, R.string.open_incognito);
-            m.getMenu().add(0, 3, 0, R.string.remove);
-            m.setOnMenuItemClickListener(item -> {
-                if (item.getItemId() == 1) openTab(url, null, false, false);
-                else if (item.getItemId() == 2) openTab(url, null, true, false);
-                else {
-                    if (bookmark) Db.removeBookmark(url);
-                    else Db.deleteHistory(url);
-                    buildHome();
-                }
-                return true;
+            LinkMenu menu = linkActions(cur, url, title, null);
+            menu.add(R.string.remove, () -> {
+                if (heading == R.string.home_favorites) Db.removeHomeFavorite(url);
+                else if (heading == R.string.bookmarks) Db.removeBookmark(url);
+                else Db.deleteHistory(url);
+                savedLinksChanged();
             });
-            m.show();
+            menu.show(title);
             return true;
         });
         box.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
@@ -1316,7 +1358,7 @@ public class BrowserActivity extends Activity {
             boolean page = s[0].equals("b") || s[0].equals("h");
             Favicons.show(icon, page ? s[2] : null, s[0].equals("b") ? R.drawable.ic_star : s[0].equals("h") ? R.drawable.ic_history
                     : s[0].equals("c") ? R.drawable.ic_copy : R.drawable.ic_search, getColor(R.color.text_secondary));
-            t1.setText(s[0].equals("c") ? getString(R.string.paste_and_go) + "   " + s[2] : s[1].isEmpty() ? s[2] : s[1]);
+            t1.setText(s[0].equals("c") ? getString(R.string.paste_and_go) + "   " + s[2] : TextUtils.isEmpty(s[1]) ? s[2] : s[1]);
             t2.setVisibility(page ? View.VISIBLE : View.GONE);
             t2.setText(s[2]);
             fill.setVisibility(s[0].equals("c") ? View.INVISIBLE : View.VISIBLE);
@@ -1709,6 +1751,10 @@ public class BrowserActivity extends Activity {
 
         items.add(new Item(starOn ? R.drawable.ic_star : R.drawable.ic_star_border, starOn ? R.string.remove_bookmark : R.string.add_bookmark,
                 starOn, page || Tab.isOfflinePage(cur.url), this::toggleBookmark, R.string.add_bookmark));
+        items.add(new Item(R.drawable.ic_home, R.string.add_home_favorite, false, page || Tab.isOfflinePage(cur.url), () -> {
+            LinkMenu.saveHomeFavorite(this, cur.url, cur.title);
+            savedLinksChanged();
+        }));
         items.add(new Item(R.drawable.ic_share, R.string.share, false, page, () -> share(cur.url, cur.title)));
         items.add(new Item(R.drawable.ic_search, R.string.find_in_page, false, any, this::openFind));
         items.add(new Item(R.drawable.ic_book, R.string.detect_novel, false, page, () -> {
@@ -1800,12 +1846,7 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ page tools
 
     private void copy(String text) {
-        copy(text, R.string.link_copied);
-    }
-
-    private void copy(String text, int confirmation) {
-        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("text", text));
-        App.toast(getString(confirmation));
+        LinkMenu.copy(this, text, R.string.link_copied);
     }
 
     private void share(String url, String title) {
@@ -2008,59 +2049,31 @@ public class BrowserActivity extends Activity {
     }
 
     private void showLinkMenu(final Tab t, final String link, final String image, final String linkText) {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> actions = new ArrayList<>();
-        boolean canOpen = link != null && (link.startsWith("http") || link.startsWith("file:"));
-        if (canOpen) {
-            labels.add(getString(R.string.open_new_tab));
-            actions.add(() -> openTab(link, t, t.incognito, false));
-            labels.add(getString(R.string.open_background));
-            actions.add(() -> openTab(link, t, t.incognito, true));
-            if (!t.incognito) {
-                labels.add(getString(R.string.open_incognito));
-                actions.add(() -> openTab(link, t, true, false));
-            }
-        }
-        if (link != null) {
-            labels.add(getString(R.string.copy_link));
-            actions.add(() -> copy(link));
-        }
+        LinkMenu menu = linkActions(t, link, linkText, null);
         if (linkText != null && !linkText.trim().isEmpty()) {
-            labels.add(getString(R.string.copy_link_text));
-            actions.add(() -> copy(linkText, R.string.rd_copied));
-            labels.add(getString(R.string.select_text_manually));
-            actions.add(() -> selectLinkText(linkText));
+            menu.add(R.string.select_text_manually, () -> selectLinkText(linkText));
         }
-        if (canOpen) {
-            labels.add(getString(R.string.share_link));
-            actions.add(() -> share(link, null));
-            labels.add(getString(R.string.download_link));
-            actions.add(() -> Downloads.ask(this, link, t.web == null ? null : t.web.getSettings().getUserAgentString(), null, null, -1, t.url));
+        if (LinkMenu.canOpen(link)) {
+            menu.add(R.string.share_link, () -> share(link, null));
+            menu.add(R.string.download_link, () -> Downloads.ask(this, link, t.web == null ? null : t.web.getSettings().getUserAgentString(), null, null, -1, t.url));
         }
         if (image != null) {
             if (image.startsWith("http")) {
-                labels.add(getString(R.string.view_image));
-                actions.add(() -> openTab(image, t, t.incognito, false));
+                menu.add(R.string.view_image, () -> openTab(image, t, t.incognito, false));
             }
-            labels.add(getString(R.string.save_image));
-            actions.add(() -> {
+            menu.add(R.string.save_image, () -> {
                 String name = image.startsWith("data:") ? "image" : Downloads.fileName(image, null, null);
                 if (name.endsWith(".bin")) name = name.substring(0, name.length() - 4) + ".jpg";
                 Downloads.start(this, image, name, t.web == null ? null : t.web.getSettings().getUserAgentString(), null, t.url);
             });
             if (image.startsWith("http")) {
-                labels.add(getString(R.string.copy_image_link));
-                actions.add(() -> copy(image));
+                menu.add(R.string.copy_image_link, () -> copy(image));
             }
-            labels.add(getString(R.string.scan_image));
-            actions.add(() -> scanImage(image, t.url));
+            menu.add(R.string.scan_image, () -> scanImage(image, t.url));
         }
-        if (labels.isEmpty()) return;
         String title = link != null ? link : image;
         if (title == null) title = linkText;
-        if (title.startsWith("data:")) title = getString(R.string.save_image);
-        new AlertDialog.Builder(this).setTitle(title.length() > 100 ? title.substring(0, 100) + "…" : title)
-                .setItems(labels.toArray(new CharSequence[0]), (d, w) -> actions.get(w).run()).show();
+        if (title != null) menu.show(title.startsWith("data:") ? getString(R.string.save_image) : title);
     }
 
     private void selectLinkText(String text) {
@@ -2159,6 +2172,12 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_LIBRARY) {
+            if (resultCode == RESULT_OK && data != null && LinkMenu.canOpen(data.getStringExtra(EXTRA_QUERY))) {
+                openLinkTab(cur, data.getStringExtra(EXTRA_QUERY), (LinkMenu.Open) data.getSerializableExtra("open_mode"));
+            }
+            return;
+        }
         if (requestCode == REQ_SCAN) {
             if (resultCode == RESULT_OK && data != null) onScanned(data.getStringExtra(ScanActivity.EXTRA_TEXT));
             return;

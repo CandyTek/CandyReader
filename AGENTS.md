@@ -377,8 +377,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 - Browser cover capture uses the loaded image or its visible pixels. `Covers` reads the saved copy for shelf rows and book sheets. Keep cover display free of network requests.
 - Site icons: `Favicons` stores what WebView delivers in `onReceivedIcon` (not for incognito tabs) and never
   fetches anything itself, so it costs no request. Any new list of pages should call `Favicons.show(view, url,
-  fallbackIcon, tint)` instead of drawing its own placeholder. Clearing history deletes the icons of sites that
-  are not bookmarked.
+  fallbackIcon, tint)` instead of drawing its own placeholder. Clearing history retains icons for bookmarks
+  and home favorites.
 - File access is on only so saved offline pages (`files/offline/*.mht`) can load; `Tab.isOfflinePage` gates
   both navigation and sub-requests. An HTML document opened from a file manager is streamed from its explicit
   read grant into a tab-specific virtual main-frame URL. WebView content access stays off. Keep those gates
@@ -390,7 +390,7 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   brings the shelf to the front with `FLAG_ACTIVITY_REORDER_TO_FRONT`. Back at the first web page opens
   the native home page. Back there closes the tab and returns to the most recently visited tab. The last
   home tab stays open, or opens the shelf when `last_tab_to_shelf` is enabled. `ShelfActivity` answers Back with `moveTaskToBack` while
-  `BrowserActivity.alive`. Only "clear data on exit" still finishes it. An address handed to the browser that
+  `BrowserActivity.alive()`. Only "clear data on exit" still finishes it. An address handed to the browser that
   is already open in a tab switches to that tab.
 
 ### Reader
@@ -674,7 +674,7 @@ plain HTTP yields nothing usable. Whole-book caching is user-started and sequent
 
 ### Data
 
-- SQLite `novel.db`, **schema version 5**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`.
+- SQLite `novel.db`, **schema version 6**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`, `home_favorites`.
   Books store the confirmed profile address and user-picked title and cover separately from sniffed data.
   Reader positions use chapter IDs and displayed-text offsets. Each launch updates one automatic bookmark
   per book and retains the last three launches for that book. Finishing the reader adds a separate history

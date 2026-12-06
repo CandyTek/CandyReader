@@ -55,7 +55,10 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   Back, the Home button or tapping below the suggestions dismisses the panel. The manager is also available in Settings.
   On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
   has the page looked at now.
-- **Start page** - search box, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
+- **Start page** - home favorites, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
+  Long-press a link, start-page tile or address-bar result to open it in a new, incognito or background tab,
+  copy its address or name, bookmark it, or add it to home favorites. On address-bar results you can also
+  put the name into the address bar for editing. Long-press a home favorite to remove it.
 - **QR codes** - "Scan QR code" (menu, address bar on the start page, or a long-press action) reads a code with the camera or from
   a gallery picture; a long press on a picture in a page reads the code in it. The content is shown first,
   opening or searching it is your tap.

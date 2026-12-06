@@ -24,6 +24,40 @@ public class DbTest {
     }
 
     @Test
+    public void homeFavoritesAreIndependentOfBookmarksOnUpgradeAndOnSave() {
+        String url = "https://favorite.example/one";
+        try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
+            old.execSQL("CREATE TABLE bookmarks(url TEXT PRIMARY KEY, title TEXT)");
+            old.execSQL("INSERT INTO bookmarks VALUES(?,?)", new Object[]{url, ODD});
+            helper.onUpgrade(old, 5, 6);
+            try (Cursor c = old.rawQuery("SELECT (SELECT title FROM bookmarks), (SELECT count(*) FROM home_favorites)", null)) {
+                assertTrue(c.moveToFirst());
+                assertEquals(ODD, c.getString(0));
+                assertEquals(0, c.getInt(1));
+            }
+        }
+        try {
+            Db.addBookmark(url, "Bookmark");
+            Db.addHomeFavorite(url, "Old title");
+            Db.addHomeFavorite(url, ODD);
+            Db.closeAll();
+            int found = 0;
+            for (String[] row : Db.homeFavorites()) {
+                if (url.equals(row[0])) {
+                    found++;
+                    assertEquals(ODD, row[1]);
+                }
+            }
+            assertEquals(1, found);
+            Db.removeHomeFavorite(url);
+            assertTrue(Db.isBookmarked(url));
+            assertEquals(0, Db.count("SELECT count(*) FROM home_favorites WHERE url=?", url));
+        } finally {
+            Db.removeHomeFavorite(url);
+        }
+    }
+
+    @Test
     public void oldBooksKeepProgressAndStartUnclassified() {
         try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
             helper.onConfigure(old);
