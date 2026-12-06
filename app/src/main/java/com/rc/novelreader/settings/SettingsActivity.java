@@ -99,7 +99,11 @@ public class SettingsActivity extends Activity {
                 return true;
             });
             findPreference("ad_sites_off").setOnPreferenceClickListener(p -> {
-                sitesOffDialog();
+                adRulesDialog(false);
+                return true;
+            });
+            findPreference("marked_ad_pages").setOnPreferenceClickListener(p -> {
+                adRulesDialog(true);
                 return true;
             });
             findPreference("check_update").setOnPreferenceClickListener(p -> {
@@ -131,6 +135,7 @@ public class SettingsActivity extends Activity {
             int[] a = AdBlocker.counts();
             findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, a[0], a[1]));
             findPreference("ad_sites_off").setSummary(String.valueOf(AdBlocker.sitesOff().size()));
+            findPreference("marked_ad_pages").setSummary(String.valueOf(AdBlocker.markedPages().size()));
             String ua = App.prefs().getString("ua_custom", "");
             findPreference("ua_custom").setSummary(ua.isEmpty() ? getString(R.string.none) : ua);
         }
@@ -169,19 +174,21 @@ public class SettingsActivity extends Activity {
                     .setNegativeButton(R.string.cancel, null).show();
         }
 
-        private void sitesOffDialog() {
-            final List<String> hosts = new ArrayList<>(AdBlocker.sitesOff());
-            if (hosts.isEmpty()) {
+        private void adRulesDialog(boolean pages) {
+            final List<String> rules = new ArrayList<>(pages ? AdBlocker.markedPages() : AdBlocker.sitesOff());
+            if (rules.isEmpty()) {
                 App.toast(getString(R.string.none));
                 return;
             }
-            final boolean[] keep = new boolean[hosts.size()];
+            final boolean[] keep = new boolean[rules.size()];
             java.util.Arrays.fill(keep, true);
-            new AlertDialog.Builder(getActivity()).setTitle(R.string.pref_ad_sites_off)
-                    .setMultiChoiceItems(hosts.toArray(new CharSequence[0]), keep, (d, which, on) -> keep[which] = on)
+            new AlertDialog.Builder(getActivity()).setTitle(pages ? R.string.keep_marked_pages : R.string.pref_ad_sites_off)
+                    .setMultiChoiceItems(rules.toArray(new CharSequence[0]), keep, (d, which, on) -> keep[which] = on)
                     .setPositiveButton(R.string.ok, (d, w) -> {
                         for (int i = 0; i < keep.length; i++) {
-                            if (!keep[i]) AdBlocker.setSiteOff(hosts.get(i), false);
+                            if (keep[i]) continue;
+                            if (pages) AdBlocker.setMarked(rules.get(i), false);
+                            else AdBlocker.setSiteOff(rules.get(i), false);
                         }
                         bind();
                     })

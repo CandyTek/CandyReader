@@ -49,12 +49,13 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   page. Back again closes it and returns to the most recently viewed tab. On the last home tab,
   Back stays there by default. A browser setting opens the bookshelf instead.
 - **Address bar** - URL or search, suggestions from bookmarks, history and the search engine, paste-and-go,
-  independent switches for bookmark and history results, security icon with certificate details, bookmark star, per-page blocked counter. While you type (and on the
+  independent switches for bookmark and history results, bookmark star, per-page blocked counter. Tap the site icon
+  to inspect the certificate, cookies and matching user scripts, or display a QR code for the current address. While you type (and on the
   start page) the icon in front opens the search engine picker. Choose an engine or open the manager to
   add, rename, edit or remove custom engines. While editing, the right-hand button submits the address or search.
   Back, the Home button or tapping below the suggestions dismisses the panel. The manager is also available in Settings.
   On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
-  has the page looked at now.
+  has the page looked at now. Browser settings can hide both reading buttons while keeping manual detection in the tools menu.
 - **Start page** - home favorites, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
   Long-press a link, start-page tile or address-bar result to open it in a new, incognito or background tab,
   copy its address or name, bookmark it, or add it to home favorites. On address-bar results you can also
@@ -98,6 +99,11 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
    carried out if the page turns out not to be a novel page.
 3. **Cosmetic** - `assets/cosmetic.js` hides ad containers, floating boxes that show third-party
    media, and transparent full-page click-hijack layers; it re-runs when the DOM changes.
+
+Use **Mark as ad page** in the tools menu to filter links, pop-ups and embedded requests to that
+address. Query parameters are part of the rule. You can remove marks in the ad blocking settings
+and optionally block all page-created windows, including those triggered by a tap. Both filters
+respect the ad blocking switch and site exceptions.
 
 The feature set follows a survey of small open-source WebView browsers (Ninja, FOSS Browser and its forks,
 Tuff Browser, Lightning, Yuzu). No code was taken from them: most are GPL or custom-licensed.

@@ -30,6 +30,8 @@ public final class AdBlocker {
     private static volatile String cosmeticJs = "";
     private static final Set<String> siteOff = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static volatile boolean enabled = true, cosmetic = true, strict = true;
+    private static volatile Set<String> markedPages = Collections.emptySet();
+    private static volatile boolean blockPopups;
 
     private static final Pattern AD_PATH = Pattern.compile(
             "(?i)[/._\\-](ads?|adv|adverts?|advertising|adserver|adsense|adframe|popunder|popads?|banner_?ads?|ad_?code|adjs|gg)[/._\\-]");
@@ -133,6 +135,30 @@ public final class AdBlocker {
         enabled = p.getBoolean("adblock", true);
         cosmetic = p.getBoolean("cosmetic", true);
         strict = p.getBoolean("aggressive", true);
+        blockPopups = p.getBoolean("block_popups", false);
+        markedPages = p.getStringSet("marked_ad_pages", Collections.emptySet());
+    }
+
+    public static Set<String> markedPages() {
+        return new java.util.TreeSet<>(markedPages);
+    }
+
+    static boolean isMarked(String url) {
+        return !markedPages.isEmpty() && url != null && markedPages.contains(Urls.stripFragment(url));
+    }
+
+    public static synchronized void setMarked(String url, boolean marked) {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return;
+        Set<String> next = new HashSet<>(markedPages);
+        String address = Urls.stripFragment(url);
+        if (marked) next.add(address);
+        else next.remove(address);
+        App.prefs().edit().putStringSet("marked_ad_pages", next).apply();
+        markedPages = next;
+    }
+
+    static boolean blocksPopups(String pageHost) {
+        return blockPopups && isOn(pageHost);
     }
 
     public static boolean isOn(String pageHost) {
@@ -175,7 +201,7 @@ public final class AdBlocker {
         if (mainFrame || !isOn(pageHost) || !url.startsWith("http")) return false;
         String host = Urls.host(url);
         if (host.isEmpty()) return false;
-        if (isAdHost(host)) return true;
+        if (isMarked(url) || isAdHost(host)) return true;
         boolean thirdParty = !Urls.registrable(host).equals(Urls.registrable(pageHost));
         if (!thirdParty) return false;
         String path = Urls.path(url);
@@ -195,7 +221,7 @@ public final class AdBlocker {
         String pageHost = Urls.host(pageUrl);
         if (!isOn(pageHost)) return false;
         String host = Urls.host(url);
-        if (isAdHost(host)) return true;
+        if (isMarked(url) || isAdHost(host)) return true;
         return isStrict(pageHost) && !hasGesture && !isRedirect && !Urls.sameSite(url, pageUrl);
     }
 

@@ -737,4 +737,23 @@
     <string name="clear_following_confirm">清空《%s》之后的章节缓存和链接&#xFF1F;阅读器会从本章重新查找下一章。</string>
     <string name="cache_interrupted">缓存在第 %1$d 章中断。已缓存 %2$d 章。%3$s</string>
     <string name="cache_incomplete_list">未能读取完整目录。</string>
+    <string name="hide_sniff_buttons">永远不显示嗅探按钮</string>
+    <string name="hide_sniff_help">隐藏地址栏和页面上的悬浮阅读按钮。仍可在工具菜单中选择“识别小说”。</string>
+    <string name="block_popups">禁止网页弹出新窗口</string>
+    <string name="block_popups_help">在已开启广告过滤的网站上拦截弹窗&#xFF0C;包括点击后弹出的新窗口。</string>
+    <string name="marked_ad_pages">已标记的广告页面</string>
+    <string name="keep_marked_pages">勾选要继续过滤的广告页面</string>
+    <string name="mark_ad_page">标记为广告页面</string>
+    <string name="unmark_ad_page">取消广告页面标记</string>
+    <string name="ad_page_removed">已从广告过滤中移除此页</string>
+    <string name="ad_page_added">此页已加入广告过滤</string>
+    <string name="page_certificate">证书</string>
+    <string name="no_page_certificate">此页没有可查看的证书。</string>
+    <string name="certificate_fields">颁发给\n%1$s\n\n颁发者\n%2$s\n\n生效时间\n%3$s\n\n到期时间\n%4$s</string>
+    <string name="page_qr">网页二维码</string>
+    <string name="no_page_cookies">此地址没有 Cookie。</string>
+    <string name="no_page_scripts">没有匹配此页的用户脚本。</string>
+    <string name="manage_scripts">管理脚本</string>
+    <string name="script_disabled_name">%s&#xFF08;已停用&#xFF09;</string>
+    <string name="info_unverified">未能验证此 HTTPS 连接</string>
 </resources>

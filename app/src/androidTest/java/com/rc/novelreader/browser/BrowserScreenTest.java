@@ -1,6 +1,7 @@
 package com.rc.novelreader.browser;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
@@ -159,6 +160,50 @@ public class BrowserScreenTest {
             });
         } finally {
             Ui.finish(settings);
+        }
+    }
+
+    @Test(timeout = 40000)
+    public void markedPagesAndPopupSettingStopNavigationBeforeARequest() {
+        String popup = site.url("/b/2.html");
+        open("/links/");
+        Tab tab = Ui.get(browser::current);
+        try {
+            assertTrue(Ui.waitFor(10000, () -> "Links".equals(tab.title) && !tab.busy()));
+            AdBlocker.setMarked(popup + "#banner", true);
+            AdBlocker.reload();
+            assertTrue(AdBlocker.shouldBlock(popup, tab.pageHost, false, null));
+            assertFalse(AdBlocker.shouldBlock(popup + "?chapter=2", tab.pageHost, false, null));
+            tapLink(tab, 0.375f);
+            assertTrue(Ui.waitFor(5000, () -> tab.blocked > 0));
+            assertEquals(0, site.hits("/b/2.html"));
+
+            AdBlocker.setMarked(popup, false);
+            App.prefs().edit().putBoolean("block_popups", true).apply();
+            AdBlocker.reload();
+            int before = tab.blocked;
+            tapLink(tab, 0.375f);
+            assertTrue(Ui.waitFor(5000, () -> tab.blocked > before));
+            assertSame(tab, Ui.get(browser::current));
+            assertEquals(0, site.hits("/b/2.html"));
+
+            AdBlocker.setMarked(site.url("/redir"), true);
+            int beforeLink = tab.blocked;
+            tapLink(tab, 0.125f);
+            assertTrue(Ui.waitFor(5000, () -> tab.blocked > beforeLink));
+            assertEquals(0, site.hits("/redir"));
+            AdBlocker.setMarked(site.url("/redir"), false);
+            App.prefs().edit().putBoolean("hide_sniff_buttons", true).apply();
+            tapLink(tab, 0.125f);
+            assertTrue(sniffedAs(PageResult.Type.CHAPTER, 10000));
+            assertEquals(1, site.hits("/b/1.html"));
+            assertFalse(Ui.get(() -> browser.findViewById(R.id.btnRead).isShown()));
+            assertFalse(Ui.get(() -> browser.findViewById(R.id.fab).isShown()));
+        } finally {
+            AdBlocker.setMarked(popup, false);
+            AdBlocker.setMarked(site.url("/redir"), false);
+            App.prefs().edit().remove("block_popups").remove("hide_sniff_buttons").apply();
+            AdBlocker.reload();
         }
     }
 

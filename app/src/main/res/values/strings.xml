@@ -743,4 +743,23 @@
     <string name="clear_following_confirm">Remove the cached text and links after “%s”? The reader will follow the next chapter link from here.</string>
     <string name="cache_interrupted">Caching stopped at chapter %1$d. Cached %2$d chapters. %3$s</string>
     <string name="cache_incomplete_list">Could not load the full chapter list.</string>
+    <string name="hide_sniff_buttons">Always hide novel detection buttons</string>
+    <string name="hide_sniff_help">Hide the address bar and floating reading buttons. Detect novel remains in the tools menu.</string>
+    <string name="block_popups">Block all page pop-ups</string>
+    <string name="block_popups_help">Also block new windows opened by a tap on sites where ad blocking is on.</string>
+    <string name="marked_ad_pages">Marked ad pages</string>
+    <string name="keep_marked_pages">Keep these pages in the ad filter</string>
+    <string name="mark_ad_page">Mark as ad page</string>
+    <string name="unmark_ad_page">Unmark ad page</string>
+    <string name="ad_page_removed">Page removed from the ad filter</string>
+    <string name="ad_page_added">Page added to the ad filter</string>
+    <string name="page_certificate">Certificate</string>
+    <string name="no_page_certificate">No certificate is available for this page.</string>
+    <string name="certificate_fields">Issued to\n%1$s\n\nIssued by\n%2$s\n\nValid from\n%3$s\n\nValid until\n%4$s</string>
+    <string name="page_qr">Page QR code</string>
+    <string name="no_page_cookies">No cookies for this address.</string>
+    <string name="no_page_scripts">No user scripts match this page.</string>
+    <string name="manage_scripts">Manage scripts</string>
+    <string name="script_disabled_name">%s (disabled)</string>
+    <string name="info_unverified">HTTPS connection could not be verified</string>
 </resources>

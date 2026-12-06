@@ -20,7 +20,6 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
-import android.net.http.SslCertificate;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -80,7 +79,6 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.net.URLEncoder;
-import java.text.DateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1016,7 +1014,8 @@ public class BrowserActivity extends Activity {
 
         String u = cur.url;
         btnStar.setVisibility(!editing && (u.startsWith("http") || Tab.isOfflinePage(u)) ? View.VISIBLE : View.GONE);
-        btnRead.setVisibility(!editing && !cur.hideReadButton && u.startsWith("http") ? View.VISIBLE : View.GONE);
+        boolean hideSniff = App.prefs().getBoolean("hide_sniff_buttons", false);
+        btnRead.setVisibility(!hideSniff && !editing && !cur.hideReadButton && u.startsWith("http") ? View.VISIBLE : View.GONE);
         btnRead.setImageResource(cur.onShelf ? R.drawable.ic_book_checked : R.drawable.ic_book);
         btnRead.setContentDescription(getString(cur.onShelf ? R.string.checked_discovery : R.string.reading_mode));
         btnRead.setImageTintList(ColorStateList.valueOf(getColor(cur.sniffed != null ? R.color.brand : R.color.text_secondary)));
@@ -1028,7 +1027,7 @@ public class BrowserActivity extends Activity {
         btnStar.setImageTintList(ColorStateList.valueOf(getColor(starOn ? R.color.brand : R.color.text_secondary)));
 
         PageResult r = cur.sniffed;
-        if (r == null || cur.hideDiscovery) fab.setVisibility(View.GONE);
+        if (hideSniff || r == null || cur.hideDiscovery) fab.setVisibility(View.GONE);
         else {
             fab.setText(r.type == PageResult.Type.CHAPTER ? R.string.reading_mode : cur.onShelf ? R.string.checked_discovery : R.string.book_detected);
             if (fab.getVisibility() != View.VISIBLE) {
@@ -1788,6 +1787,12 @@ public class BrowserActivity extends Activity {
             App.toast(getString(AdBlocker.isSiteOff(host) ? R.string.adblock_site_off : R.string.adblock_site_on));
             cur.reload();
         }));
+        final String pageUrl = cur.url;
+        boolean marked = AdBlocker.isMarked(pageUrl);
+        items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page, marked, page, () -> {
+            AdBlocker.setMarked(pageUrl, !marked);
+            App.toast(getString(marked ? R.string.ad_page_removed : R.string.ad_page_added));
+        }, R.string.mark_ad_page));
         items.add(new Item(R.drawable.ic_info, R.string.page_info, false, any, this::showPageInfo));
         items.add(new Item(R.drawable.ic_code, R.string.view_source, false, page, this::viewSource));
 
@@ -1921,36 +1926,7 @@ public class BrowserActivity extends Activity {
     }
 
     private void showPageInfo() {
-        if (cur.isHome()) return;
-        StringBuilder sb = new StringBuilder();
-        if (!cur.title.isEmpty()) sb.append(cur.title).append("\n\n");
-        sb.append(cur.url).append("\n\n");
-        if (cur.pageSourceLabel() != 0) sb.append(getString(cur.pageSourceLabel()));
-        if (cur.url.startsWith("http")) {
-            sb.append(getString(cur.secure() ? R.string.info_secure : R.string.info_insecure));
-            SslCertificate cert = cur.web == null ? null : cur.web.getCertificate();
-            if (cert != null && cur.url.startsWith("https")) {
-                String to = cert.getIssuedTo() == null ? "" : cert.getIssuedTo().getCName();
-                String by = cert.getIssuedBy() == null ? "" : cert.getIssuedBy().getOName();
-                if (by == null || by.isEmpty()) by = cert.getIssuedBy() == null ? "" : cert.getIssuedBy().getCName();
-                String until = cert.getValidNotAfterDate() == null ? "" : DateFormat.getDateInstance().format(cert.getValidNotAfterDate());
-                sb.append("\n").append(getString(R.string.info_cert, to, by, until));
-            }
-            sb.append("\n\n").append(getString(R.string.info_blocked, cur.blocked));
-            sb.append("\n").append(getString(AdBlocker.isSiteOff(cur.pageHost) ? R.string.adblock_site_off : R.string.adblock_site_on));
-            if (AdBlocker.isStrict(cur.pageHost)) sb.append("\n").append(getString(R.string.info_strict));
-            if (jsOff(cur.pageHost)) sb.append("\n").append(getString(R.string.js_site_off));
-            PageResult r = cur.sniffed;
-            if (r != null) {
-                sb.append("\n\n").append(getString(R.string.sniff_result,
-                        getString(r.type == PageResult.Type.CHAPTER ? R.string.type_chapter : R.string.type_detail), r.engine, r.confidence()));
-            }
-        }
-        final String u = cur.url;
-        new AlertDialog.Builder(this).setTitle(R.string.page_info).setMessage(sb)
-                .setPositiveButton(R.string.ok, null)
-                .setNeutralButton(R.string.copy_link, (d, w) -> copy(u))
-                .show();
+        if (!cur.isHome()) PageInfoSheet.show(this, cur);
     }
 
     private void viewSource() {

@@ -479,11 +479,16 @@ final class Tab {
         public boolean shouldOverrideUrlLoading(WebView view, String u) {
             if (view.getHitTestResult() != null && view.getHitTestResult().getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE) setCacheOnly(false);
             // Android 6 supplies only a URL. Look for a tapped anchor before taking over navigation.
+            String from = view.getUrl();
+            if (from != null && AdBlocker.isOn(Urls.host(from)) && AdBlocker.isMarked(u)) {
+                blocked++;
+                a.onTabChanged(Tab.this);
+                return true;
+            }
             if (!linksInNewTabs() || !(u.startsWith("http://") || u.startsWith("https://"))) return false;
             WebView.HitTestResult hit = view.getHitTestResult();
             if (hit == null || !(hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE && u.equals(hit.getExtra())
                     || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) return false;
-            String from = view.getUrl();
             if (from != null && AdBlocker.shouldBlockNavigation(u, from, true, false)) return true;
             return openLinkInNewTab(u, from);
         }
@@ -734,13 +739,14 @@ final class Tab {
          */
         @Override
         public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-            if (!isUserGesture) {
+            if (!isUserGesture || AdBlocker.blocksPopups(pageHost)) {
                 blocked++;
                 a.onTabChanged(Tab.this);
                 return false;
             }
             final String from = view.getUrl();
             final WebView probe = new WebView(a);
+            probe.getSettings().setBlockNetworkLoads(true);
             probe.setWebViewClient(new WebViewClient() {
                 private boolean handled;
 
@@ -748,7 +754,7 @@ final class Tab {
                     if (handled) return;
                     handled = true;
                     boolean ad = u == null || !u.startsWith("http")
-                            || (from != null && AdBlocker.isOn(Urls.host(from)) && (AdBlocker.isAdHost(Urls.host(u))
+                            || (from != null && AdBlocker.isOn(Urls.host(from)) && (AdBlocker.isMarked(u) || AdBlocker.isAdHost(Urls.host(u))
                             || (AdBlocker.isStrict(Urls.host(from)) && !Urls.sameSite(u, from))));
                     if (ad) {
                         App.toast(a.getString(R.string.blocked_popup));
@@ -757,6 +763,12 @@ final class Tab {
                     } else if (!linksInNewTabs() && App.prefs().getBoolean("new_window_same_tab", false)) load(u);
                     else a.openTab(u, Tab.this, incognito, false);
                     App.MAIN.post(probe::destroy);
+                }
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView v, String u) {
+                    handle(u);
+                    return true;
                 }
 
                 @Override

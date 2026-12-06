@@ -299,7 +299,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   text. The first look does not wait for pictures and ad scripts that never finish; it is skipped when a
   novel was already found. Both only read the DOM. The reading-mode button in the address bar (`btnRead`) is
   there on every http page: green when `sniffed` is set, otherwise a tap is `Tab.sniffThenRead` (a manual
-  look that opens the reader when it finds a novel). The floating button is unchanged.
+  look that opens the reader when it finds a novel). The browser switch `hide_sniff_buttons` hides both the
+  address-bar and floating buttons. Detection and the tools menu still work.
 - The browser feeds the **rendered** DOM (`outerHTML` through `evaluateJavascript`); background loading feeds
   HTTP-fetched HTML. Both must keep working, so do not rely on script-generated markup in the engine.
 - Site habits the heuristics already cover (keep them working, each has a test): chapter addresses that end
@@ -626,6 +627,10 @@ the hidden WebView takes up to 9 s when nothing happens (a real last chapter).
 2. Strict mode (novel hosts only): third-party `.js` and frame documents, gesture-less cross-site
    navigations, cross-site pop-ups. `CDN` allow-list keeps libraries and captchas working.
 3. Cosmetic: `cosmetic.js`.
+
+Users can mark individual HTTP(S) pages in the tools menu. Match the address including the query
+and ignoring the fragment. Apply marks to page-initiated navigations, pop-ups and subrequests.
+The optional `block_popups` switch also vetoes gesture-triggered windows. Both respect site exceptions.
 
 First-visit race: a scripted cross-site redirect that fires after page load but before the first sniff has
 finished is **held** (`Tab.heldNavigation`) and dropped if the page turns out to be a novel page, carried out

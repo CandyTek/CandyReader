@@ -30,6 +30,8 @@
         <SwitchPreference android:key="pull_refresh" android:title="@string/pull_refresh" android:defaultValue="false" />
         <SwitchPreference android:key="last_tab_to_shelf" android:title="@string/last_tab_to_shelf" android:defaultValue="false" />
         <SwitchPreference android:key="page_colors" android:title="@string/page_colors" android:defaultValue="false" />
+        <SwitchPreference android:key="hide_sniff_buttons" android:title="@string/hide_sniff_buttons"
+            android:summary="@string/hide_sniff_help" android:defaultValue="false" />
         <Preference
             android:key="manage_engines"
             android:title="@string/pref_search_engine" />
@@ -158,6 +160,9 @@
         <Preference
             android:key="ad_sites_off"
             android:title="@string/pref_ad_sites_off" />
+        <SwitchPreference android:key="block_popups" android:title="@string/block_popups" android:defaultValue="false"
+            android:dependency="adblock" android:summary="@string/block_popups_help" />
+        <Preference android:key="marked_ad_pages" android:title="@string/marked_ad_pages" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_cat_sniff">
         <SwitchPreference

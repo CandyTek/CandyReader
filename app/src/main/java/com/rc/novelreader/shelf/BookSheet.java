@@ -109,26 +109,6 @@ public final class BookSheet {
 
     private static void showQr(Activity a, Book book) {
         String value = book.local() ? book.title : Library.originalPage(book.id);
-        if (value.isEmpty()) value = book.title;
-        try {
-            com.google.zxing.common.BitMatrix matrix = new com.google.zxing.qrcode.QRCodeWriter().encode(value,
-                    com.google.zxing.BarcodeFormat.QR_CODE, 512, 512, java.util.Collections.singletonMap(
-                            com.google.zxing.EncodeHintType.CHARACTER_SET, "UTF-8"));
-            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888);
-            int[] row = new int[512];
-            for (int y = 0; y < 512; y++) {
-                for (int x = 0; x < 512; x++) row[x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
-                bitmap.setPixels(row, 0, 512, 0, y, 512, 1);
-            }
-            ImageView image = new ImageView(a);
-            image.setImageBitmap(bitmap);
-            image.setAdjustViewBounds(true);
-            image.setMaxHeight(Math.min(App.dp(300), a.getResources().getDisplayMetrics().heightPixels / 2));
-            image.setContentDescription(value);
-            new android.app.AlertDialog.Builder(a).setTitle(R.string.book_qr).setView(image)
-                    .setMessage(value).setPositiveButton(R.string.ok, null).show();
-        } catch (com.google.zxing.WriterException | IllegalArgumentException e) {
-            App.toast(a.getString(R.string.open_failed, e.getMessage()));
-        }
+        com.rc.novelreader.util.QrDialog.show(a, R.string.book_qr, value.isEmpty() ? book.title : value);
     }
 }
