@@ -702,7 +702,7 @@
     <string name="history_compact">精简显示连续同站记录</string>
     <string name="shelf_remember">记住上次书架筛选项</string>
     <string name="shelf_animation">打开书籍时播放翻页动画</string>
-    <string name="edge_back">从左边缘滑动返回</string>
+    <string name="edge_back">从左右边缘滑动返回或前进</string>
     <string name="pull_refresh">网页顶部下拉刷新</string>
     <string name="page_colors">浏览器控件跟随网页颜色</string>
     <string name="reading_view">阅读优化</string>

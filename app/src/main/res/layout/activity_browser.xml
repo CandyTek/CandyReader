@@ -271,6 +271,13 @@
                     android:layout_height="wrap_content"
                     android:divider="@null" />
             </FrameLayout>
+
+            <com.rc.novelreader.browser.PageSwipeIndicator
+                android:id="@+id/pageSwipeIndicator"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:importantForAccessibility="no"
+                android:visibility="invisible" />
         </FrameLayout>
 
         <View

@@ -344,6 +344,12 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   carousel draws the tab pictures as cards: `open` (0..1) is how far the page has become a card, `pos` which
   card is in the middle. The switch happens only when the row has settled after release: a sleeping tab
   reloads when shown, so the tabs passed on the way must not be activated.
+- On a web page, `edge_back` enables left-edge Back and right-edge Forward when forward history exists.
+  `pull_refresh` needs a drag that starts at the top. After the drag has chosen a direction,
+  `PageSwipeIndicator` follows its distance. The action is ready at 64dp for navigation or 88dp for refresh,
+  and runs on release while ready. Retreating below the threshold, a second finger, or a touch cancellation
+  cancels the action. With Android gesture navigation, the browser's edge touch areas extend inward past the
+  system back gesture inset.
 - Both tab views (`TabSwitcher`: grid from the tab button or a pull down on the bar, carousel from a swipe)
   are views in the activity's top-level FrameLayout, not dialogs: the page keeps its size, the carousel starts
   from the page's own rectangle, and Back is answered in `onBackPressed`. They copy the system-bar paddings

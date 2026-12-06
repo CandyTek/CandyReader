@@ -238,7 +238,11 @@ horizontal text lines. If conversion finds no text, the original-page option is 
 Books whose site has no contents page are read in *linked mode*: chapters are chained through their
 "next chapter" links as you read or cache.
 
-Browser settings also offer edge back, pull to refresh and page-colored controls that follow color changes while the page is visible. Offline pages can be bookmarked. Browser history can group consecutive visits to a site, with a tap to inspect the pages in that group.
+Browser settings offer pull to refresh at the top of a page, swiping inward from the left edge to go back,
+and swiping inward from the right edge to go forward when there is forward history. A progress ring follows
+the drag and fills when the action is ready. Release while it is filled to refresh or navigate. Settings
+also offer page-colored controls that follow color changes while the page is visible. Offline pages can be
+bookmarked. Browser history can group consecutive visits to a site, with a tap to inspect the pages in that group.
 
 ### Module 4 - bookshelf (`shelf/`, `data/`)
 

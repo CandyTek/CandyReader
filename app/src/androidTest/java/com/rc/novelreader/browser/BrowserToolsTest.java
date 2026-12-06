@@ -103,16 +103,42 @@ public class BrowserToolsTest {
                 int[] xy = new int[2];
                 Ui.main(() -> tab.web.getLocationOnScreen(xy));
                 int before = site.hits("/links/");
-                long down = SystemClock.uptimeMillis();
-                Ui.main(() -> {
-                    for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
-                        float y = xy[1] + App.dp(action == MotionEvent.ACTION_DOWN ? 12 : 120);
-                        MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, xy[0] + App.dp(80), y, 0);
-                        a.dispatchTouchEvent(e);
-                        e.recycle();
-                    }
+                View indicator = a.findViewById(R.id.pageSwipeIndicator);
+                float x = xy[0] + App.dp(80), y = xy[1] + App.dp(12);
+                Ui.get(() -> {
+                    long down = touch(a, MotionEvent.ACTION_DOWN, x, y, SystemClock.uptimeMillis());
+                    touch(a, MotionEvent.ACTION_MOVE, x, y + App.dp(40), down);
+                    assertTrue(indicator.isShown());
+                    touch(a, MotionEvent.ACTION_UP, x, y + App.dp(40), down);
+                    assertFalse(tab.busy());
+                    return null;
+                });
+                assertTrue(Ui.waitFor(2000, () -> !indicator.isShown()));
+                assertEquals(before, site.hits("/links/"));
+
+                Ui.get(() -> {
+                    long down = touch(a, MotionEvent.ACTION_DOWN, x, y, SystemClock.uptimeMillis());
+                    touch(a, MotionEvent.ACTION_MOVE, x, y + App.dp(106), down);
+                    assertTrue(indicator.isShown());
+                    assertFalse(tab.busy());
+                    touch(a, MotionEvent.ACTION_MOVE, x, y + App.dp(36), down);
+                    touch(a, MotionEvent.ACTION_UP, x, y + App.dp(36), down);
+                    assertFalse(tab.busy());
+                    return null;
+                });
+                assertTrue(Ui.waitFor(2000, () -> !indicator.isShown()));
+                assertEquals(before, site.hits("/links/"));
+
+                Ui.get(() -> {
+                    long down = touch(a, MotionEvent.ACTION_DOWN, x, y, SystemClock.uptimeMillis());
+                    touch(a, MotionEvent.ACTION_MOVE, x, y + App.dp(106), down);
+                    assertFalse(tab.busy());
+                    touch(a, MotionEvent.ACTION_UP, x, y + App.dp(106), down);
+                    assertTrue(tab.busy());
+                    return null;
                 });
                 assertTrue(Ui.waitFor(5000, () -> site.hits("/links/") > before && !tab.busy()));
+                assertEquals(before + 1, site.hits("/links/"));
                 String copied = "https://clipboard.example/a/long/novel/title";
                 Ui.main(() -> {
                     a.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("", copied));
@@ -129,5 +155,78 @@ public class BrowserToolsTest {
                 Db.clearHistory();
             }
         }
+    }
+
+    @Test public void edgeSwipesShowFeedbackAndNavigateOnlyOnRelease() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            App.prefs().edit().putBoolean("edge_back", true).commit();
+            String first = site.url("/links/?first"), second = site.url("/links/?second");
+            BrowserActivity a = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, first));
+            try {
+                Tab tab = Ui.get(a::current);
+                assertTrue(Ui.waitFor(8000, () -> first.equals(tab.url) && !tab.busy()));
+                Ui.main(() -> tab.load(second));
+                assertTrue(Ui.waitFor(8000, () -> second.equals(tab.url) && !tab.busy() && tab.web.canGoBack()));
+                int[] bounds = Ui.get(() -> {
+                    int[] at = new int[2];
+                    tab.web.getLocationOnScreen(at);
+                    return new int[]{at[0], at[1], tab.web.getWidth()};
+                });
+                float left = bounds[0] + App.dp(8), right = bounds[0] + bounds[2] - App.dp(8);
+                float y = bounds[1] + App.dp(90);
+                View indicator = a.findViewById(R.id.pageSwipeIndicator);
+
+                Ui.get(() -> {
+                    // With no forward history, the right edge belongs to the page.
+                    long down = touch(a, MotionEvent.ACTION_DOWN, right, y, SystemClock.uptimeMillis());
+                    touch(a, MotionEvent.ACTION_MOVE, right - App.dp(84), y, down);
+                    assertFalse(indicator.isShown());
+                    touch(a, MotionEvent.ACTION_UP, right - App.dp(84), y, down);
+
+                    down = touch(a, MotionEvent.ACTION_DOWN, left, y, SystemClock.uptimeMillis());
+                    touch(a, MotionEvent.ACTION_MOVE, left + App.dp(30), y, down);
+                    assertTrue(indicator.isShown());
+                    touch(a, MotionEvent.ACTION_MOVE, left + App.dp(84), y, down);
+                    assertFalse(tab.web.canGoForward());
+                    touch(a, MotionEvent.ACTION_CANCEL, left + App.dp(84), y, down);
+                    return null;
+                });
+                assertTrue(Ui.waitFor(2000, () -> !indicator.isShown()));
+                assertEquals(second, Ui.get(() -> tab.url));
+
+                Ui.get(() -> {
+                    long down = touch(a, MotionEvent.ACTION_DOWN, left, y, SystemClock.uptimeMillis());
+                    touch(a, MotionEvent.ACTION_MOVE, left + App.dp(84), y, down);
+                    assertTrue(indicator.isShown());
+                    assertFalse(tab.web.canGoForward());
+                    touch(a, MotionEvent.ACTION_UP, left + App.dp(84), y, down);
+                    return null;
+                });
+                assertTrue(Ui.waitFor(8000, () -> first.equals(tab.url) && !tab.busy() && tab.web.canGoForward()));
+
+                Ui.get(() -> {
+                    long down = touch(a, MotionEvent.ACTION_DOWN, right, y, SystemClock.uptimeMillis());
+                    touch(a, MotionEvent.ACTION_MOVE, right - App.dp(84), y, down);
+                    assertTrue(indicator.isShown());
+                    assertTrue(tab.web.canGoForward());
+                    touch(a, MotionEvent.ACTION_UP, right - App.dp(84), y, down);
+                    return null;
+                });
+                assertTrue(Ui.waitFor(8000, () -> second.equals(tab.url) && !tab.busy() && !tab.web.canGoForward()));
+                assertTrue(Ui.waitFor(2000, () -> !indicator.isShown()));
+            } finally {
+                Ui.finish(a);
+                App.prefs().edit().remove("edge_back").commit();
+                Db.clearHistory();
+            }
+        }
+    }
+
+    private static long touch(BrowserActivity browser, int action, float x, float y, long down) {
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+        browser.dispatchTouchEvent(event);
+        event.recycle();
+        return down;
     }
 }

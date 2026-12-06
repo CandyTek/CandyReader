@@ -15,6 +15,7 @@ import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -31,7 +32,9 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -63,6 +66,7 @@ import android.widget.TextView;
 import com.rc.novelreader.App;
 import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
+import com.rc.novelreader.browser.PageSwipeIndicator.Action;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
 import com.rc.novelreader.net.Http;
@@ -124,6 +128,7 @@ public class BrowserActivity extends Activity {
     private ImageButton btnReload, btnBack, btnForward, btnStar, btnRead, btnClear, siteIcon;
     private ListView suggestList;
     private TabSwitcher switcher;
+    private PageSwipeIndicator pageSwipeIndicator;
     /** What the icon in front of the address shows now ("e:" + engine while it is the search engine's). */
     private String siteIconKey;
     private View localIncognito;
@@ -204,6 +209,7 @@ public class BrowserActivity extends Activity {
         btnRead = findViewById(R.id.btnRead);
         btnClear = findViewById(R.id.btnClear);
         switcher = new TabSwitcher(this, (ViewGroup) customBox.getParent(), (View) topBar.getParent(), (View) webHolder.getParent());
+        pageSwipeIndicator = findViewById(R.id.pageSwipeIndicator);
         siteIcon = findViewById(R.id.siteIcon);
         localIncognito = findViewById(R.id.localIncognito);
         suggestList = findViewById(R.id.suggest);
@@ -306,9 +312,7 @@ public class BrowserActivity extends Activity {
             return true;
         });
         btnBack.setOnClickListener(v -> goBack());
-        btnForward.setOnClickListener(v -> {
-            if (cur.web != null && cur.web.canGoForward()) cur.web.goForward();
-        });
+        btnForward.setOnClickListener(v -> goForward());
         findViewById(R.id.btnShelf).setOnClickListener(v -> toShelf());
         findViewById(R.id.btnHome).setOnClickListener(v -> { if (!dismissSearch()) goHome(); });
         findViewById(R.id.btnTabs).setOnClickListener(v -> showTabs());
@@ -441,7 +445,7 @@ public class BrowserActivity extends Activity {
         App.MAIN.removeCallbacks(pageColorCheck);
         unregisterReceiver(networkChanged);
         com.rc.novelreader.data.Events.remove(shelfChanges);
-        cancelTabSwipe();
+        cancelSwipes();
         snapshot();
         if (cur != null && cur.web != null) cur.web.onPause();
         if (customView != null) hideCustomView();
@@ -504,6 +508,7 @@ public class BrowserActivity extends Activity {
     private long visitOrder;
 
     void switchTo(Tab t) {
+        if (cur != t) cancelPageSwipe();
         if (cur != null && cur != t) snapshot();
         if (cur != null && cur != t && cur.web != null) cur.web.onPause();
         closeFind();
@@ -540,62 +545,46 @@ public class BrowserActivity extends Activity {
 
     private static final int SWIPE_BAR = 1, SWIPE_BUTTON = 2, SWIPE_PAGE = 3, SWIPE_EAT = -1;
     private int swipeZone;
-    private boolean swiping, edgeCandidate, refreshCandidate;
+    private boolean swiping;
     private float swipeX, swipeY;
+    private Tab swipeTab;
+    private int swipeDocument;
+    private float pageSwipeY;
+    private Action edgeAction, pageAction;
+    private boolean refreshCandidate;
 
     @Override
-    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+    public boolean dispatchTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
         float x = e.getRawX(), y = e.getRawY();
-        if (action == android.view.MotionEvent.ACTION_DOWN) {
+        if (action == MotionEvent.ACTION_DOWN) {
             swiping = false;
+            clearPageSwipe();
+            pageSwipeIndicator.reset();
             swipeX = x;
             swipeY = y;
             swipeZone = cur == null || customView != null || urlBox.hasFocus() || switcher.gridShown() || switcher.swiping() ? 0
                     : inside(topBar, x, y) ? SWIPE_BAR : inside(findViewById(R.id.btnTabs), x, y) ? SWIPE_BUTTON : 0;
-            if (swipeZone == 0 && cur != null && cur.web != null && picker == null && customView == null
-                    && !urlBox.hasFocus() && !switcher.gridShown() && !switcher.swiping() && inside(cur.web, x, y)) {
-                edgeCandidate = App.prefs().getBoolean("edge_back", false) && e.getX() < App.dp(28);
-                refreshCandidate = App.prefs().getBoolean("pull_refresh", false) && !cur.web.canScrollVertically(-1);
-                if (edgeCandidate || refreshCandidate) swipeZone = SWIPE_PAGE;
-            }
+            if (swipeZone == 0) watchPageSwipe(x, y);
             return super.dispatchTouchEvent(e);
         }
         if (swipeZone == 0) return super.dispatchTouchEvent(e);
-        boolean end = action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL;
+        boolean end = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL;
         if (swipeZone == SWIPE_EAT) {
             if (end) swipeZone = 0;
             return true;
         }
         float dx = x - swipeX, dy = y - swipeY;
-        if (swipeZone == SWIPE_PAGE) {
-            boolean back = edgeCandidate && dx > App.dp(64) && dx > Math.abs(dy) * 1.8f;
-            boolean refresh = refreshCandidate && dy > App.dp(88) && dy > Math.abs(dx) * 1.8f;
-            if (action == android.view.MotionEvent.ACTION_MOVE && (back || refresh)) {
-                android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
-                cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
-                super.dispatchTouchEvent(cancel);
-                cancel.recycle();
-                swipeZone = SWIPE_EAT;
-                if (back) goBack();
-                else if (cur.web != null) cur.reload();
-                return true;
-            }
-            if (end || e.getPointerCount() > 1 || dy < -App.dp(16) || dx < -App.dp(16)) swipeZone = 0;
-            return super.dispatchTouchEvent(e);
-        }
+        if (swipeZone == SWIPE_PAGE) return dispatchPageSwipe(e, dx, dy);
         if (!swiping) {
             if (end) swipeZone = 0;
-            if (action != android.view.MotionEvent.ACTION_MOVE) return super.dispatchTouchEvent(e);
-            int slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+            if (action != MotionEvent.ACTION_MOVE) return super.dispatchTouchEvent(e);
+            int slop = ViewConfiguration.get(this).getScaledTouchSlop();
             boolean across = Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f;
             boolean down = swipeZone == SWIPE_BAR && dy > slop * 2 && dy > Math.abs(dx) * 1.5f;
             if (!across && !down) return super.dispatchTouchEvent(e);
             // from here the gesture is ours: the button or the field under the finger must not act on it
-            android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
-            cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
-            super.dispatchTouchEvent(cancel);
-            cancel.recycle();
+            cancelTouchTarget(e);
             if (down) {
                 swipeZone = SWIPE_EAT;
                 showTabs();
@@ -610,14 +599,140 @@ public class BrowserActivity extends Activity {
         }
         swipeZone = 0;
         swiping = false;
-        switcher.swipeEnd(action == android.view.MotionEvent.ACTION_CANCEL);
+        switcher.swipeEnd(action == MotionEvent.ACTION_CANCEL);
         return true;
     }
 
-    private void cancelTabSwipe() {
+    private void cancelSwipes() {
         if (swiping) switcher.swipeEnd(true);
+        cancelPageSwipe();
+        pageSwipeIndicator.reset();
         swiping = false;
         swipeZone = 0;
+    }
+
+    private void cancelTouchTarget(MotionEvent e) {
+        MotionEvent cancel = MotionEvent.obtain(e);
+        cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);
+        cancel.recycle();
+    }
+
+    // ------------------------------------------------------------------ swiping on a web page
+
+    private boolean canSwipePage() {
+        return cur != null && cur.web != null && !cur.isHome() && picker == null && customView == null
+                && !urlBox.hasFocus() && !switcher.gridShown() && !switcher.swiping();
+    }
+
+    private void watchPageSwipe(float x, float y) {
+        if (!canSwipePage() || !inside(cur.web, x, y) || inside(fab, x, y) || inside(exitFull, x, y)) return;
+        android.content.SharedPreferences prefs = App.prefs();
+        refreshCandidate = prefs.getBoolean("pull_refresh", false) && !cur.web.canScrollVertically(-1);
+        boolean edges = prefs.getBoolean("edge_back", false);
+        if (!edges && !refreshCandidate) return;
+
+        int[] at = new int[2];
+        webHolder.getLocationOnScreen(at);
+        float localX = x - at[0];
+        pageSwipeY = y - at[1];
+        if (edges) edgeAction = pageEdgeAt(localX, at);
+        if (edgeAction == null && !refreshCandidate) return;
+
+        swipeTab = cur;
+        swipeDocument = cur.pageSeq;
+        swipeZone = SWIPE_PAGE;
+    }
+
+    private Action pageEdgeAt(float x, int[] at) {
+        int left = App.dp(28), right = left;
+        int width = webHolder.getWidth();
+        if (Build.VERSION.SDK_INT >= 29) {
+            WindowInsets insets = webHolder.getRootWindowInsets();
+            if (insets != null) {
+                // Keep a full-width start band just inside the area used by Android's back gesture.
+                Insets system = Build.VERSION.SDK_INT >= 30 ? insets.getInsets(WindowInsets.Type.systemGestures())
+                        : insets.getSystemGestureInsets();
+                webHolder.getLocationInWindow(at);
+                left += Math.max(0, system.left - at[0]);
+                right += Math.max(0, system.right - (getWindow().getDecorView().getWidth() - at[0] - width));
+            }
+        }
+        if (x < left) return Action.BACK;
+        if (x >= width - right && cur.web.canGoForward()) return Action.FORWARD;
+        return null;
+    }
+
+    private boolean dispatchPageSwipe(MotionEvent e, float dx, float dy) {
+        int event = e.getActionMasked();
+        boolean up = event == MotionEvent.ACTION_UP;
+        boolean cancelled = event == MotionEvent.ACTION_CANCEL;
+        if (cancelled || e.getPointerCount() > 1 || !canSwipePage() || cur != swipeTab || cur.pageSeq != swipeDocument) {
+            boolean captured = pageAction != null;
+            cancelPageSwipe();
+            if (up || cancelled) swipeZone = 0;
+            return captured || super.dispatchTouchEvent(e);
+        }
+
+        if (pageAction == null) {
+            if (event == MotionEvent.ACTION_MOVE) {
+                pageAction = findPageSwipe(dx, dy);
+                if (pageAction != null) cancelTouchTarget(e);
+            } else if (up) {
+                clearPageSwipe();
+                swipeZone = 0;
+            }
+            if (pageAction == null) return super.dispatchTouchEvent(e);
+        }
+
+        if (event == MotionEvent.ACTION_MOVE || up) {
+            float progress = pageAction.distance(dx, dy) / App.dp(pageAction.thresholdDp);
+            pageSwipeIndicator.track(pageAction, pageSwipeY, progress);
+            if (up) {
+                Action action = pageAction;
+                boolean commit = progress >= 1f && (action != Action.FORWARD || cur.web.canGoForward());
+                clearPageSwipe();
+                swipeZone = 0;
+                pageSwipeIndicator.settle(commit);
+                if (commit) {
+                    switch (action) {
+                        case BACK: goBack(); break;
+                        case FORWARD: goForward(); break;
+                        case REFRESH: cur.reload(); break;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private Action findPageSwipe(float dx, float dy) {
+        float horizontal = Math.abs(dx), vertical = Math.abs(dy);
+        int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        if (horizontal > slop && horizontal > vertical * 1.5f) {
+            if (edgeAction != null && edgeAction.distance(dx, dy) > 0) return edgeAction;
+        } else if (vertical > slop && vertical > horizontal * 1.5f) {
+            if (dy > 0 && refreshCandidate && !cur.web.canScrollVertically(-1)) return Action.REFRESH;
+        } else if (Math.max(horizontal, vertical) <= slop * 3) {
+            return null;
+        }
+        // Once the page has kept a scroll, a later change of direction must not take it over.
+        clearPageSwipe();
+        swipeZone = 0;
+        return null;
+    }
+
+    private void clearPageSwipe() {
+        swipeTab = null;
+        pageAction = edgeAction = null;
+        refreshCandidate = false;
+    }
+
+    private void cancelPageSwipe() {
+        if (swipeZone != SWIPE_PAGE) return;
+        swipeZone = pageAction == null ? 0 : SWIPE_EAT;
+        clearPageSwipe();
+        pageSwipeIndicator.settle(false);
     }
 
     private static boolean inside(View v, float rawX, float rawY) {
@@ -656,7 +771,10 @@ public class BrowserActivity extends Activity {
     }
 
     void onTabChanged(Tab t) {
-        if (t == cur && !isDestroyed()) refreshUi();
+        if (t == cur && !isDestroyed()) {
+            if (swipeTab == t && t.pageSeq != swipeDocument) cancelPageSwipe();
+            refreshUi();
+        }
         saveTabsSoon();
     }
 
@@ -786,7 +904,12 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    private void goForward() {
+        if (cur.web != null && cur.web.canGoForward()) cur.web.goForward();
+    }
+
     private void goHome() {
+        cancelPageSwipe();
         closeFind();
         cur.destroyWeb();
         cur.url = "";
@@ -831,7 +954,7 @@ public class BrowserActivity extends Activity {
                 goBack();
                 break;
             case "forward":
-                if (cur.web != null && cur.web.canGoForward()) cur.web.goForward();
+                goForward();
                 break;
             case "back_list":
                 showBackForwardList();
@@ -1817,6 +1940,7 @@ public class BrowserActivity extends Activity {
     }
 
     private void showTabs() {
+        cancelPageSwipe();
         closeFind();
         if (urlBox.hasFocus()) blurUrl();
         switcher.showGrid();
@@ -2107,6 +2231,7 @@ public class BrowserActivity extends Activity {
             callback.onCustomViewHidden();
             return;
         }
+        cancelPageSwipe();
         customView = view;
         customCallback = callback;
         customBox.addView(view, new FrameLayout.LayoutParams(-1, -1));
@@ -2406,7 +2531,7 @@ public class BrowserActivity extends Activity {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        cancelTabSwipe();
+        cancelSwipes();
         homeDirty = true;
         if (cur != null) refreshUi();
         if (switcher.gridShown()) {

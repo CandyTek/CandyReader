@@ -707,7 +707,7 @@
     <string name="history_compact">Collapse consecutive visits to the same site</string>
     <string name="shelf_remember">Remember shelf filters</string>
     <string name="shelf_animation">Animate opening a book</string>
-    <string name="edge_back">Swipe from the left edge to go back</string>
+    <string name="edge_back">Swipe from the edges to go back or forward</string>
     <string name="pull_refresh">Pull down at the top to refresh</string>
     <string name="page_colors">Match browser controls to page colors</string>
     <string name="reading_view">Reading view</string>
