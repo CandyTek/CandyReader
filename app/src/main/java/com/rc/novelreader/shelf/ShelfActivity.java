@@ -23,7 +23,6 @@ import android.widget.TextView;
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.BrowserActivity;
-import com.rc.novelreader.browser.LibraryActivity;
 import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
@@ -69,14 +68,15 @@ public class ShelfActivity extends Activity implements Events.Listener {
             ReadingPlaces.newLaunch();
         // a start from the launcher: not a file handed over, not the browser's shelf button
         if (savedInstanceState == null && startsBrowser(getIntent())) openBrowser();
-        else ReaderActivity.resumeOnStart(this, Intent.ACTION_MAIN.equals(getIntent().getAction())
+        else if (!Intent.ACTION_VIEW.equals(getIntent().getAction()))
+            ReaderActivity.resumeOnStart(this, Intent.ACTION_MAIN.equals(getIntent().getAction())
                 && getIntent().hasCategory(Intent.CATEGORY_LAUNCHER), savedInstanceState != null);
         if (savedInstanceState == null) Updater.auto(this);
         status = findViewById(R.id.status);
         empty = findViewById(R.id.empty);
         search = findViewById(R.id.search);
         grid = findViewById(R.id.grid);
-        categories = new ShelfCategories(this, this::reload);
+        categories = new ShelfCategories(this, this::reload, savedInstanceState);
         empty.setOnClickListener(v -> categories.clear());
 
         adapter = new BaseAdapter() {
@@ -140,7 +140,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
                     getResources().getConfiguration().smallestScreenWidthDp);
             if (n != grid.getNumColumns()) grid.post(() -> grid.setNumColumns(n));
         });
-        grid.setOnItemClickListener((p, v, pos, id) -> ReaderActivity.start(this, id, -1));
+        grid.setOnItemClickListener((p, v, pos, id) -> ReaderActivity.startFromShelf(this, id, v == null ? null : v.findViewById(R.id.cover)));
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
             showBookMenu(books.get(pos));
             return true;
@@ -160,12 +160,12 @@ public class ShelfActivity extends Activity implements Events.Listener {
             }
             return false;
         });
-        findViewById(R.id.btnRefresh).setOnClickListener(v -> checkUpdates(true));
+        findViewById(R.id.shelfSort).setOnClickListener(this::sortMenu);
         findViewById(R.id.btnBrowser).setOnClickListener(v -> startActivity(new Intent(this, BrowserActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
         findViewById(R.id.btnMenu).setOnClickListener(this::showMenu);
-        findViewById(R.id.btnReaderBookmarks).setOnClickListener(v -> startActivity(new Intent(this, ReaderBookmarksActivity.class)));
         if (savedInstanceState == null) openFile(getIntent());
+        else exportBookId = savedInstanceState.getLong("export_book");
     }
 
     /**
@@ -175,6 +175,13 @@ public class ShelfActivity extends Activity implements Events.Listener {
     private static int columns(int width, int smallestDp) {
         int cell = App.dp(smallestDp >= 840 ? 150 : smallestDp >= 600 ? 128 : 100), gap = App.dp(14);
         return Math.max(3, (width + gap) / (cell + gap));
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        categories.saveInstance(out);
+        out.putLong("export_book", exportBookId);
     }
 
     @Override
@@ -195,34 +202,23 @@ public class ShelfActivity extends Activity implements Events.Listener {
         startActivity(new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
     }
 
-    /** A text file or EPUB handed over by a file manager. */
+    /** A local book handed over by a file manager. */
     private void openFile(Intent intent) {
         if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) importBook(intent.getData());
     }
 
     private void importBook(final Uri uri) {
-        status.setText(R.string.sh_importing);
+        BookImport.start(this, uri);
+    }
+
+    void showImportProgress(boolean visible) {
+        if (visible) busy(R.string.sh_importing);
+        else status.setVisibility(View.GONE);
+    }
+
+    void showImportPage(int page, int total) {
+        status.setText(getString(R.string.pdf_converting_page, page, total));
         status.setVisibility(View.VISIBLE);
-        App.IO.execute(() -> {
-            long id = -1;
-            String error = null;
-            try {
-                id = com.rc.novelreader.data.LocalBooks.importFile(this, uri);
-            } catch (Throwable t) {
-                error = t.getMessage() == null ? t.toString() : t.getMessage();
-            }
-            final long book = id;
-            final String err = error;
-            App.MAIN.post(() -> {
-                if (isDestroyed()) return;
-                status.setVisibility(View.GONE);
-                if (book < 0) App.toast(getString(R.string.sh_import_failed, err));
-                else {
-                    reload();
-                    ReaderActivity.start(this, book, -1);
-                }
-            });
-        });
     }
 
     private void pick(int request, String type) {
@@ -493,29 +489,38 @@ public class ShelfActivity extends Activity implements Events.Listener {
         });
     }
 
-    private void showMenu(View anchor) {
+    private void sortMenu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
         final int sort = App.prefs().getInt("shelf_sort", 0);
         int[] labels = {R.string.sort_recent, R.string.sort_added, R.string.sort_title, R.string.sort_update};
-        android.view.SubMenu sm = m.getMenu().addSubMenu(R.string.sort);
+        android.view.Menu sm = m.getMenu();
         for (int i = 0; i < labels.length; i++) sm.add(1, 100 + i, i, labels[i]).setCheckable(true).setChecked(i == sort);
         sm.setGroupCheckable(1, true, true);
+        m.setOnMenuItemClickListener(item -> {
+            App.prefs().edit().putInt("shelf_sort", item.getItemId() - 100).apply();
+            reload();
+            return true;
+        });
+        m.show();
+    }
+
+    private void showMenu(View anchor) {
+        PopupMenu m = new PopupMenu(this, anchor);
         m.getMenu().add(0, 7, 1, R.string.sh_manage_folders);
         m.getMenu().add(0, 9, 1, R.string.reading_history);
         if (categories.active()) m.getMenu().add(0, 8, 1, R.string.sh_clear_filters);
-        m.getMenu().add(0, 3, 1, R.string.bookmarks);
-        m.getMenu().add(0, 1, 1, R.string.history);
+        m.getMenu().add(0, 3, 1, R.string.reader_bookmarks);
+        m.getMenu().add(0, 10, 1, R.string.cache_jobs);
+        m.getMenu().add(0, 1, 1, R.string.check_updates);
         m.getMenu().add(0, 4, 2, R.string.sh_import);
         m.getMenu().add(0, 6, 2, R.string.rt_stats);
         m.getMenu().add(0, 5, 2, R.string.sh_backup);
         m.getMenu().add(0, 2, 3, R.string.settings);
         m.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
-            if (id >= 100) {
-                App.prefs().edit().putInt("shelf_sort", id - 100).apply();
-                reload();
-            } else if (id == 1) LibraryActivity.open(this, 1);
-            else if (id == 3) LibraryActivity.open(this, 0);
+            if (id == 1) checkUpdates(true);
+            else if (id == 3) startActivity(new Intent(this, ReaderBookmarksActivity.class));
+            else if (id == 10) startActivity(new Intent(this, CacheJobsActivity.class));
             else if (id == 2) startActivity(new Intent(this, SettingsActivity.class));
             else if (id == 4) pick(REQ_IMPORT, "*/*");
             else if (id == 5) backupMenu();
@@ -552,7 +557,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
             labels.add(getString(R.string.cache_all));
             acts.add(() -> {
                 askNotifications();
-                DownloadService.start(this, b.id, 0, -1);
+                DownloadService.choose(this, b, 0, -1);
             });
             labels.add(getString(R.string.clear_cache));
             acts.add(() -> App.IO.execute(() -> {
@@ -560,11 +565,11 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 App.toast(getString(R.string.cache_cleared));
             }));
         }
-        labels.add(getString(R.string.export_txt));
+        labels.add(getString(b.pdf() ? R.string.save_pdf : R.string.export_txt));
         acts.add(() -> {
             exportBookId = b.id;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("text/plain").putExtra(Intent.EXTRA_TITLE, b.title + ".txt");
+                    .setType(b.pdf() ? "application/pdf" : "text/plain").putExtra(Intent.EXTRA_TITLE, b.title + (b.pdf() ? ".pdf" : ".txt"));
             try {
                 startActivityForResult(i, REQ_EXPORT);
             } catch (Exception e) {
@@ -627,6 +632,15 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 if (b == null) return;
                 OutputStream out = getContentResolver().openOutputStream(uri);
                 if (out == null) throw new java.io.IOException("cannot open file");
+                if (b.pdf()) {
+                    try (OutputStream dest = out; java.io.InputStream src = new java.io.FileInputStream(
+                            com.rc.novelreader.data.LocalBooks.pdfFile(id))) {
+                        byte[] bytes = new byte[65536];
+                        for (int n; (n = src.read(bytes)) != -1; ) dest.write(bytes, 0, n);
+                    }
+                    App.toast(getString(R.string.export_done, b.chapterCount));
+                    return;
+                }
                 int n = Library.exportTxt(b, out);
                 App.toast(n > 0 ? getString(R.string.export_done, n) : getString(R.string.export_none));
             } catch (Exception e) {

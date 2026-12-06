@@ -40,21 +40,23 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   address bar (or on the tab button, where a short swipe crosses many tabs) turns the page into a card in a
   **row of previews** that follows the finger, like the recent-apps view of Android; the row glides to the
   nearest card when the finger lifts and only then is that tab switched to. While swiping from the tab button,
-  hold near either edge to keep moving through the previews. The previews are drawn from what
+  each preview snaps to the center and stays there through small finger movements. Hold near either edge to keep moving. The previews are drawn from what
   is on screen and kept per tab, so they cost no request.
 - **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
   loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
   it from the WebView cache. After a cache miss, tap reload to load the page online.
   The app can start in the bookshelf or browser. Back on the first page of a tab opens the browser home
-  page. Back again sends the app to the background.
+  page. Back again closes it and returns to the most recently viewed tab. On the last home tab,
+  Back stays there by default. A browser setting opens the bookshelf instead.
 - **Address bar** - URL or search, suggestions from bookmarks, history and the search engine, paste-and-go,
   independent switches for bookmark and history results, security icon with certificate details, bookmark star, per-page blocked counter. While you type (and on the
   start page) the icon in front opens the search engine picker. Choose an engine or open the manager to
-  add, rename, edit or remove custom engines. The manager is also available in Settings.
+  add, rename, edit or remove custom engines. While editing, the right-hand button submits the address or search.
+  Back, the Home button or tapping below the suggestions dismisses the panel. The manager is also available in Settings.
   On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
   has the page looked at now.
-- **Start page** - search box, bookmark tiles, most visited sites, shortcuts to the bookshelf and library.
-- **QR codes** - "Scan QR code" (menu, start page, or a long-press action) reads a code with the camera or from
+- **Start page** - search box, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
+- **QR codes** - "Scan QR code" (menu, address bar on the start page, or a long-press action) reads a code with the camera or from
   a gallery picture; a long press on a picture in a page reads the code in it. The content is shown first,
   opening or searching it is your tap.
 - **Site icons** - the icon of every visited site is kept (one per host, no extra requests) and shown in
@@ -65,12 +67,16 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   choice (Settings > "Long-press actions of the buttons"): tabs, navigation, lists, page switches, and the
   novel actions (bookshelf, reading mode, detect novel, continue the book read last). Defaults: Back closes
   the tab, Forward opens the history, Home opens the bookshelf, Tabs opens a new tab.
+- **Tools panel** - swipe or use the arrows to browse pages of five columns and two rows. Settings also offers
+  a single scrollable five-column grid. Choose **Customize panel**, tap two icons to swap positions, then
+  save. Both layouts use this order. Exit and Collapse sit below the tools. Closing all tabs in the tab
+  switcher asks for confirmation.
 - The menu shows a phone or a monitor for the current tab's user agent. The address bar marks a saved offline
   archive with a disk and a local HTML document with a file icon. A file manager can open an HTML document
   in the browser by granting read access to that document.
 - **Page tools** - find in page, share, long-press menus for links and images (copy a link's text or select
   part of it with the system selection handles), desktop site, night mode
-  (colour inversion), no-images mode, text zoom, per-site JavaScript switch, view source, save as PDF, save
+  (colour inversion), image controls (show, hide on mobile data, hide), text zoom, reading view, view source, print or save as PDF, save
   offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
 - **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
   resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
@@ -125,7 +131,7 @@ WebView (`net/WebFetcher`) for pages built by JavaScript or hidden behind inters
 `PageView` typesets chapters itself and renders them as pages (cover / slide / instant turn) or as a
 continuous vertical scroll, keeping the previous and next chapter loaded so turning never waits at a
 chapter boundary. `ReaderActivity` adds the menus: contents drawer (cached chapters highlighted,
-reversible), chapter slider, font size, line spacing, themes with a night toggle, brightness, volume-key
+reversible, with a long press on an online chapter to discard later cached chapters and rediscover their links), chapter slider, font size, line spacing, themes with a night toggle, brightness, volume-key
 paging, reload chapter, open the original page.
 While a chapter loads the page shows its heading, a spinner, the step the fetch is at (contacting the site,
 background browser, retry after an ad, looking for the next chapter) and the seconds waited; turning on
@@ -211,12 +217,19 @@ Behind "More" in the reading menu:
   endpoint): chapter summary, "the story so far", questions answered only from what you have read, explaining
   and translating a selection.
 
-On the shelf menu: **import a book** from a TXT (UTF-8, UTF-16, GBK) or EPUB file, and **backup and restore**
+On the shelf menu: **import a book** from a TXT (UTF-8, UTF-16, GBK) or EPUB, DOCX or PDF file, and **backup and restore**
 (one zip with the shelf, progress, settings, notes, statistics and word list, optionally the cached text; to a
 file or to a WebDAV folder when you press the button).
 
+When importing a PDF, choose its original pages or convert it into a text book for the native reader.
+Text mode uses the system PDF text layer where available. On older Android versions and for pages
+without embedded text, OCR builds recognize the rendered pages offline. The Chinese recognizer reads
+horizontal text lines. If conversion finds no text, the original-page option is still available.
+
 Books whose site has no contents page are read in *linked mode*: chapters are chained through their
 "next chapter" links as you read or cache.
+
+Browser settings also offer edge back, pull to refresh and page-colored controls that follow color changes while the page is visible. Offline pages can be bookmarked. Browser history can group consecutive visits to a site, with a tap to inspect the pages in that group.
 
 ### Module 4 - bookshelf (`shelf/`, `data/`)
 
@@ -238,7 +251,7 @@ in that sheet to pick its replacement on the page. The browser marks books alrea
 Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
 the discovered profile, or the current reading chapter when the book has no known profile.
 
-The star at the top of the shelf opens all reader bookmarks. Each book keeps one automatic bookmark for
+The shelf menu opens reader bookmarks, update checks and the cache queue. Sort sits alongside the three filters. The shelf settings control remembering filters and the cover-opening animation. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
 each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
 Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
 each book closure. Tap a bookmark or a history entry to return to its chapter and text offset.
@@ -246,7 +259,7 @@ each book closure. Tap a bookmark or a history entry to return to its chapter an
 `ShelfActivity` is the home screen: cover grid (as many columns as the width holds, three on a phone), search box into the browser, sort orders, pinning,
 update checks (manual; automatic every 2 hours only if switched on) with "N new" badges, per-book cache /
 clear cache / TXT export / remove. `DownloadService` caches chapters in a foreground service
-(3 workers, stops itself if the site starts refusing requests). Chapter text is stored as files,
+in reading order, following next-chapter links beyond the cached tail. Slow mode spaces requests by a user-selected interval. The cache queue shows progress and supports cancellation. PDFs imported in original-page mode retain scans and reopen at the saved page. Chapter text is stored as files,
 everything else in SQLite (`data/Db`).
 With Settings > Reading > "Continue reading on start" (off by default) starting the app opens the book read
 last instead of the shelf; Back from it leads to the shelf as usual. Leaving a book that is not on the shelf asks whether to add it; "Do not ask again" keeps the answer given, and the setting next to it changes it back.
@@ -367,14 +380,14 @@ Novel sites often count requests per IP, so by default the app only requests wha
 browse, the chapter you turn to, a contents page you refresh. Everything else is a switch under
 Settings > "Optional requests to novel sites", off by default: automatic shelf update checks, the check for
 new chapters at the last page, preloading neighbouring chapters, fetching the contents page when a book is
-opened from a chapter page, and cover downloads. The one switch there that is on by default repeats a chapter
+opened from a chapter page. Covers reuse images already displayed by the browser. The one switch there that is on by default repeats a chapter
 that failed to load once a minute while you are reading. Search suggestions and restoring tabs on start are off by
 default too.
 
 ## Not included
 
 Switching a book between source sites, an LLM-based sniffing engine (the second engine is algorithmic), a
-different voice per character, paragraph comments, PDF/MOBI import and automatic sync (the WebDAV backup is by
+different voice per character, paragraph comments, MOBI import and automatic sync (the WebDAV backup is by
 hand). In the browser: incognito tabs keep out of history and the tab session but
 share cookies with normal tabs (a WebView limitation), `blob:` downloads, bar codes other than the square ones, page translation,
 bookmark folders and sync are not implemented.

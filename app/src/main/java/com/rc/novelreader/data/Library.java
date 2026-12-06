@@ -67,7 +67,7 @@ public final class Library {
         if (!tmp.renameTo(f)) throw new IOException("Cannot write " + f);
     }
 
-    private static void deleteDir(File d) {
+    static void deleteDir(File d) {
         File[] fs = d.listFiles();
         if (fs != null) for (File f : fs) f.delete();
         d.delete();
@@ -303,6 +303,13 @@ public final class Library {
      * @return true when the text was stored
      */
     private static boolean keepText(Chapter c, PageResult r) {
+        synchronized (lock(TEXT_LOCKS, c.id)) {
+            Chapter current = Db.chapter(c.id);
+            return current != null && keepChapterText(current, r);
+        }
+    }
+
+    private static boolean keepChapterText(Chapter c, PageResult r) {
         ChapterContent cc = r.chapter;
         if (cc == null || cc.errorPage || cc.text == null || Texts.wlen(cc.text) < 2) return false;
         if (c.cached) {
@@ -363,16 +370,26 @@ public final class Library {
 
     /** Register a successor only while its source row is still the tail of a linked book. */
     private static void appendLinked(long bookId, long chapterId, String nextUrl) {
+        appendLinked(bookId, chapterId, nextUrl, false);
+    }
+
+    private static void appendLinked(long bookId, long chapterId, String nextUrl, boolean allowListedTail) {
         String key = Urls.normalize(nextUrl);
         SQLiteDatabase db = Db.get();
         synchronized (Library.class) {
             if (Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=? AND urlKey=?", String.valueOf(bookId), key) > 0) return;
             int n = Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(bookId));
             if (Db.count("SELECT COUNT(*) FROM chapters c JOIN books b ON b.id=c.bookId"
-                    + " WHERE c.id=? AND c.bookId=? AND c.idx=? AND b.linked=1",
+                    + " WHERE c.id=? AND c.bookId=? AND c.idx=?" + (allowListedTail ? "" : " AND b.linked=1"),
                     String.valueOf(chapterId), String.valueOf(bookId), String.valueOf(n - 1)) == 0) return;
-            Db.insertChapter(bookId, n, "", nextUrl, key);
-            db.execSQL("UPDATE books SET chapterCount=? WHERE id=?", new Object[]{n + 1, bookId});
+            db.beginTransaction();
+            try {
+                Db.insertChapter(bookId, n, "", nextUrl, key);
+                db.execSQL("UPDATE books SET chapterCount=?, linked=1 WHERE id=?", new Object[]{n + 1, bookId});
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
         }
         Events.post(Events.BOOK, bookId);
     }
@@ -695,19 +712,22 @@ public final class Library {
         // waits and reads what was stored.
         synchronized (lock(TEXT_LOCKS, c.id)) {
             if (!force && f.exists()) return read(f);
+            if (Db.chapter(c.id) == null) throw new IOException("Chapter was removed");
             if (force) PageFetcher.forget(c.url);
-            return fetchChapter(b, c, force, soon, f);
+            return fetchChapter(b, c, force, soon, f, false);
         }
     }
 
-    private static String fetchChapter(final Book b, final Chapter c, boolean force, final Soon soon, final File f) throws IOException {
+    private static String fetchChapter(final Book b, final Chapter c, boolean force, final Soon soon, final File f, boolean verifyTail) throws IOException {
 
         StringBuilder text = new StringBuilder();
         String title = null, url = c.url, referer = Texts.or(b.tocUrl, b.detailUrl), nextChapter = null;
+        Chapter previous = c.idx > 0 ? Db.chapterAt(b.id, c.idx - 1) : null;
+        if (previous != null) referer = previous.url;
         Set<String> seen = new HashSet<>();
         seen.add(Urls.normalize(url));
         // a book without a chapter list learns of the next chapter only from the last one's page
-        boolean needNext = b.linked && c.idx == Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(b.id)) - 1;
+        boolean needNext = verifyTail || b.linked && c.idx == Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(b.id)) - 1;
         final boolean[] told = {false};
         PageFetcher.Early early = soon == null || !needNext ? null : r -> {
             ChapterContent e = r.chapter;
@@ -732,7 +752,7 @@ public final class Library {
             soon.onText(first);
         };
         for (int page = 0; page < 40; page++) {
-            PageResult r = PageFetcher.fetch(url, referer, true, needNext, page == 0 ? early : null);
+            PageResult r = PageFetcher.fetch(url, referer, true, needNext, page == 0 ? early : null, verifyTail || force && needNext);
             ChapterContent cc = r.chapter;
             // The site's "not found" or "try again" page is not the chapter, and half a chapter is not one either:
             // nothing is stored, so the same address is simply asked again next time.
@@ -741,6 +761,7 @@ public final class Library {
                 if (page == 0) throw new FetchError(FetchError.NO_TEXT, 0, null);
                 break;
             }
+            if ((verifyTail || force && needNext) && cc.nextHijacked) throw new FetchError(FetchError.OFFSITE, 0, "");
             String t = ContentCleaner.stripPageMark(cc.title);
             if (page > 0 && title != null && !title.isEmpty() && !t.isEmpty() && !Texts.bare(t).equals(Texts.bare(title))) {
                 nextChapter = url; // that was already the next chapter, not a continuation page
@@ -769,7 +790,7 @@ public final class Library {
         }
         Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
         c.cached = true;
-        if (b.linked && nextChapter != null) appendLinked(b.id, c.id, nextChapter);
+        if ((verifyTail || b.linked) && nextChapter != null) appendLinked(b.id, c.id, nextChapter, verifyTail);
         return body;
     }
 
@@ -835,21 +856,69 @@ public final class Library {
      * @return true when a chapter was added.
      */
     public static boolean extendLinked(Book b) throws IOException {
-        List<Chapter> all = Db.chapters(b.id);
-        if (!b.linked || all.isEmpty()) return false;
-        Chapter last = all.get(all.size() - 1);
-        // an unread tail entry is itself the next chapter; loading it is the reader's job
-        if (!last.cached) return false;
-        File f = file(b.id, last.id), keep = new File(f.getPath() + ".keep");
-        boolean saved = f.exists() && f.renameTo(keep);
-        try {
-            loadChapter(b, last, true);
-        } catch (IOException e) {
-            if (saved) keep.renameTo(f); // never lose text the reader already has
-            throw e;
+        Book fresh = Db.book(b.id);
+        if (fresh == null || !fresh.linked) return false;
+        Chapter last = Db.chapterAt(b.id, fresh.chapterCount - 1);
+        return last != null && last.cached && cacheTail(fresh, last);
+    }
+
+    /** Read the tail and discover its successor, including when the site's contents stopped early. */
+    public static boolean cacheTail(Book b, Chapter last) throws IOException {
+        synchronized (lock(TEXT_LOCKS, last.id)) {
+            Chapter current = Db.chapter(last.id);
+            if (current == null || b.local()) throw new IOException("Chapter is unavailable");
+            if (Db.chapterAt(b.id, current.idx + 1) != null) {
+                loadChapter(b, current, false);
+                return true;
+            }
+            if (current.cached) PageFetcher.forget(current.url);
+            fetchChapter(b, current, current.cached, null, file(b.id, current.id), true);
+            return Db.chapterAt(b.id, current.idx + 1) != null;
         }
-        keep.delete();
-        return Db.chapters(b.id).size() > all.size();
+    }
+
+    /** Keep the selected chapter as the new end of the known chain. No network access. */
+    public static void clearFollowing(Chapter selected) {
+        List<Chapter> removed;
+        synchronized (lock(TOC_LOCKS, selected.bookId)) {
+            synchronized (lock(TEXT_LOCKS, selected.id)) {
+                synchronized (Library.class) {
+                    SQLiteDatabase db = Db.get();
+                    db.beginTransaction();
+                    try {
+                        Book b = Db.book(selected.bookId);
+                        Chapter anchor = Db.chapter(selected.id);
+                        if (b == null || b.local() || anchor == null) return;
+                        removed = Db.chapters(b.id);
+                        removed = removed.subList(anchor.idx + 1, removed.size());
+                        db.delete("chapters", "bookId=? AND idx>?", new String[]{String.valueOf(b.id), String.valueOf(anchor.idx)});
+                        ContentValues v = new ContentValues();
+                        v.put("linked", 1);
+                        v.put("chapterCount", anchor.idx + 1);
+                        v.put("lastChapter", anchor.title);
+                        v.put("newCount", 0);
+                        if (b.curIdx > anchor.idx) {
+                            v.put("curIdx", anchor.idx);
+                            v.put("curOffset", 0);
+                        }
+                        Db.updateBook(b.id, v);
+                        db.setTransactionSuccessful();
+                    } finally {
+                        db.endTransaction();
+                    }
+                    TOC_DONE.remove(selected.bookId);
+                    PageFetcher.forget(selected.url);
+                }
+            }
+        }
+        // Let any fetch already writing a removed row finish before deleting its file.
+        for (Chapter c : removed) {
+            synchronized (lock(TEXT_LOCKS, c.id)) {
+                file(c.bookId, c.id).delete();
+                PageFetcher.forget(c.url);
+            }
+        }
+        Events.post(Events.BOOK, selected.bookId);
     }
 
     /**

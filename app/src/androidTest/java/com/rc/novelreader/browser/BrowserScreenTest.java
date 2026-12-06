@@ -247,6 +247,11 @@ public class BrowserScreenTest {
             Ui.main(() -> browser.openTab(Uri.fromFile(archive).toString(), tab, false, false));
             assertTrue("saved archive missing its indicator", Ui.waitFor(10000, () -> !browser.current().busy() && browser.getString(R.string.offline_page)
                     .contentEquals(browser.findViewById(R.id.siteIcon).getContentDescription())));
+            String offline = Uri.fromFile(archive).toString();
+            Ui.main(() -> browser.findViewById(R.id.btnStar).performClick());
+            assertTrue(Db.isBookmarked(offline));
+            Ui.main(() -> browser.findViewById(R.id.btnStar).performClick());
+            assertFalse(Db.isBookmarked(offline));
             Ui.main(() -> browser.switchTo(tab));
             assertEquals(browser.getString(R.string.page_info), Ui.get(() -> browser.findViewById(R.id.siteIcon).getContentDescription()));
             App.prefs().edit().putString("ua", "desktop").commit();
@@ -258,6 +263,18 @@ public class BrowserScreenTest {
             assertEquals(App.UA, Ui.get(() -> tab.web.getSettings().getUserAgentString()));
             Ui.main(tab::toggleUserAgent);
             assertTrue(Ui.get(tab::desktopMode));
+            assertTrue(Ui.waitFor(8000, () -> !tab.busy()));
+            ArrayBlockingQueue<String> width = new ArrayBlockingQueue<>(1);
+            long deadline = SystemClock.elapsedRealtime() + 5000;
+            String measured;
+            do {
+                Ui.main(() -> tab.web.evaluateJavascript("JSON.stringify([matchMedia('(min-width:1099px)').matches,"
+                        + "innerWidth,document.documentElement.clientWidth,document.querySelector('meta[name=viewport]').content])", width::offer));
+                measured = width.poll(3, TimeUnit.SECONDS);
+                if (measured != null && measured.contains("[true,")) break;
+                Ui.sleep(100);
+            } while (SystemClock.elapsedRealtime() < deadline);
+            assertTrue("Desktop layout in CSS pixels: " + measured, measured != null && measured.contains("[true,"));
         } finally {
             App.prefs().edit().remove("ua").commit();
             archive.delete();

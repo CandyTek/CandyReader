@@ -44,6 +44,64 @@ public class LibraryTest {
         return b;
     }
 
+    @Test public void slowCacheSpacesRequestsAndStopsAtTheRequestedCount() throws Exception {
+        Book book = open("/b/");
+        site.resetHits();
+        android.content.Intent start = new android.content.Intent(com.rc.novelreader.App.I, com.rc.novelreader.shelf.DownloadService.class)
+                .putExtra("book", book.id).putExtra("from", 0).putExtra("count", 3).putExtra("interval", 1);
+        com.rc.novelreader.shelf.CacheJobsActivity queue = com.rc.novelreader.testing.Ui.launch(com.rc.novelreader.shelf.CacheJobsActivity.class);
+        try {
+            long began = android.os.SystemClock.elapsedRealtime();
+            if (android.os.Build.VERSION.SDK_INT >= 26) queue.startForegroundService(start);
+            else queue.startService(start);
+            assertTrue(com.rc.novelreader.testing.Ui.waitFor(12000, () -> Db.cachedCount(book.id) == 3));
+            assertTrue(android.os.SystemClock.elapsedRealtime() - began >= 1900);
+            assertEquals(3, site.totalHits());
+            assertTrue(com.rc.novelreader.testing.Ui.waitFor(2000, () -> com.rc.novelreader.shelf.DownloadService.job(book.id) == null));
+        } finally { com.rc.novelreader.testing.Ui.finish(queue); }
+    }
+
+    @Test public void cacheWalksPastAPreviouslyCachedTailAfterReset() throws Exception {
+        Book book = open("/b/");
+        List<Chapter> listed = Db.chapters(book.id);
+        Chapter anchor = listed.get(1);
+        Library.loadChapter(book, anchor, false);
+        Library.loadChapter(book, listed.get(2), false);
+        site.resetHits();
+        Library.clearFollowing(anchor);
+        assertEquals(0, site.totalHits());
+        assertEquals(2, Db.chapters(book.id).size());
+        assertTrue(Db.book(book.id).linked);
+        assertNotNull(Library.cachedText(anchor));
+        assertNull(Library.cachedText(listed.get(2)));
+        com.rc.novelreader.shelf.CacheJobsActivity queue = com.rc.novelreader.testing.Ui.launch(com.rc.novelreader.shelf.CacheJobsActivity.class);
+        try {
+            com.rc.novelreader.shelf.DownloadService.start(queue, book.id, 1, 3);
+            assertTrue(com.rc.novelreader.testing.Ui.waitFor(20000, () -> Db.cachedCount(book.id) == 3
+                    && com.rc.novelreader.shelf.DownloadService.job(book.id) == null));
+            assertEquals(0, site.hits("/b/5.html"));
+            assertEquals(listed.get(3).url, Db.chapterAt(book.id, 3).url);
+        } finally { com.rc.novelreader.testing.Ui.finish(queue); }
+    }
+
+    @Test public void cacheContinuesFromTheEndOfAShortSiteContents() throws Exception {
+        PageResult contents = PageFetcher.fetch(site.url("/b/"), null, false);
+        contents.toc.subList(3, contents.toc.size()).clear();
+        Book book = Db.book(Library.openFromDetail(contents));
+        assertFalse(book.linked);
+        assertEquals(3, book.chapterCount);
+        site.resetHits();
+        com.rc.novelreader.shelf.CacheJobsActivity queue = com.rc.novelreader.testing.Ui.launch(com.rc.novelreader.shelf.CacheJobsActivity.class);
+        try {
+            com.rc.novelreader.shelf.DownloadService.start(queue, book.id, 2, 2);
+            assertTrue(com.rc.novelreader.testing.Ui.waitFor(15000, () -> Db.cachedCount(book.id) == 2
+                    && com.rc.novelreader.shelf.DownloadService.job(book.id) == null));
+            assertEquals(1, site.hits("/b/3.html"));
+            assertEquals(1, site.hits("/b/4.html"));
+            assertEquals(2, site.totalHits());
+        } finally { com.rc.novelreader.testing.Ui.finish(queue); }
+    }
+
     @Test public void freshNavigationExtendsAPreviouslyCachedLastChapter() throws Exception {
         PageResult r = PageFetcher.fetch(site.url("/solo/1.html"), null, true);
         String next = r.chapter.nextUrl;

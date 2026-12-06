@@ -81,6 +81,22 @@ public class BookParserTest {
         assertEquals("One lamp was lit.", p.sections.get(1).text);
     }
 
+    @Test public void docxJoinsStyledRunsAndKeepsChapterBoundaries() throws Exception {
+        File file = File.createTempFile("test-book", ".docx");
+        try {
+            try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file))) {
+                put(zip, "word/document.xml", "<w:document xmlns:w='word'><w:body><w:p><w:r><w:t>第一章 河岸</w:t></w:r></w:p>"
+                        + "<w:p><w:r><w:t>夜色</w:t></w:r><w:r><w:t>如墨。</w:t></w:r></w:p>"
+                        + "<w:p><w:r><w:t>第二章 城墙</w:t></w:r></w:p><w:p><w:r><w:t>天亮了。</w:t></w:r></w:p></w:body></w:document>");
+            }
+            BookParser.Parsed parsed = BookParser.parseDocx(file, "灯下.docx");
+            assertEquals("灯下", parsed.title);
+            assertEquals(2, parsed.sections.size());
+            assertEquals("夜色如墨。", parsed.sections.get(0).text);
+            assertEquals("天亮了。", parsed.sections.get(1).text);
+        } finally { file.delete(); }
+    }
+
     private static void put(ZipOutputStream z, String name, String content) throws Exception {
         z.putNextEntry(new ZipEntry(name));
         z.write(content.getBytes(StandardCharsets.UTF_8));

@@ -92,6 +92,7 @@ public final class BookParser {
             sb.append(l);
         }
         close(p, cur, sb);
+        if (p.sections.isEmpty() && cur != null && !cur.text.isEmpty()) p.sections.add(cur);
         return p;
     }
 
@@ -102,6 +103,32 @@ public final class BookParser {
         if (s.title.isEmpty() && p.sections.isEmpty() && Texts.wlen(s.text) < 40 && text.indexOf("\n") < 0) return;
         if (s.text.isEmpty() && s.title.isEmpty()) return;
         p.sections.add(s);
+    }
+
+    /** Read text runs without introducing spaces where Word split a paragraph for styling. */
+    public static Parsed parseDocx(File file, String name) throws IOException {
+        try (ZipFile zip = new ZipFile(file)) {
+            Document doc = xml(zip, "word/document.xml");
+            if (doc == null) throw new IOException("Missing Word document");
+            StringBuilder text = new StringBuilder();
+            for (Element node : doc.getAllElements()) {
+                String tag = node.normalName();
+                switch (tag.substring(tag.indexOf(':') + 1)) {
+                    case "p": case "br": case "cr": text.append('\n'); break;
+                    case "tab": text.append('\t'); break;
+                    case "t": text.append(node.wholeText()); break;
+                    default: break;
+                }
+            }
+            Parsed result = splitTxt(name, text.toString());
+            Document meta = xml(zip, "docProps/core.xml");
+            if (meta != null) {
+                String title = first(meta, "dc|title");
+                if (!title.isEmpty()) result.title = title;
+                result.author = first(meta, "dc|creator");
+            }
+            return result;
+        }
     }
 
     // ------------------------------------------------------------------ EPUB
@@ -241,7 +268,10 @@ public final class BookParser {
         try (InputStream in = zip.getInputStream(e)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buf = new byte[16384];
-            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            for (int n; (n = in.read(buf)) > 0; ) {
+                if (out.size() + n > 32 * 1024 * 1024) throw new IOException("Document part too large");
+                out.write(buf, 0, n);
+            }
             return out.toByteArray();
         }
     }

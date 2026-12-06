@@ -21,6 +21,7 @@ public final class GlyphOcr {
     private GlyphOcr() {}
     private static native boolean initialize(AssetManager assets);
     private static native int recognize(int[] pixels, int alphabetSize);
+    private static native int[] recognizeLine(int[] pixels, int width, int alphabetSize);
     private static List<String> alphabet;
     private static final int WIDTH = 64, HEIGHT = 48;
     private static final WeakHashMap<Bitmap, Prediction> cache = new WeakHashMap<>();
@@ -138,4 +139,34 @@ public final class GlyphOcr {
     }
 
     public static String substitute(long book, String raw) { return GlyphSubstitution.apply(book, raw); }
+
+    public static boolean pageOcrAvailable() { return true; }
+
+    static String readPage(Bitmap page) throws IOException {
+        return PdfLines.read(page);
+    }
+
+    static synchronized String readLine(Bitmap page, Rect bounds) throws IOException {
+        if (!load()) throw new IOException(App.I.getString(com.rc.novelreader.R.string.pdf_ocr_failed));
+        float scale = Math.min(40f / bounds.height(), 1528f / bounds.width());
+        int inkWidth = Math.max(1, Math.round(bounds.width() * scale));
+        int inkHeight = Math.max(1, Math.round(bounds.height() * scale));
+        int width = Math.max(WIDTH, ((inkWidth + 15) / 8) * 8);
+        Bitmap line = Bitmap.createBitmap(width, HEIGHT, Bitmap.Config.ARGB_8888);
+        int[] pixels = new int[width * HEIGHT];
+        try {
+            Canvas canvas = new Canvas(line);
+            canvas.drawColor(Color.WHITE);
+            int y = (HEIGHT - inkHeight) / 2;
+            canvas.drawBitmap(page, bounds, new Rect(4, y, 4 + inkWidth, y + inkHeight),
+                    new Paint(Paint.FILTER_BITMAP_FLAG));
+            line.getPixels(pixels, 0, width, 0, 0, width, HEIGHT);
+        } finally { line.recycle(); }
+        int[] labels = recognizeLine(pixels, width, alphabet.size());
+        StringBuilder result = new StringBuilder();
+        if (labels != null) for (int label : labels) {
+            result.append(label > alphabet.size() ? " " : alphabet.get(label - 1));
+        }
+        return result.toString().trim();
+    }
 }

@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="tools_layout_names">
+        <item>@string/tools_paged</item>
+        <item>@string/tools_expanded</item>
+    </string-array>
+    <string-array name="tools_layout_values" translatable="false">
+        <item>paged</item>
+        <item>expanded</item>
+    </string-array>
     <string-array name="leave_unshelved_names">
         <item>@string/leave_ask</item>
         <item>@string/leave_add</item>

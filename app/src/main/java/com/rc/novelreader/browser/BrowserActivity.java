@@ -17,6 +17,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.net.http.SslCertificate;
@@ -118,7 +119,8 @@ public class BrowserActivity extends Activity {
     }
     private View home, topBar, findBar, bottomBar, bottomLine, exitFull;
     private LinearLayout homeBox;
-    private EditText urlBox, findText;
+    private AddressField urlBox;
+    private EditText findText;
     private ProgressBar progress;
     private TextView fab, blockedBadge, tabCount, findCount;
     private ImageButton btnReload, btnBack, btnForward, btnStar, btnRead, btnClear, siteIcon;
@@ -186,6 +188,7 @@ public class BrowserActivity extends Activity {
         bottomLine = findViewById(R.id.bottomLine);
         exitFull = findViewById(R.id.exitFull);
         urlBox = findViewById(R.id.url);
+        urlBox.dismiss = this::blurUrl;
         findText = findViewById(R.id.findText);
         findCount = findViewById(R.id.findCount);
         progress = findViewById(R.id.progress);
@@ -202,6 +205,8 @@ public class BrowserActivity extends Activity {
         siteIcon = findViewById(R.id.siteIcon);
         localIncognito = findViewById(R.id.localIncognito);
         suggestList = findViewById(R.id.suggest);
+        View searchPanel = findViewById(R.id.searchPanel);
+        searchPanel.setOnClickListener(v -> dismissSearch());
         suggestList.setAdapter(suggestAdapter);
         suggestList.setOnItemClickListener((p, v, pos, id) -> pickSuggestion(suggestions.get(pos)));
 
@@ -221,11 +226,11 @@ public class BrowserActivity extends Activity {
                 String u = cur.address();
                 urlBox.setText(u);
                 urlBox.selectAll();
-                suggestList.setVisibility(View.VISIBLE);
+                searchPanel.setVisibility(View.VISIBLE);
                 updateSuggestions();
             } else {
                 suggestSeq++;
-                suggestList.setVisibility(View.GONE);
+                searchPanel.setVisibility(View.GONE);
             }
             refreshUi();
         });
@@ -266,6 +271,14 @@ public class BrowserActivity extends Activity {
             }
         });
         btnReload.setOnClickListener(v -> {
+            if (urlBox.hasFocus()) {
+                go(urlBox.getText().toString());
+                return;
+            }
+            if (cur.isHome() && !cur.busy()) {
+                scan();
+                return;
+            }
             if (cur.web == null && !cur.deferred) return;
             if (cur.busy()) cur.stop();
             else cur.reload();
@@ -275,12 +288,12 @@ public class BrowserActivity extends Activity {
             refreshUi();
             return true;
         });
-        btnBack.setOnClickListener(v -> goBack(true));
+        btnBack.setOnClickListener(v -> goBack());
         btnForward.setOnClickListener(v -> {
             if (cur.web != null && cur.web.canGoForward()) cur.web.goForward();
         });
         findViewById(R.id.btnShelf).setOnClickListener(v -> toShelf());
-        findViewById(R.id.btnHome).setOnClickListener(v -> goHome());
+        findViewById(R.id.btnHome).setOnClickListener(v -> { if (!dismissSearch()) goHome(); });
         findViewById(R.id.btnTabs).setOnClickListener(v -> showTabs());
         findViewById(R.id.btnMenu).setOnClickListener(v -> showMenu());
         // what a long press does is the user's choice per button (settings); "none" leaves it a plain tap
@@ -385,6 +398,9 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        registerReceiver(networkChanged, new android.content.IntentFilter(android.net.ConnectivityManager.CONNECTIVITY_ACTION));
+        browserResumed = true;
+        schedulePageColor();
         com.rc.novelreader.data.Events.add(shelfChanges);
         refreshShelfMark();
         App.prefs().edit().putBoolean("browser_front", true).apply();
@@ -404,6 +420,9 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onPause() {
+        browserResumed = false;
+        App.MAIN.removeCallbacks(pageColorCheck);
+        unregisterReceiver(networkChanged);
         com.rc.novelreader.data.Events.remove(shelfChanges);
         cancelTabSwipe();
         snapshot();
@@ -438,6 +457,7 @@ public class BrowserActivity extends Activity {
 
     Tab openTab(String url, Tab parent, boolean incognito, boolean background) {
         Tab t = new Tab(this, incognito);
+        if (parent != null) t.desktopOverride = parent.desktopOverride;
         if (url != null && url.startsWith("content:")) {
             Uri doc = Uri.parse(Urls.stripFragment(url));
             if (canReadDocument(doc)) t.allowDocument(doc);
@@ -464,13 +484,16 @@ public class BrowserActivity extends Activity {
         TabThumbs.capture(cur, cur.isHome() ? home : cur.web);
     }
 
+    private long visitOrder;
+
     void switchTo(Tab t) {
         if (cur != null && cur != t) snapshot();
         if (cur != null && cur != t && cur.web != null) cur.web.onPause();
         closeFind();
         cur = t;
         if (!t.isHome()) t.activate();
-        t.lastActive = System.currentTimeMillis();
+        t.lastActive = ++visitOrder;
+        schedulePageColor();
         if (t.web != null) t.web.onResume();
         // keep memory bounded: the least recently used tabs lose their WebView and reload on return
         while (true) {
@@ -498,9 +521,9 @@ public class BrowserActivity extends Activity {
     // row moves faster, so a short swipe crosses many tabs. The tab is only switched to when the finger lifts:
     // a sleeping tab reloads when it is shown, and the tabs passed on the way were not asked for.
 
-    private static final int SWIPE_BAR = 1, SWIPE_BUTTON = 2, SWIPE_EAT = -1;
+    private static final int SWIPE_BAR = 1, SWIPE_BUTTON = 2, SWIPE_PAGE = 3, SWIPE_EAT = -1;
     private int swipeZone;
-    private boolean swiping;
+    private boolean swiping, edgeCandidate, refreshCandidate;
     private float swipeX, swipeY;
 
     @Override
@@ -513,6 +536,12 @@ public class BrowserActivity extends Activity {
             swipeY = y;
             swipeZone = cur == null || customView != null || urlBox.hasFocus() || switcher.gridShown() || switcher.swiping() ? 0
                     : inside(topBar, x, y) ? SWIPE_BAR : inside(findViewById(R.id.btnTabs), x, y) ? SWIPE_BUTTON : 0;
+            if (swipeZone == 0 && cur != null && cur.web != null && picker == null && customView == null
+                    && !urlBox.hasFocus() && !switcher.gridShown() && !switcher.swiping() && inside(cur.web, x, y)) {
+                edgeCandidate = App.prefs().getBoolean("edge_back", false) && e.getX() < App.dp(28);
+                refreshCandidate = App.prefs().getBoolean("pull_refresh", false) && !cur.web.canScrollVertically(-1);
+                if (edgeCandidate || refreshCandidate) swipeZone = SWIPE_PAGE;
+            }
             return super.dispatchTouchEvent(e);
         }
         if (swipeZone == 0) return super.dispatchTouchEvent(e);
@@ -522,6 +551,22 @@ public class BrowserActivity extends Activity {
             return true;
         }
         float dx = x - swipeX, dy = y - swipeY;
+        if (swipeZone == SWIPE_PAGE) {
+            boolean back = edgeCandidate && dx > App.dp(64) && dx > Math.abs(dy) * 1.8f;
+            boolean refresh = refreshCandidate && dy > App.dp(88) && dy > Math.abs(dx) * 1.8f;
+            if (action == android.view.MotionEvent.ACTION_MOVE && (back || refresh)) {
+                android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
+                cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+                swipeZone = SWIPE_EAT;
+                if (back) goBack();
+                else if (cur.web != null) cur.reload();
+                return true;
+            }
+            if (end || e.getPointerCount() > 1 || dy < -App.dp(16) || dx < -App.dp(16)) swipeZone = 0;
+            return super.dispatchTouchEvent(e);
+        }
         if (!swiping) {
             if (end) swipeZone = 0;
             if (action != android.view.MotionEvent.ACTION_MOVE) return super.dispatchTouchEvent(e);
@@ -566,6 +611,10 @@ public class BrowserActivity extends Activity {
     }
 
     void closeTab(Tab t) {
+        closeTab(t, t.parent);
+    }
+
+    private void closeTab(Tab t, Tab next) {
         int idx = tabs.indexOf(t);
         if (idx < 0) return;
         if (!t.incognito && !t.address().isEmpty() && !t.address().startsWith("view-source:")) {
@@ -586,7 +635,7 @@ public class BrowserActivity extends Activity {
         }
         cur = null;
         if (tabs.isEmpty()) openTab(null, null, false, false);
-        else switchTo(t.parent != null && tabs.contains(t.parent) ? t.parent : tabs.get(Math.min(idx, tabs.size() - 1)));
+        else switchTo(next != null && tabs.contains(next) ? next : tabs.get(Math.min(idx, tabs.size() - 1)));
     }
 
     void onTabChanged(Tab t) {
@@ -626,7 +675,7 @@ public class BrowserActivity extends Activity {
                 String u = t.address();
                 if (t.incognito || u.isEmpty() || !u.startsWith("http")) continue;
                 if (t == cur) current = arr.length();
-                arr.put(new JSONObject().put("u", u).put("t", t.title).put("id", t.id));
+                arr.put(new JSONObject().put("u", u).put("t", t.title).put("id", t.id).put("visit", t.lastActive).put("desktop", t.desktopOverride));
             }
             App.prefs().edit().putString("tabs_json", arr.toString()).putInt("tabs_current", current).apply();
         } catch (Exception ignored) {
@@ -651,7 +700,10 @@ public class BrowserActivity extends Activity {
                 Tab t = new Tab(this, false);
                 t.pendingUrl = o.getString("u");
                 t.title = o.optString("t");
+                if (o.has("desktop")) t.desktopOverride = o.getBoolean("desktop");
                 t.id = o.optLong("id", t.id);
+                t.lastActive = o.optLong("visit", i == current ? 1 : 0);
+                visitOrder = Math.max(visitOrder, t.lastActive);
                 ids.add(t.id);
                 tabs.add(t);
                 if (i == current) show = t;
@@ -685,7 +737,6 @@ public class BrowserActivity extends Activity {
         if (url == null) return;
         blurUrl();
         cur.load(url);
-        cur.lastActive = System.currentTimeMillis();
         refreshUi();
         cur.web.requestFocus();
     }
@@ -701,24 +752,20 @@ public class BrowserActivity extends Activity {
         if (!openLinkInNewTab(cur, url)) go(url);
     }
 
-    private boolean goBack(boolean mayFinish) {
+    private void goBack() {
+        if (dismissSearch()) return;
         if (cur.web != null && cur.web.canGoBack()) {
             cur.web.goBack();
-            return true;
-        }
-        if (!cur.isHome()) {
+        } else if (!cur.isHome()) {
             goHome();
-            return true;
-        }
-        if (mayFinish) leave();
-        return false;
-    }
-
-    /** Back from the start page backgrounds the whole task, preserving its tabs. */
-    private void leave() {
-        moveTaskToBack(true);
-        if (App.prefs().getBoolean("clear_on_exit", false)) {
-            finish();
+        } else if (tabs.size() > 1) {
+            Tab previous = null;
+            for (Tab t : tabs) {
+                if (t != cur && (previous == null || t.lastActive > previous.lastActive)) previous = t;
+            }
+            closeTab(cur, previous);
+        } else if (App.prefs().getBoolean("last_tab_to_shelf", false)) {
+            toShelf();
         }
     }
 
@@ -764,7 +811,7 @@ public class BrowserActivity extends Activity {
                 showTabs();
                 break;
             case "back":
-                goBack(true);
+                goBack();
                 break;
             case "forward":
                 if (cur.web != null && cur.web.canGoForward()) cur.web.goForward();
@@ -819,9 +866,7 @@ public class BrowserActivity extends Activity {
                 for (Tab t : tabs) t.applyNight();
                 break;
             case "no_images":
-                p.edit().putBoolean("block_images", !p.getBoolean("block_images", false)).apply();
-                for (Tab t : tabs) t.applySettings();
-                if (cur.web != null) cur.reload();
+                pickImageMode();
                 break;
             case "settings":
                 startActivity(new Intent(this, SettingsActivity.class));
@@ -899,6 +944,7 @@ public class BrowserActivity extends Activity {
         if (cur == null) return;
         if (picker != null && !picker.valid()) picker.close(false);
         attach();
+        updateChromeColor();
         boolean isHome = cur.isHome();
         home.setVisibility(isHome ? View.VISIBLE : View.GONE);
         webHolder.setVisibility(isHome ? View.INVISIBLE : View.VISIBLE);
@@ -912,8 +958,10 @@ public class BrowserActivity extends Activity {
         }
         progress.setVisibility(cur.busy() && !fullscreen ? View.VISIBLE : View.INVISIBLE);
         progress.setProgress(cur.progress);
-        btnReload.setImageResource(cur.busy() ? R.drawable.ic_close : R.drawable.ic_refresh);
-        btnReload.setAlpha(isHome ? 0.3f : 1f);
+        btnReload.setImageResource(editing ? R.drawable.ic_search : cur.busy() ? R.drawable.ic_close
+                : isHome ? R.drawable.ic_qr : R.drawable.ic_refresh);
+        btnReload.setContentDescription(getString(editing ? R.string.search : cur.busy() ? R.string.stop
+                : isHome ? R.string.scan_qr : R.string.refresh));
         btnForward.setAlpha(cur.web != null && cur.web.canGoForward() ? 1f : 0.3f);
         tabCount.setText(String.valueOf(tabs.size()));
 
@@ -948,14 +996,14 @@ public class BrowserActivity extends Activity {
         }
 
         String u = cur.url;
-        btnStar.setVisibility(!editing && u.startsWith("http") ? View.VISIBLE : View.GONE);
+        btnStar.setVisibility(!editing && (u.startsWith("http") || Tab.isOfflinePage(u)) ? View.VISIBLE : View.GONE);
         btnRead.setVisibility(!editing && !cur.hideReadButton && u.startsWith("http") ? View.VISIBLE : View.GONE);
         btnRead.setImageResource(cur.onShelf ? R.drawable.ic_book_checked : R.drawable.ic_book);
         btnRead.setContentDescription(getString(cur.onShelf ? R.string.checked_discovery : R.string.reading_mode));
         btnRead.setImageTintList(ColorStateList.valueOf(getColor(cur.sniffed != null ? R.color.brand : R.color.text_secondary)));
         if (!u.equals(starUrl)) {
             starUrl = u;
-            starOn = u.startsWith("http") && Db.isBookmarked(u);
+            starOn = (u.startsWith("http") || Tab.isOfflinePage(u)) && Db.isBookmarked(u);
         }
         btnStar.setImageResource(starOn ? R.drawable.ic_star : R.drawable.ic_star_border);
         btnStar.setImageTintList(ColorStateList.valueOf(getColor(starOn ? R.color.brand : R.color.text_secondary)));
@@ -988,6 +1036,12 @@ public class BrowserActivity extends Activity {
         if (imm != null) imm.showSoftInput(urlBox, InputMethodManager.SHOW_IMPLICIT);
     }
 
+    boolean dismissSearch() {
+        if (!urlBox.hasFocus()) return false;
+        blurUrl();
+        return true;
+    }
+
     private void blurUrl() {
         InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(urlBox.getWindowToken(), 0);
@@ -996,12 +1050,15 @@ public class BrowserActivity extends Activity {
 
     private void toggleBookmark() {
         String u = cur.url;
-        if (!u.startsWith("http")) return;
+        if (!u.startsWith("http") && !Tab.isOfflinePage(u)) return;
         if (Db.isBookmarked(u)) {
             Db.removeBookmark(u);
             App.toast(getString(R.string.bookmark_removed));
         } else {
-            Db.addBookmark(u, cur.title.isEmpty() ? Urls.host(u) : cur.title);
+            String title = cur.title;
+            if (Tab.isOfflinePage(u) && (title.isEmpty() || title.startsWith("file:")))
+                title = Uri.parse(u).getLastPathSegment();
+            Db.addBookmark(u, TextUtils.isEmpty(title) ? Urls.host(u) : title);
             App.toast(getString(R.string.bookmark_added));
         }
         starUrl = null;
@@ -1059,11 +1116,9 @@ public class BrowserActivity extends Activity {
         homeBox.addView(search, lp);
 
         LinearLayout quick = new LinearLayout(this);
-        quick.addView(quickLink(R.drawable.ic_book, R.string.bookshelf, this::toShelf));
         quick.addView(quickLink(R.drawable.ic_star, R.string.bookmarks, () -> LibraryActivity.open(this, 0)));
         quick.addView(quickLink(R.drawable.ic_history, R.string.history, () -> LibraryActivity.open(this, 1)));
         quick.addView(quickLink(R.drawable.ic_download, R.string.downloads, () -> LibraryActivity.open(this, 2)));
-        quick.addView(quickLink(R.drawable.ic_qr, R.string.scan_qr, this::scan));
         homeBox.addView(quick, new LinearLayout.LayoutParams(-1, -2));
 
         Set<String> seen = new HashSet<>();
@@ -1261,7 +1316,7 @@ public class BrowserActivity extends Activity {
             boolean page = s[0].equals("b") || s[0].equals("h");
             Favicons.show(icon, page ? s[2] : null, s[0].equals("b") ? R.drawable.ic_star : s[0].equals("h") ? R.drawable.ic_history
                     : s[0].equals("c") ? R.drawable.ic_copy : R.drawable.ic_search, getColor(R.color.text_secondary));
-            t1.setText(s[0].equals("c") ? getString(R.string.paste_and_go) : s[1].isEmpty() ? s[2] : s[1]);
+            t1.setText(s[0].equals("c") ? getString(R.string.paste_and_go) + "   " + s[2] : s[1].isEmpty() ? s[2] : s[1]);
             t2.setVisibility(page ? View.VISIBLE : View.GONE);
             t2.setText(s[2]);
             fill.setVisibility(s[0].equals("c") ? View.INVISIBLE : View.VISIBLE);
@@ -1275,9 +1330,7 @@ public class BrowserActivity extends Activity {
 
     private void pickSuggestion(String[] s) {
         if (s[0].equals("c")) {
-            ClipData clip = ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
-            CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).coerceToText(this);
-            if (text != null && text.length() > 0) go(text.toString());
+            go(s[2]);
         } else if (s[0].equals("b") || s[0].equals("h")) followLink(s[2]);
         else go(s[2]);
     }
@@ -1290,12 +1343,15 @@ public class BrowserActivity extends Activity {
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         final boolean hasClip = blank && cm.hasPrimaryClip() && cm.getPrimaryClipDescription() != null
                 && (cm.getPrimaryClipDescription().hasMimeType("text/plain") || cm.getPrimaryClipDescription().hasMimeType("text/html"));
+        ClipData clip = hasClip ? cm.getPrimaryClip() : null;
+        CharSequence item = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
+        final String clipboard = item == null ? "" : item.toString();
         final boolean online = !blank && !cur.incognito && Urls.fromInput(text) == null
                 && App.prefs().getBoolean("search_suggest", false);
         App.IO.execute(() -> {
             final List<String[]> out = new ArrayList<>();
             if (blank) {
-                if (hasClip) out.add(new String[]{"c", "", ""});
+                if (!clipboard.isEmpty()) out.add(new String[]{"c", "", clipboard});
                 List<String[]> recent = App.prefs().getBoolean("suggest_history", true) ? Db.history() : Collections.emptyList();
                 for (int i = 0; i < recent.size() && i < 8; i++) out.add(new String[]{"h", recent.get(i)[1], recent.get(i)[0]});
             } else {
@@ -1410,7 +1466,7 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ sheets
 
-    private Dialog sheet(View content) {
+    Dialog sheet(View content) {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         content.setBackgroundResource(R.drawable.sheet_bg);
@@ -1427,12 +1483,18 @@ public class BrowserActivity extends Activity {
         return d;
     }
 
-    private static final class Item {
+    static final class Item {
         final int icon, label;
+        final int orderKey;
         final boolean on, enabled;
         final Runnable action;
 
         Item(int icon, int label, boolean on, boolean enabled, Runnable action) {
+            this(icon, label, on, enabled, action, label);
+        }
+
+        Item(int icon, int label, boolean on, boolean enabled, Runnable action, int orderKey) {
+            this.orderKey = orderKey;
             this.icon = icon;
             this.label = label;
             this.on = on;
@@ -1581,6 +1643,58 @@ public class BrowserActivity extends Activity {
         d.show();
     }
 
+    private void pickImageMode() {
+        String[] modes = getResources().getStringArray(R.array.image_mode_values);
+        new AlertDialog.Builder(this).setTitle(R.string.image_mode).setSingleChoiceItems(R.array.image_mode_names,
+                java.util.Arrays.asList(modes).indexOf(Tab.imageMode()), (dialog, index) -> {
+                    dialog.dismiss();
+                    if (modes[index].equals(Tab.imageMode())) return;
+                    App.prefs().edit().putString("image_mode", modes[index]).apply();
+                    for (Tab tab : tabs) tab.applyImages();
+                    if (!cur.isHome() && cur.web != null) cur.reload();
+                }).setNegativeButton(R.string.cancel, null).show();
+    }
+
+    private final android.content.BroadcastReceiver networkChanged = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            for (Tab tab : tabs) tab.applyImages();
+        }
+    };
+
+    private boolean browserResumed;
+    private final Runnable pageColorCheck = this::schedulePageColor;
+
+    void schedulePageColor() {
+        App.MAIN.removeCallbacks(pageColorCheck);
+        if (!browserResumed || cur == null || cur.web == null || cur.isHome()
+                || !App.prefs().getBoolean("page_colors", false)) return;
+        cur.readPageColor();
+        App.MAIN.postDelayed(pageColorCheck, 650);
+    }
+
+    void updateChromeColor() {
+        int color = getColor(R.color.surface);
+        if (cur != null && !cur.isHome() && cur.pageColor != 0 && App.prefs().getBoolean("page_colors", false)) {
+            color = cur.pageColor;
+        }
+        if (chromeColor == color) return;
+        chromeColor = color;
+        topBar.setBackgroundColor(color);
+        bottomBar.setBackgroundColor(color);
+        boolean dark = android.graphics.Color.red(color) * 299 + android.graphics.Color.green(color) * 587
+                + android.graphics.Color.blue(color) * 114 < 145000;
+        int ink = dark ? android.graphics.Color.WHITE : getColor(R.color.text_primary);
+        ColorStateList tint = ColorStateList.valueOf(ink);
+        for (int id : new int[]{R.id.btnShelf, R.id.btnReload, R.id.btnBack, R.id.btnForward, R.id.btnHome, R.id.btnMenu}) {
+            ((ImageButton) findViewById(id)).setImageTintList(tint);
+        }
+        tabCount.setTextColor(ink);
+        GradientDrawable outline = (GradientDrawable) tabCount.getBackground().mutate();
+        outline.setStroke(Math.round(1.6f * getResources().getDisplayMetrics().density), ink);
+    }
+
+    private int chromeColor;
+
     private void showMenu() {
         closeFind();
         if (urlBox.hasFocus()) blurUrl();
@@ -1594,7 +1708,7 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_save, R.string.offline_pages, false, true, () -> LibraryActivity.open(this, 3)));
 
         items.add(new Item(starOn ? R.drawable.ic_star : R.drawable.ic_star_border, starOn ? R.string.remove_bookmark : R.string.add_bookmark,
-                starOn, page, this::toggleBookmark));
+                starOn, page || Tab.isOfflinePage(cur.url), this::toggleBookmark, R.string.add_bookmark));
         items.add(new Item(R.drawable.ic_share, R.string.share, false, page, () -> share(cur.url, cur.title)));
         items.add(new Item(R.drawable.ic_search, R.string.find_in_page, false, any, this::openFind));
         items.add(new Item(R.drawable.ic_book, R.string.detect_novel, false, page, () -> {
@@ -1603,7 +1717,7 @@ public class BrowserActivity extends Activity {
         }));
 
         items.add(new Item(R.drawable.ic_qr, R.string.scan_qr, false, true, this::scan));
-        items.add(new Item(R.drawable.ic_add, R.string.new_tab, false, true, () -> openTab(null, null, false, false)));
+        items.add(new Item(R.drawable.ic_book, R.string.reading_view, false, any, () -> ReadingView.open(this, cur)));
         items.add(new Item(R.drawable.ic_incognito, R.string.incognito_tab, false, true, () -> openTab(null, null, true, false)));
         items.add(new Item(R.drawable.ic_undo, R.string.reopen_closed, false, !closed.isEmpty(), () -> {
             if (!closed.isEmpty()) openTab(closed.pop(), null, false, false);
@@ -1612,16 +1726,15 @@ public class BrowserActivity extends Activity {
 
         boolean desktop = cur.desktopMode();
         items.add(new Item(desktop ? R.drawable.ic_desktop : R.drawable.ic_phone,
-                desktop ? R.string.desktop_mode : R.string.mobile_mode, desktop, true, cur::toggleUserAgent));
+                desktop ? R.string.desktop_mode : R.string.mobile_mode, desktop, true, cur::toggleUserAgent, R.string.desktop_mode));
         items.add(new Item(R.drawable.ic_night, R.string.night_mode, p.getBoolean("web_night", false), true, () -> {
             p.edit().putBoolean("web_night", !p.getBoolean("web_night", false)).apply();
             for (Tab t : tabs) t.applyNight();
         }));
-        items.add(new Item(R.drawable.ic_image, R.string.no_images, p.getBoolean("block_images", false), true, () -> {
-            p.edit().putBoolean("block_images", !p.getBoolean("block_images", false)).apply();
-            for (Tab t : tabs) t.applySettings();
-            if (cur.web != null) cur.reload();
-        }));
+        String imageMode = Tab.imageMode();
+        items.add(new Item(R.drawable.ic_image, "cell".equals(imageMode) ? R.string.images_cell
+                : "none".equals(imageMode) ? R.string.no_images : R.string.images_all,
+                !"all".equals(imageMode), true, this::pickImageMode, R.string.image_mode));
         items.add(new Item(R.drawable.ic_text_size, R.string.text_size, p.getInt("text_zoom", 100) != 100, true, this::showTextSize));
 
         items.add(new Item(R.drawable.ic_shield, R.string.adblock_site, page && AdBlocker.isOn(host), page, () -> {
@@ -1629,16 +1742,10 @@ public class BrowserActivity extends Activity {
             App.toast(getString(AdBlocker.isSiteOff(host) ? R.string.adblock_site_off : R.string.adblock_site_on));
             cur.reload();
         }));
-        items.add(new Item(R.drawable.ic_code, R.string.javascript, page && p.getBoolean("javascript", true) && !jsOff(host), page, () -> {
-            setJsOff(host, !jsOff(host));
-            App.toast(getString(jsOff(host) ? R.string.js_site_off : R.string.js_site_on));
-            cur.applySettings();
-            cur.reload();
-        }));
         items.add(new Item(R.drawable.ic_info, R.string.page_info, false, any, this::showPageInfo));
         items.add(new Item(R.drawable.ic_code, R.string.view_source, false, page, this::viewSource));
 
-        items.add(new Item(R.drawable.ic_print, R.string.save_pdf, false, any, this::printPage));
+        items.add(new Item(R.drawable.ic_print, R.string.print_or_pdf, false, any, this::printPage));
         items.add(new Item(R.drawable.ic_save, R.string.save_offline, false, page, this::saveOffline));
         items.add(new Item(R.drawable.ic_home, R.string.add_to_home, false, page, this::addToHomeScreen));
         items.add(new Item(R.drawable.ic_copy, R.string.copy_link, false, page, () -> copy(cur.url)));
@@ -1647,7 +1754,6 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_delete, R.string.clear_data, false, true, () -> clearDataDialog(this, this::closeAllTabs)));
         items.add(new Item(R.drawable.ic_settings, R.string.settings, false, true,
                 () -> startActivity(new Intent(this, SettingsActivity.class))));
-        items.add(new Item(R.drawable.ic_power, R.string.exit, false, true, this::finish));
         if (BuildConfig.DEBUG) {
             final int st = page ? SiteTests.state(cur.url) : SiteTests.NONE;
             for (SiteMark mark : SiteMark.values()) {
@@ -1656,42 +1762,7 @@ public class BrowserActivity extends Activity {
             items.add(new Item(R.drawable.ic_copy, R.string.site_test_lists, false, true, this::showSiteTests));
         }
 
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(App.dp(8), App.dp(14), App.dp(8), App.dp(10));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(box);
-        final Dialog d = sheet(scroll);
-        LinearLayout row = null;
-        for (int i = 0; i < items.size(); i++) {
-            if (i % 4 == 0) {
-                row = new LinearLayout(this);
-                box.addView(row, new LinearLayout.LayoutParams(-1, -2));
-            }
-            final Item it = items.get(i);
-            TextView t = new TextView(this);
-            t.setText(it.label);
-            t.setTextSize(11.5f);
-            t.setGravity(Gravity.CENTER_HORIZONTAL);
-            t.setMaxLines(2);
-            int color = getColor(it.on ? R.color.brand : R.color.text_primary);
-            t.setTextColor(color);
-            t.setCompoundDrawablesWithIntrinsicBounds(0, it.icon, 0, 0);
-            t.setCompoundDrawableTintList(ColorStateList.valueOf(color));
-            t.setCompoundDrawablePadding(App.dp(6));
-            t.setPadding(App.dp(2), App.dp(12), App.dp(2), App.dp(8));
-            t.setMinHeight(App.dp(76));
-            t.setBackgroundResource(selectable());
-            t.setAlpha(it.enabled ? 1f : 0.3f);
-            t.setEnabled(it.enabled);
-            t.setOnClickListener(v -> {
-                d.dismiss();
-                it.action.run();
-                refreshUi();
-            });
-            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        d.show();
+        new ToolsPanel(this, items, this::refreshUi).show();
     }
 
     private void showTabs() {
@@ -2322,6 +2393,8 @@ public class BrowserActivity extends Activity {
 
     private void showDetectedBook(Tab tab, int document, long id) {
         if (isFinishing() || isDestroyed() || cur != tab || tab.pageSeq != document) return;
+        com.rc.novelreader.data.Book book = Db.book(id);
+        if (book != null) PageCover.capture(tab, book.cover, id);
         BookSheet.show(this, id, cover -> {
             if (cur != tab || tab.pageSeq != document || tab.web == null) return;
             if (picker != null) picker.close(false);
@@ -2356,12 +2429,8 @@ public class BrowserActivity extends Activity {
         else if (switcher.gridShown()) switcher.dismissGrid();
         else if (switcher.swiping()) return;
         else if (customView != null) hideCustomView();
-        else if (findBar.getVisibility() == View.VISIBLE) closeFind();
-        else if (urlBox.hasFocus()) blurUrl();
-        else if (!goBack(false)) {
-            if (fullscreen) setFullscreen(false);
-            leave();
-        }
+        else if (!urlBox.hasFocus() && findBar.getVisibility() == View.VISIBLE) closeFind();
+        else goBack();
     }
 
     @Override

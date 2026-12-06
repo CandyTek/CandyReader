@@ -17,7 +17,7 @@ import android.widget.ImageView;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.data.Book;
-import com.rc.novelreader.net.Http;
+import com.rc.novelreader.data.Events;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -44,24 +44,24 @@ public final class Covers {
     private static final Set<String> loading = new HashSet<>();
 
     private static final class Binding {
-        final String url, title, referer;
-        final boolean loadCovers;
+        final String url, title;
 
-        Binding(Book book, boolean loadCovers) {
+        Binding(Book book) {
             url = book.cover;
             title = book.title;
-            referer = book.detailUrl;
-            this.loadCovers = loadCovers;
         }
     }
 
     public static void load(final ImageView view, final Book b) {
         final String url = b.cover;
-        boolean loadCovers = !url.isEmpty() && App.prefs().getBoolean("load_covers", false);
         Binding old = (Binding) view.getTag();
-        if (old != null && old.loadCovers == loadCovers && old.url.equals(url) && old.title.equals(b.title)) return;
+        if (old != null && old.url.equals(url) && old.title.equals(b.title)) {
+            Bitmap cached = MEM.get(url);
+            if (cached != null) view.setImageBitmap(cached);
+            return;
+        }
         waiting.remove(view);
-        Binding binding = new Binding(b, loadCovers);
+        Binding binding = new Binding(b);
         view.setTag(binding);
         Bitmap hit = url.isEmpty() ? null : MEM.get(url);
         if (hit != null) {
@@ -81,7 +81,7 @@ public final class Covers {
             final String url = b.url;
             if (!loading.add(url)) continue;
             App.IO.execute(() -> {
-                final Bitmap bmp = fetch(url, b.referer);
+                final Bitmap bmp = read(url);
                 App.MAIN.post(() -> deliver(url, bmp));
             });
         }
@@ -89,7 +89,9 @@ public final class Covers {
 
     private static void deliver(String url, Bitmap bmp) {
         loading.remove(url);
-        if (bmp != null) MEM.put(url, bmp);
+        Bitmap captured = MEM.get(url);
+        if (captured != null) bmp = captured;
+        else if (bmp != null) MEM.put(url, bmp);
         Iterator<Map.Entry<ImageView, Binding>> it = waiting.entrySet().iterator();
         while (it.hasNext()) {
             Map.Entry<ImageView, Binding> request = it.next();
@@ -100,19 +102,35 @@ public final class Covers {
         loadWaiting();
     }
 
-    private static Bitmap fetch(String url, String referer) {
-        try {
-            File dir = new File(App.I.getCacheDir(), "covers");
-            File f = new File(dir, Integer.toHexString(url.hashCode()) + "_" + url.length());
-            if (!f.exists()) {
-                if (!App.prefs().getBoolean("load_covers", false)) return null;
-                byte[] data = Http.getBytes(url, referer);
-                if (data.length < 100) return null;
-                dir.mkdirs();
-                try (FileOutputStream out = new FileOutputStream(f)) {
-                    out.write(data);
+    private static File file(String url) {
+        return new File(new File(App.I.getCacheDir(), "covers"), Integer.toHexString(url.hashCode()) + "_" + url.length());
+    }
+
+    public static boolean inMemory(String url) { return MEM.get(url) != null; }
+
+    public static void store(String url, Bitmap bitmap, long book) {
+        MEM.put(url, bitmap);
+        Events.post(Events.BOOK, book);
+        App.IO.execute(() -> {
+            File target = file(url), dir = target.getParentFile(), tmp = null;
+            try {
+                if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return;
+                tmp = File.createTempFile("cover-", ".tmp", dir);
+                try (FileOutputStream out = new FileOutputStream(tmp)) {
+                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return;
                 }
+                tmp.renameTo(target);
+            } catch (java.io.IOException ignored) {
+            } finally {
+                if (tmp != null) tmp.delete();
             }
+        });
+    }
+
+    private static Bitmap read(String url) {
+        try {
+            File f = file(url);
+            if (!f.exists()) return null;
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(f.getPath(), o);

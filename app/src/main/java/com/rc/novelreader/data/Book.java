@@ -33,6 +33,8 @@ public final class Book {
     public long updatedAt;
 
     /** Imported from a file: there is no site to fetch anything from, the stored text is the book. */
+    public boolean pdf() { return urlKey.startsWith("local:pdf:"); }
+
     public boolean local() {
         return urlKey.startsWith("local:");
     }

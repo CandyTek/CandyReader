@@ -30,18 +30,6 @@
                 android:textStyle="bold" />
 
             <ImageButton
-                android:id="@+id/btnReaderBookmarks"
-                style="@style/BarButton"
-                android:contentDescription="@string/reader_bookmarks"
-                android:src="@drawable/ic_star_border" />
-
-            <ImageButton
-                android:id="@+id/btnRefresh"
-                style="@style/BarButton"
-                android:contentDescription="@string/check_updates"
-                android:src="@drawable/ic_refresh" />
-
-            <ImageButton
                 android:id="@+id/btnBrowser"
                 style="@style/BarButton"
                 android:contentDescription="@string/open_browser"
@@ -112,6 +100,7 @@
         <Button android:id="@+id/filterFolder" style="@style/ShelfFilter" />
         <Button android:id="@+id/filterStatus" style="@style/ShelfFilter" />
         <Button android:id="@+id/filterRating" style="@style/ShelfFilter" />
+        <Button android:id="@+id/shelfSort" style="@style/ShelfFilter" android:text="@string/sort" />
     </LinearLayout>
 
     <FrameLayout

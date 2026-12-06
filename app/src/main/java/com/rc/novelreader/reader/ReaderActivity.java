@@ -94,18 +94,38 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     /** Shows the reader that is already open, if there is one. */
     public static boolean bringToFront(Context c) {
+        long last = App.prefs().getLong("reader_last", -1);
+        if (PdfBookActivity.bringToFront(c, last)) return true;
         ReaderActivity r = live == null ? null : live.get();
-        if (r == null || r.isDestroyed() || r.isFinishing()) return false;
+        if (r == null || r.bookId != last || r.isDestroyed() || r.isFinishing()) return false;
         c.startActivity(new Intent(c, ReaderActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
         return true;
     }
 
+    private static Intent readerIntent(Context c, long bookId) {
+        Book book = Db.book(bookId);
+        return new Intent(c, book != null && book.pdf() ? PdfBookActivity.class : ReaderActivity.class).putExtra(EXTRA_BOOK, bookId);
+    }
+
     public static void start(Context c, long bookId, int chapterIdx) {
-        c.startActivity(new Intent(c, ReaderActivity.class).putExtra(EXTRA_BOOK, bookId).putExtra(EXTRA_CHAPTER, chapterIdx));
+        c.startActivity(readerIntent(c, bookId).putExtra(EXTRA_CHAPTER, chapterIdx));
+    }
+
+    public static void startFromShelf(Activity a, long bookId, View cover) {
+        if (cover == null || !App.prefs().getBoolean("shelf_animation", true)) {
+            start(a, bookId, -1);
+            return;
+        }
+        int[] xy = new int[2];
+        cover.getLocationOnScreen(xy);
+        Intent intent = readerIntent(a, bookId)
+                .putExtra("coverBounds", new int[]{xy[0], xy[1], cover.getWidth(), cover.getHeight()});
+        a.startActivity(intent, android.app.ActivityOptions.makeScaleUpAnimation(cover, 0, 0,
+                cover.getWidth(), cover.getHeight()).toBundle());
     }
 
     static void startAt(Context context, Chapter chapter, int offset) {
-        context.startActivity(new Intent(context, ReaderActivity.class).putExtra(EXTRA_BOOK, chapter.bookId)
+        context.startActivity(readerIntent(context, chapter.bookId).putExtra(EXTRA_CHAPTER, chapter.idx)
                 .putExtra("chapterId", chapter.id).putExtra("offset", offset));
     }
 
@@ -175,6 +195,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             finish();
             return;
         }
+        if (state == null) com.rc.novelreader.shelf.BookOpening.show(this, book);
         page = findViewById(R.id.page);
         topBar = findViewById(R.id.topBar);
         bottomBar = findViewById(R.id.bottomBar);
@@ -1202,11 +1223,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         new AlertDialog.Builder(this).setTitle(R.string.cache).setItems(items, (d, w) -> {
             int from = w == 2 ? 0 : page.currentIdx();
             int count = w == 0 ? 50 : -1;
-            if (!book.inShelf) {
-                Library.setShelf(bookId, true);
-                book.inShelf = true;
-            }
-            DownloadService.start(this, bookId, from, count);
+            DownloadService.choose(this, book, from, count);
         }).show();
     }
 
@@ -1921,6 +1938,20 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         tocList.setOnItemClickListener((p, v, pos, id) -> {
             hideMenus();
             jumpTo(tocPos(pos));
+        });
+        tocList.setOnItemLongClickListener((parent, row, pos, id) -> {
+            if (book.local()) return false;
+            Chapter anchor = chapters.get(tocPos(pos));
+            new AlertDialog.Builder(this).setTitle(anchor.displayTitle())
+                    .setItems(new String[]{getString(R.string.clear_following)}, (menu, which) ->
+                            new AlertDialog.Builder(this).setMessage(getString(R.string.clear_following_confirm, anchor.displayTitle()))
+                                    .setNegativeButton(R.string.cancel, null)
+                                    .setPositiveButton(R.string.ok, (dialog, button) -> {
+                                        endKnown = seekAfter = -1;
+                                        DownloadService.cancel(anchor.bookId);
+                                        App.IO.execute(() -> Library.clearFollowing(anchor));
+                                    }).show()).show();
+            return true;
         });
         findViewById(R.id.tocScrim).setOnClickListener(v -> hideMenus());
         findViewById(R.id.tocRefresh).setOnClickListener(v -> refreshToc(false, true));

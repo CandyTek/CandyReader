@@ -97,6 +97,18 @@ public final class GlyphOcr {
         }
     }
 
+    public static boolean pageOcrAvailable() { return true; }
+
+    static synchronized String readPage(Bitmap page) throws IOException {
+        TessBaseAPI api = engine();
+        try {
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO);
+            api.setImage(page);
+            String text = api.getUTF8Text();
+            return text == null ? "" : text;
+        } finally { api.clear(); }
+    }
+
     public static String substitute(long book, String raw) {
         return GlyphSubstitution.apply(book, raw);
     }

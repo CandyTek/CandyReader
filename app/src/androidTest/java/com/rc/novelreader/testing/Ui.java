@@ -16,6 +16,10 @@ public final class Ui {
     @SuppressWarnings("unchecked")
     public static <T extends Activity> T launch(Intent i) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // startActivitySync waits for onCreate. A singleTop shelf left by a previous
+        // screen can instead receive onNewIntent, leaving instrumentation waiting forever.
+        if (i.getComponent() != null && com.rc.novelreader.shelf.ShelfActivity.class.getName().equals(i.getComponent().getClassName()))
+            i.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
         T a = (T) SuiteRunner.I.startActivitySync(i);
         SuiteRunner.I.waitForIdleSync();
         return a;

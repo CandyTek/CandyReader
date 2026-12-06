@@ -75,8 +75,22 @@ public class ReadingPlacesTest {
             ReaderActivity reader = null;
             ReadingHistoryActivity history = null;
             try {
-                Ui.main(() -> shelf.findViewById(R.id.btnReaderBookmarks).performClick());
-                marks = (ReaderBookmarksActivity) marksMonitor.waitForActivityWithTimeout(10000);
+                android.app.UiAutomation ui = SuiteRunner.I.getUiAutomation();
+                Ui.main(() -> shelf.findViewById(R.id.btnMenu).performClick());
+                ui.waitForIdle(400, 5000);
+                android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+                assertNotNull(root);
+                java.util.List<android.view.accessibility.AccessibilityNodeInfo> items =
+                        root.findAccessibilityNodeInfosByText(shelf.getString(R.string.reader_bookmarks));
+                assertFalse("Reading bookmarks missing from the shelf menu", items.isEmpty());
+                android.graphics.Rect bounds = new android.graphics.Rect();
+                items.get(0).getBoundsInScreen(bounds);
+                try (android.os.ParcelFileDescriptor command = ui.executeShellCommand(
+                        "input tap " + bounds.centerX() + " " + bounds.centerY());
+                     java.io.InputStream done = new android.os.ParcelFileDescriptor.AutoCloseInputStream(command)) {
+                    while (done.read() >= 0) { }
+                }
+                marks = (ReaderBookmarksActivity) marksMonitor.waitForActivityWithTimeout(5000);
                 assertNotNull(marks);
                 final ReaderBookmarksActivity listScreen = marks;
                 Ui.main(() -> {

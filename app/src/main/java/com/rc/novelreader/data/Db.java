@@ -290,6 +290,13 @@ public final class Db extends SQLiteOpenHelper {
         }
     }
 
+    public static Chapter chapterAt(long bookId, int index) {
+        try (Cursor c = get().rawQuery("SELECT " + CH_COLS + " FROM chapters WHERE bookId=? AND idx=?",
+                new String[]{String.valueOf(bookId), String.valueOf(index)})) {
+            return c.moveToFirst() ? readChapter(c) : null;
+        }
+    }
+
     /** Chapter with this URL key; shelf books are preferred when several books contain it. */
     public static Chapter chapterByKey(String urlKey) {
         try (Cursor c = get().rawQuery("SELECT c.id, c.bookId, c.idx, c.title, c.url, c.urlKey, c.cached FROM chapters c"

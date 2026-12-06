@@ -111,10 +111,92 @@ public class LocalBooksTest {
         assertTrue(Library.cachedText(Db.chapters(id).get(2)).contains(MiniSite.paragraph(150)));
     }
 
+    @Test public void pdfPreservesOriginalAndReadsTheRequestedPage() throws Exception {
+        File pdf = new File(dir, "three-pages.pdf");
+        android.graphics.pdf.PdfDocument document = new android.graphics.pdf.PdfDocument();
+        try (FileOutputStream out = new FileOutputStream(pdf)) {
+            for (int n = 1; n <= 3; n++) {
+                android.graphics.pdf.PdfDocument.Page page = document.startPage(
+                        new android.graphics.pdf.PdfDocument.PageInfo.Builder(360, 540, n).create());
+                page.getCanvas().drawText("Page " + n, 40, 60, new android.graphics.Paint());
+                document.finishPage(page);
+            }
+            document.writeTo(out);
+        } finally { document.close(); }
+        long id;
+        try { id = LocalBooks.importFile(App.I, Uri.fromFile(pdf)); }
+        finally { pdf.delete(); }
+        assertTrue(Db.book(id).pdf());
+        assertEquals(3, Db.chapters(id).size());
+        Library.clearCache(id);
+        assertTrue(LocalBooks.pdfFile(id).isFile());
+        com.rc.novelreader.reader.PdfBookActivity reader = com.rc.novelreader.testing.Ui.launch(
+                new android.content.Intent(App.I, com.rc.novelreader.reader.PdfBookActivity.class)
+                        .putExtra("book", id).putExtra("chapter", 2));
+        try { assertTrue(com.rc.novelreader.testing.Ui.waitFor(5000, () -> Db.book(id).curIdx == 2)); }
+        finally { com.rc.novelreader.testing.Ui.finish(reader); }
+    }
+
     private static void put(ZipOutputStream z, String name, String text) throws IOException {
         z.putNextEntry(new ZipEntry(name));
         z.write(text.getBytes(StandardCharsets.UTF_8));
         z.closeEntry();
+    }
+
+    @Test public void pdfChoiceThenTextImportReadsPrintedAndScannedPages() throws Exception {
+        org.junit.Assume.assumeTrue(GlyphOcr.pageOcrAvailable());
+        // No PDF hint in the URI. The shelf must still ask before creating a book.
+        File pdf = new File(dir, "mixed-layout.bin");
+        android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
+        android.graphics.Paint ink = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        ink.setTextSize(25);
+        try (FileOutputStream out = new FileOutputStream(pdf)) {
+            android.graphics.pdf.PdfDocument.Page page = doc.startPage(
+                    new android.graphics.pdf.PdfDocument.PageInfo.Builder(360, 540, 1).create());
+            page.getCanvas().drawText("Glass Harbor", 30, 80, ink);
+            doc.finishPage(page);
+            page = doc.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(360, 540, 2).create());
+            android.graphics.Bitmap scan = android.graphics.Bitmap.createBitmap(360, 240, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(scan);
+            canvas.drawColor(android.graphics.Color.WHITE);
+            canvas.drawText("春天来了", 30, 80, ink);
+            canvas.drawText("山上有一棵树", 30, 130, ink);
+            page.getCanvas().drawBitmap(scan, 0, 0, null);
+            doc.finishPage(page);
+            doc.writeTo(out);
+            scan.recycle();
+        } finally { doc.close(); }
+        try {
+            Uri uri = Uri.fromFile(pdf);
+            assertEquals(LocalBooks.CHOOSE_PDF_MODE, LocalBooks.importFile(App.I, uri, LocalBooks.PdfMode.ASK, null));
+            assertTrue(Db.books(null, null).isEmpty());
+            long id = LocalBooks.importFile(App.I, uri, LocalBooks.PdfMode.TEXT, null);
+            assertTrue(!Db.book(id).pdf());
+            assertTrue(!LocalBooks.pdfFile(id).exists());
+            String text = Library.cachedText(Db.chapters(id).get(0)).replace(" ", "");
+            assertTrue(text, text.contains("GlassHarbor"));
+            assertTrue(text, text.contains("春天来了"));
+            assertTrue(text, text.contains("山上有一棵树"));
+        } finally { pdf.delete(); }
+    }
+
+    @Test public void emptyPdfTextImportLeavesOriginalModeAvailable() throws Exception {
+        File file = new File(dir, "blank.pdf");
+        android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            doc.finishPage(doc.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(300, 400, 1).create()));
+            doc.writeTo(out);
+        } finally { doc.close(); }
+        try {
+            Uri uri = Uri.fromFile(file);
+            try {
+                LocalBooks.importFile(App.I, uri, LocalBooks.PdfMode.TEXT, null);
+                fail("Empty PDF imported as text");
+            } catch (IOException expected) {
+                assertTrue(Db.books(null, null).isEmpty());
+            }
+            assertTrue(Db.book(LocalBooks.importFile(App.I, uri, LocalBooks.PdfMode.ORIGINAL, null)).pdf());
+        } finally { file.delete(); }
     }
 
     @Test

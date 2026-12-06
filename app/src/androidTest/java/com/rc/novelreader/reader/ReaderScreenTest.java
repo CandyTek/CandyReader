@@ -73,6 +73,8 @@ public class ReaderScreenTest {
             Ui.main(() -> reader.page.turn(forward));
             Ui.sleep(120);
         }
+        // The final curl can still be animating after the chapter text has loaded.
+        Ui.sleep(600);
         settled(20000);
         return Ui.get(() -> reader.page.currentIdx());
     }

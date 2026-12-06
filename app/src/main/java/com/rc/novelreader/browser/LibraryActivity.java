@@ -53,11 +53,13 @@ public class LibraryActivity extends Activity {
     private static final class Row {
         String key, title, sub, extra;
         boolean done;
+        List<Row> visits;
     }
 
     private final List<Row> rows = new ArrayList<>();
     private final TextView[] tabViews = new TextView[4];
     private TextView empty;
+    private android.widget.Switch compact;
     private int tab, loadSeq;
     private String filter = "";
     private boolean resumed;
@@ -119,7 +121,7 @@ public class LibraryActivity extends Activity {
             if (tab == BOOKMARKS || tab == HISTORY) Favicons.show(icon, r.key, R.drawable.ic_globe, grey);
             else Favicons.show(icon, null, tab == DOWNLOADS ? R.drawable.ic_download : R.drawable.ic_save, grey);
             t1.setText(r.title);
-            t2.setText(r.sub);
+            t2.setText(r.visits == null ? r.sub : getString(R.string.history_visits, r.visits.size()) + " · " + r.sub);
             return v;
         }
     };
@@ -148,7 +150,18 @@ public class LibraryActivity extends Activity {
             tabViews[i] = t;
         }
         root.addView(strip);
+        compact = new android.widget.Switch(this);
+        compact.setId(android.R.id.toggle);
+        compact.setText(R.string.history_compact);
+        compact.setPadding(App.dp(16), App.dp(6), App.dp(16), App.dp(6));
+        compact.setChecked(App.prefs().getBoolean("history_compact", false));
+        compact.setOnCheckedChangeListener((button, enabled) -> {
+            App.prefs().edit().putBoolean("history_compact", enabled).apply();
+            load();
+        });
+        root.addView(compact);
         ListView list = new ListView(this);
+        list.setId(android.R.id.list);
         empty = new TextView(this);
         empty.setGravity(Gravity.CENTER);
         empty.setTextColor(getColor(R.color.text_secondary));
@@ -198,6 +211,7 @@ public class LibraryActivity extends Activity {
 
     private void select(int which) {
         tab = which;
+        compact.setVisibility(which == HISTORY ? View.VISIBLE : View.GONE);
         for (int i = 0; i < 4; i++) {
             tabViews[i].setTextColor(getColor(i == which ? R.color.brand : R.color.text_secondary));
             tabViews[i].setTypeface(i == which ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
@@ -219,12 +233,27 @@ public class LibraryActivity extends Activity {
             final List<Row> out = new ArrayList<>();
             try {
                 if (which == BOOKMARKS || which == HISTORY) {
+                    boolean collapse = which == HISTORY && f.isEmpty() && App.prefs().getBoolean("history_compact", false);
+                    String previousSite = "";
                     for (String[] r : which == BOOKMARKS ? Db.bookmarks() : Db.history()) {
                         Row row = new Row();
                         row.key = r[0];
                         row.title = r[1] == null || r[1].isEmpty() ? r[0] : r[1];
                         row.sub = which == BOOKMARKS ? r[0]
                                 : DateUtils.getRelativeTimeSpanString(Long.parseLong(r[2])) + " · " + r[0];
+                        if (collapse) {
+                            String site = com.rc.novelreader.util.Urls.registrable(com.rc.novelreader.util.Urls.host(r[0]));
+                            if (!site.isEmpty() && site.equals(previousSite)) {
+                                Row group = out.get(out.size() - 1);
+                                if (group.visits == null) {
+                                    group.visits = new ArrayList<>();
+                                    group.visits.add(group);
+                                }
+                                group.visits.add(row);
+                                continue;
+                            }
+                            previousSite = site;
+                        }
                         out.add(row);
                     }
                 } else if (which == DOWNLOADS) loadDownloads(out);
@@ -301,6 +330,15 @@ public class LibraryActivity extends Activity {
     }
 
     private void click(Row r) {
+        if (r.visits != null) {
+            String[] choices = new String[r.visits.size()];
+            for (int i = 0; i < choices.length; i++) choices[i] = r.visits.get(i).title + "\n" + r.visits.get(i).key;
+            new AlertDialog.Builder(this).setTitle(com.rc.novelreader.util.Urls.host(r.key))
+                    .setItems(choices, (d, i) -> openRow(r.visits.get(i))).show();
+        } else openRow(r);
+    }
+
+    private void openRow(Row r) {
         if (tab == BOOKMARKS || tab == HISTORY) {
             startActivity(new Intent(this, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_QUERY, r.key)
                     .putExtra(BrowserActivity.EXTRA_LIBRARY_LINK, true));

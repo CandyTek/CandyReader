@@ -47,6 +47,15 @@ final class Tab {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
     static final String IPHONE_UA =
             "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+    // Responsive sites sometimes recreate the viewport after load. Keep the last viewport directive
+    // effective for this document, including after a client-side route change.
+    private static final String DESKTOP_VIEWPORT = "(function(){if(!document.head)return;"
+            + "function apply(){var metas=document.querySelectorAll('meta[name=viewport i]'),"
+            + "m=metas[metas.length-1];if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m)}"
+            + "var target='width='+Math.max(1100,screen.width)+', user-scalable=yes';if(m.content!==target)m.content=target}"
+            + "apply();if(!window.__nsDesktopViewport){var observer=new MutationObserver(apply);"
+            + "observer.observe(document.head,{childList:true,subtree:true,attributes:true,attributeFilter:['name','content']});"
+            + "window.__nsDesktopViewport=observer}})()";
     private static final String NIGHT_JS = "(function(on){var id='__ns_night',s=document.getElementById(id);"
             + "if(on){if(!s){s=document.createElement('style');s.id=id;s.textContent="
             + "'html{filter:invert(1) hue-rotate(180deg)!important;background:#fff!important}"
@@ -87,7 +96,10 @@ final class Tab {
     volatile String pageHost = "";
     volatile int blocked;
     boolean loading, cosmeticInjected;
-    private Boolean desktopOverride;
+    Boolean desktopOverride;
+    private boolean desktopScale;
+    int pageColor;
+    private int pendingColorDocument = -1;
     /** Asked for but not answered yet: onPageStarted only comes once the server has replied. */
     boolean starting;
     int progress;
@@ -101,7 +113,7 @@ final class Tab {
     PageResult sniffed;
     private boolean shelfDetailOffered;
     boolean hideDiscovery, hideReadButton, onShelf, deferred, restoreFromCache;
-    private boolean cacheOnly;
+    private boolean cacheOnly, bypassUaCache;
     private PageResult referringProfile;
     /** The page has loaded but the sniffer has not yet said what it is. */
     private boolean sniffPending;
@@ -230,8 +242,21 @@ final class Tab {
     void toggleUserAgent() {
         boolean next = !desktopMode();
         desktopOverride = next == prefersDesktop() ? null : Boolean.valueOf(next);
+        String original = web == null ? null : web.getOriginalUrl();
+        boolean navigate = web != null && !isHome();
+        if (navigate) {
+            if (busy()) web.stopLoading();
+            setCacheOnly(false);
+            // Some servers vary their HTML by UA but omit the Vary header.
+            bypassUaCache = true;
+            web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+        }
         applySettings();
-        if (web != null) reload();
+        if (navigate) {
+            // Give a site's original entry point the new UA after a mobile-subdomain redirect.
+            if (original != null && Urls.sameSite(url, original) && !Urls.host(url).equals(Urls.host(original))) load(original);
+            else reload();
+        }
     }
 
     /** Applies the global preferences and this tab's own switches. */
@@ -241,14 +266,37 @@ final class Tab {
         WebSettings s = web.getSettings();
         String ua = desktopOverride == null ? preferredUserAgent() : desktopOverride ? DESKTOP_UA : App.UA;
         if (!ua.equals(s.getUserAgentString())) s.setUserAgentString(ua);
+        boolean desktop = desktopMode();
+        if (desktopScale != desktop) {
+            desktopScale = desktop;
+            int width = web.getWidth() > 0 ? web.getWidth() : a.getResources().getDisplayMetrics().widthPixels;
+            web.setInitialScale(desktop ? Math.max(1, Math.round(100f * width /
+                    Math.max(1100f, width / a.getResources().getDisplayMetrics().density))) : 0);
+        }
         s.setTextZoom(p.getInt("text_zoom", 100));
-        boolean noImages = p.getBoolean("block_images", false);
-        s.setLoadsImagesAutomatically(!noImages);
-        s.setBlockNetworkImage(noImages);
+        applyImages();
         applySite(address());
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(p.getBoolean("cookies", true));
         cm.setAcceptThirdPartyCookies(web, p.getBoolean("third_party_cookies", false));
+    }
+
+    static String imageMode() {
+        return App.prefs().getString("image_mode", App.prefs().getBoolean("block_images", false) ? "none" : "all");
+    }
+
+    void applyImages() {
+        if (web == null) return;
+        String mode = imageMode();
+        boolean noImages = "none".equals(mode);
+        if ("cell".equals(mode)) {
+            android.net.ConnectivityManager cm = a.getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+            noImages = caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR);
+        }
+        WebSettings s = web.getSettings();
+        s.setLoadsImagesAutomatically(!noImages);
+        s.setBlockNetworkImage(noImages);
     }
 
     /** JavaScript can be switched off globally or for single sites. */
@@ -259,6 +307,7 @@ final class Tab {
     }
 
     void load(String u) {
+        readingDestination = null;
         boolean cachedRestore = restoreFromCache && u.equals(pendingUrl);
         deferred = false;
         pendingUrl = null;
@@ -300,7 +349,6 @@ final class Tab {
 
     /** Called when the tab is brought to the front. */
     void activate() {
-        lastActive = System.currentTimeMillis();
         if (deferred) return;
         view();
         if (pendingUrl != null) load(pendingUrl);
@@ -353,7 +401,8 @@ final class Tab {
     static final int FIRST_PROGRESS = 12;
 
     void destroyWeb() {
-        cacheOnly = false;
+        desktopScale = bypassUaCache = cacheOnly = false;
+        readingDestination = null;
         sniffSeq++;
         pageSeq++;
         sniffed = null;
@@ -372,7 +421,42 @@ final class Tab {
         if (web != null) web.evaluateJavascript(NIGHT_JS + "(" + App.prefs().getBoolean("web_night", false) + ")", null);
     }
 
+    void readPageColor() {
+        if (web == null || pendingColorDocument == pageSeq || !web.getSettings().getJavaScriptEnabled()) return;
+        int document = pageSeq;
+        pendingColorDocument = document;
+        web.evaluateJavascript("(function(){var m=document.querySelector('meta[name=theme-color]'),"
+                + "colors=[m&&m.content,document.body&&getComputedStyle(document.body).backgroundColor,"
+                + "getComputedStyle(document.documentElement).backgroundColor],canvas=document.createElement('canvas');"
+                + "canvas.width=canvas.height=1;var ctx=canvas.getContext('2d');"
+                + "for(var i=0;i<colors.length;i++){if(!colors[i]||!CSS.supports('color',colors[i]))continue;"
+                + "ctx.fillStyle=colors[i];ctx.fillRect(0,0,1,1);var p=ctx.getImageData(0,0,1,1).data;"
+                + "if(p[3])return Array.from(p).join(',')}return ''})()", raw -> {
+            if (pendingColorDocument == document) pendingColorDocument = -1;
+            if (web == null || document != pageSeq) return;
+            String[] rgba = WebFetcher.decodeJs(raw).split(",");
+            if (rgba.length != 4 || "0".equals(rgba[3])) {
+                pageColor = 0;
+                if (a.current() == this) a.updateChromeColor();
+                return;
+            }
+            try {
+                pageColor = android.graphics.Color.rgb(Integer.parseInt(rgba[0]), Integer.parseInt(rgba[1]), Integer.parseInt(rgba[2]));
+                if (a.current() == this) a.updateChromeColor();
+            } catch (NumberFormatException ignored) {}
+        });
+    }
+
+    private String readingDestination;
+
+    void loadReadingPage(String next) {
+        load(next);
+        readingDestination = next;
+    }
+
     private void inject() {
+        if (desktopMode()) web.evaluateJavascript(DESKTOP_VIEWPORT, null);
+        if (a.current() == this) a.schedulePageColor();
         String js = AdBlocker.cosmeticScript(pageHost);
         if (js != null) web.evaluateJavascript(js, null);
         cosmeticInjected = true;
@@ -453,6 +537,7 @@ final class Tab {
 
         @Override
         public void onPageStarted(WebView view, String u, Bitmap favicon) {
+            pageColor = 0;
             hideReadButton = hideDiscovery = onShelf = false;
             u = pageAddress(u);
             if (u == null || u.startsWith("about:")) url = url.startsWith("view-source:") ? url : "";
@@ -475,6 +560,7 @@ final class Tab {
             sniffSeq++;
             pageSeq++;
             readAfterSniff = false;
+            if (readingDestination != null && !Urls.sameSite(url, readingDestination)) readingDestination = null;
             sniffPending = false;
             heldNavigation = null;
             a.onTabChanged(Tab.this);
@@ -490,6 +576,10 @@ final class Tab {
         @Override
         public void onPageFinished(WebView view, String u) {
             loading = starting = false;
+            if (bypassUaCache) {
+                bypassUaCache = false;
+                view.getSettings().setCacheMode(cacheOnly ? WebSettings.LOAD_CACHE_ONLY : WebSettings.LOAD_DEFAULT);
+            }
             navUrl = null; // reloads and history moves start no tracked navigation, so nothing stale may remain
             if (u != null && !u.startsWith("about:")) url = pageAddress(u);
             String t = view.getTitle();
@@ -505,7 +595,9 @@ final class Tab {
             if (scripts != null) view.evaluateJavascript(scripts, null);
             final String pageTitle = title;
             if (!incognito) App.IO.execute(() -> Db.addHistory(u, pageTitle));
-            if (App.prefs().getBoolean("auto_sniff", true)) {
+            if (readingDestination != null && a.current() == Tab.this && Urls.sameSite(u, readingDestination)) {
+                scheduleSniff(0, 0);
+            } else if (App.prefs().getBoolean("auto_sniff", true)) {
                 sniffPending = true;
                 scheduleSniff(250, 0);
             }
@@ -832,6 +924,7 @@ final class Tab {
         settleHeldNavigation(r != null && r.isNovel());
         if (r != null && r.isNovel()) {
             sniffed = r;
+            if (a.current() == this) PageCover.capture(this, r.book.cover, 0);
             shelfDetailOffered = false;
             boolean chapter = r.type == PageResult.Type.CHAPTER;
             offerShelfDetail();
@@ -846,8 +939,15 @@ final class Tab {
                         r.engine, r.confidence()));
             }
             a.onTabChanged(this);
-            if (read) a.readFrom(this);
+            if (readingDestination != null) {
+                readingDestination = null;
+                if (a.current() == this && a.hasWindowFocus()) ReadingView.open(a, this);
+            } else if (read) a.readFrom(this);
             return;
+        }
+        if (readingDestination != null && attempt >= 2) {
+            readingDestination = null;
+            if (a.current() == this && a.hasWindowFocus()) ReadingView.open(a, this);
         }
         if (manual) {
             if (read) {

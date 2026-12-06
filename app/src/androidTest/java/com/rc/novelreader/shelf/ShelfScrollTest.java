@@ -226,7 +226,7 @@ public class ShelfScrollTest {
         touch(down, MotionEvent.ACTION_UP, .85f);
     }
 
-    @Test public void recycledCoverIgnoresLateImageAndOtherCellsShareOneRequest() throws Exception {
+    @Test public void shelfUsesSavedCoversWithoutFetchingEvenWithLegacyPreference() throws Exception {
         boolean old = App.prefs().getBoolean("load_covers", false);
         try (MiniSite site = new MiniSite()) {
             App.prefs().edit().putBoolean("load_covers", true).commit();
@@ -235,16 +235,17 @@ public class ShelfScrollTest {
             jacket.cover = site.url("/covers/jacket.png");
             jacket.detailUrl = site.url("/b/");
             plain.title = "山里";
-            ImageView first = Ui.get(() -> grid.getChildAt(0).findViewById(R.id.cover));
-            ImageView second = Ui.get(() -> grid.getChildAt(1).findViewById(R.id.cover));
+            ImageView first = Ui.get(() -> new ImageView(grid.getContext()));
+            ImageView second = Ui.get(() -> new ImageView(grid.getContext()));
             Ui.main(() -> {
+                Covers.store(jacket.cover, android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888), 0);
                 Covers.load(first, jacket);
                 Covers.load(second, jacket);
                 Covers.load(first, plain);
             });
             assertTrue(Ui.waitFor(10000, () -> second.getDrawable() instanceof BitmapDrawable));
             assertTrue(Ui.get(() -> first.getDrawable() instanceof Covers.TitleCover));
-            assertEquals(1, site.hits("/covers/jacket.png"));
+            assertEquals(0, site.hits("/covers/jacket.png"));
         } finally {
             App.prefs().edit().putBoolean("load_covers", old).commit();
         }

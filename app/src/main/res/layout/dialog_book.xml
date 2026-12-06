@@ -54,6 +54,9 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
+            <TextView android:id="@+id/bookStatus" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textColor="@color/brand_dark" android:textSize="13sp" />
+
             <TextView
                 android:id="@+id/source"
                 android:layout_width="match_parent"
@@ -64,6 +67,8 @@
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
+        <ImageButton android:id="@+id/bookQr" style="@style/BarButton" android:src="@drawable/ic_qr"
+            android:contentDescription="@string/book_qr" />
     </LinearLayout>
 
     <TextView

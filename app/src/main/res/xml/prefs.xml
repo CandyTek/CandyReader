@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+    <PreferenceCategory android:title="@string/bookshelf">
+        <SwitchPreference android:key="shelf_remember" android:title="@string/shelf_remember" android:defaultValue="true" />
+        <SwitchPreference android:key="shelf_animation" android:title="@string/shelf_animation" android:defaultValue="true" />
+    </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_cat_reading">
         <SwitchPreference android:key="launch_browser" android:defaultValue="false"
             android:disableDependentsState="true" android:title="@string/launch_browser"
@@ -19,6 +23,13 @@
             android:title="@string/pref_leave_unshelved" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_cat_browser">
+        <ListPreference android:key="tools_layout" android:title="@string/tools_layout"
+            android:defaultValue="paged" android:summary="%s"
+            android:entries="@array/tools_layout_names" android:entryValues="@array/tools_layout_values" />
+        <SwitchPreference android:key="edge_back" android:title="@string/edge_back" android:defaultValue="false" />
+        <SwitchPreference android:key="pull_refresh" android:title="@string/pull_refresh" android:defaultValue="false" />
+        <SwitchPreference android:key="last_tab_to_shelf" android:title="@string/last_tab_to_shelf" android:defaultValue="false" />
+        <SwitchPreference android:key="page_colors" android:title="@string/page_colors" android:defaultValue="false" />
         <Preference
             android:key="manage_engines"
             android:title="@string/pref_search_engine" />
@@ -74,11 +85,9 @@
             android:key="javascript"
             android:summary="@string/pref_javascript_sum"
             android:title="@string/javascript" />
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="block_images"
-            android:summary="@string/pref_images_sum"
-            android:title="@string/no_images" />
+        <ListPreference android:key="image_mode" android:title="@string/image_mode"
+            android:entries="@array/image_mode_names" android:entryValues="@array/image_mode_values"
+            android:summary="%s" />
         <SwitchPreference
             android:defaultValue="false"
             android:key="web_night"
@@ -195,11 +204,6 @@
             android:key="complete_shelf_toc"
             android:summary="@string/pref_complete_shelf_toc_sum"
             android:title="@string/pref_complete_shelf_toc" />
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="load_covers"
-            android:summary="@string/pref_covers_sum"
-            android:title="@string/pref_covers" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_cat_data">
         <SwitchPreference

@@ -10,6 +10,7 @@ import android.provider.OpenableColumns;
 import com.rc.novelreader.util.BookParser;
 import com.rc.novelreader.util.Texts;
 
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -17,14 +18,21 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** Books read from a file the user picked (plain text or EPUB). They live entirely in the chapter cache. */
+/** Books imported from a file the user picked. */
 public final class LocalBooks {
     private LocalBooks() {}
 
     private static final long MAX_BYTES = 200L * 1024 * 1024;
+    public enum PdfMode { ASK, ORIGINAL, TEXT }
+    public static final long CHOOSE_PDF_MODE = -2;
 
     /** Blocks. @return the id of the new shelf book */
     public static long importFile(Context ctx, Uri uri) throws IOException {
+        return importFile(ctx, uri, PdfMode.ORIGINAL, null);
+    }
+
+    /** ASK imports other formats normally and returns CHOOSE_PDF_MODE before copying a PDF. */
+    public static long importFile(Context ctx, Uri uri, PdfMode mode, PdfText.Progress progress) throws IOException {
         String name = "";
         try (Cursor c = ctx.getContentResolver().query(uri, null, null, null, null)) {
             if (c != null && c.moveToFirst()) {
@@ -34,11 +42,21 @@ public final class LocalBooks {
         } catch (RuntimeException ignored) {
         }
         if (name.isEmpty() && uri.getLastPathSegment() != null) name = uri.getLastPathSegment();
-        File tmp = new File(ctx.getCacheDir(), "import-" + System.currentTimeMillis());
+        String lowerName = name.toLowerCase(java.util.Locale.ROOT);
+        boolean pdf = lowerName.endsWith(".pdf") || "application/pdf".equals(ctx.getContentResolver().getType(uri));
+        if (pdf && mode == PdfMode.ASK) return CHOOSE_PDF_MODE;
+        File tmp = File.createTempFile("import-", ".tmp", ctx.getCacheDir());
         try {
             long size = 0;
-            try (InputStream in = ctx.getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(tmp)) {
-                if (in == null) throw new IOException("Cannot read the file");
+            InputStream source = ctx.getContentResolver().openInputStream(uri);
+            if (source == null) throw new IOException("Cannot read the file");
+            try (BufferedInputStream in = new BufferedInputStream(source); OutputStream out = new FileOutputStream(tmp)) {
+                if (!pdf) {
+                    in.mark(5);
+                    pdf = in.read() == '%' && in.read() == 'P' && in.read() == 'D' && in.read() == 'F' && in.read() == '-';
+                    in.reset();
+                    if (pdf && mode == PdfMode.ASK) return CHOOSE_PDF_MODE;
+                }
                 byte[] buf = new byte[65536];
                 for (int n; (n = in.read(buf)) > 0; ) {
                     out.write(buf, 0, n);
@@ -46,9 +64,26 @@ public final class LocalBooks {
                 }
             }
             BookParser.Parsed p;
-            if (isZip(tmp)) {
-                p = BookParser.parseEpub(tmp);
+            if (pdf && mode == PdfMode.TEXT) {
+                p = PdfText.read(ctx, tmp, name, progress);
+            } else if (pdf) {
+                p = new BookParser.Parsed();
+                try (android.os.ParcelFileDescriptor fd = android.os.ParcelFileDescriptor.open(tmp, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+                     android.graphics.pdf.PdfRenderer renderer = new android.graphics.pdf.PdfRenderer(fd)) {
+                    for (int i = 0; i < renderer.getPageCount(); i++) {
+                        BookParser.Section section = new BookParser.Section();
+                        section.title = ctx.getString(com.rc.novelreader.R.string.pdf_page, i + 1, renderer.getPageCount());
+                        p.sections.add(section);
+                    }
+                }
+            } else if (isZip(tmp)) {
+                boolean word;
+                try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(tmp)) {
+                    word = zip.getEntry("word/document.xml") != null;
+                }
+                p = word ? BookParser.parseDocx(tmp, name) : BookParser.parseEpub(tmp);
             } else {
+                if (lowerName.endsWith(".docx") || lowerName.endsWith(".epub")) throw new IOException("Invalid document archive");
                 byte[] all = new byte[(int) tmp.length()];
                 try (InputStream in = new FileInputStream(tmp)) {
                     int off = 0;
@@ -58,7 +93,7 @@ public final class LocalBooks {
             }
             if (p.sections.isEmpty()) throw new IOException("No readable text in the file");
             if (p.title.isEmpty()) p.title = name.replaceAll("\\.[A-Za-z0-9]{2,5}$", "");
-            return store(p);
+            return store(p, pdf && mode != PdfMode.TEXT ? tmp : null);
         } finally {
             tmp.delete();
         }
@@ -70,10 +105,12 @@ public final class LocalBooks {
         }
     }
 
-    private static long store(BookParser.Parsed p) throws IOException {
+    public static File pdfFile(long id) { return new File(Library.dir(id), "original.pdf"); }
+
+    private static long store(BookParser.Parsed p, File pdf) throws IOException {
         long now = System.currentTimeMillis();
         Book b = new Book();
-        b.urlKey = "local:" + now;
+        b.urlKey = (pdf == null ? "local:" : "local:pdf:") + java.util.UUID.randomUUID();
         b.title = Texts.or(p.title, "?");
         b.author = p.author;
         b.inShelf = true;
@@ -82,26 +119,32 @@ public final class LocalBooks {
         b.lastCheckAt = now;
         b.chapterCount = p.sections.size();
         b.lastChapter = p.sections.get(p.sections.size() - 1).title;
-        Db.insert(b);
         SQLiteDatabase db = Db.get();
         db.beginTransaction();
+        boolean stored = false;
         try {
+            Db.insert(b);
+            if (pdf != null) {
+                File dir = Library.dir(b.id);
+                if ((!dir.isDirectory() && !dir.mkdirs()) || !pdf.renameTo(pdfFile(b.id)))
+                    throw new IOException("Cannot save the PDF");
+            }
             int idx = 0;
             for (BookParser.Section s : p.sections) {
                 long id = Db.insertChapter(b.id, idx, s.title, "", b.urlKey + ":" + idx);
-                Library.write(Library.file(b.id, id), s.text);
+                if (pdf == null) Library.write(Library.file(b.id, id), s.text);
                 ContentValues v = new ContentValues();
                 v.put("cached", 1);
                 db.update("chapters", v, "id=?", new String[]{String.valueOf(id)});
                 idx++;
             }
             db.setTransactionSuccessful();
-        } catch (IOException | RuntimeException e) {
-            db.endTransaction();
-            Library.deleteBook(b.id);
-            throw e;
+            stored = true;
+        } finally {
+            try {
+                if (!stored && b.id > 0) Library.deleteDir(Library.dir(b.id));
+            } finally { db.endTransaction(); }
         }
-        db.endTransaction();
         Events.post(Events.SHELF, b.id);
         return b.id;
     }

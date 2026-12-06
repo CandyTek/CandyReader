@@ -37,11 +37,13 @@ public final class BookSheet {
         if (first == null || a.isFinishing()) return;
         final Dialog d = new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setContentView(R.layout.dialog_book);
+        android.widget.ScrollView content = new android.widget.ScrollView(a);
+        a.getLayoutInflater().inflate(R.layout.dialog_book, content, true);
+        d.setContentView(content);
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels, App.dp(520)), WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);
             w.getAttributes().windowAnimations = android.R.style.Animation_InputMethod;
         }
@@ -50,6 +52,8 @@ public final class BookSheet {
                 intro = d.findViewById(R.id.intro), btnShelf = d.findViewById(R.id.btnShelf),
                 btnRead = d.findViewById(R.id.btnRead), btnCache = d.findViewById(R.id.btnCache);
         final ImageView cover = d.findViewById(R.id.cover);
+        d.findViewById(R.id.bookQr).setOnClickListener(v -> showQr(a, first));
+        btnCache.setVisibility(first.local() ? View.GONE : View.VISIBLE);
         if (picker != null) {
             cover.setContentDescription(a.getString(R.string.pick_cover));
             cover.setOnClickListener(v -> { d.dismiss(); picker.start(true); });
@@ -64,7 +68,9 @@ public final class BookSheet {
             int cached = Db.cachedCount(bookId);
             chapters.setText(b.chapterCount == 0 ? a.getString(R.string.chapters_loading)
                     : a.getString(R.string.cached_info, b.chapterCount, cached));
-            source.setText(a.getString(R.string.source_label, Urls.host(b.detailUrl)));
+            source.setText(b.local() ? a.getString(R.string.local_book) : a.getString(R.string.source_label, Urls.host(b.detailUrl)));
+            ((TextView) d.findViewById(R.id.bookStatus)).setText(a.getString(b.finished ? R.string.sh_finished : R.string.sh_unfinished)
+                    + " · " + (b.rating == 0 ? a.getString(R.string.sh_unrated) : a.getString(R.string.sh_stars, b.rating)));
             intro.setText(b.intro);
             intro.setVisibility(b.intro.isEmpty() ? View.GONE : View.VISIBLE);
             btnShelf.setText(b.inShelf ? R.string.checked_discovery : R.string.add_to_shelf);
@@ -89,16 +95,40 @@ public final class BookSheet {
             bind.run();
         });
         btnRead.setOnClickListener(v -> {
+            if (a instanceof ShelfActivity) ReaderActivity.startFromShelf(a, bookId, cover);
+            else ReaderActivity.start(a, bookId, -1);
             d.dismiss();
-            ReaderActivity.start(a, bookId, -1);
         });
         btnCache.setOnClickListener(v -> {
             Book b = Db.book(bookId);
             if (b == null) return;
-            if (!b.inShelf) Library.setShelf(bookId, true);
-            DownloadService.start(a, bookId, 0, -1);
-            bind.run();
+            DownloadService.choose(a, b, 0, -1);
         });
         d.show();
+    }
+
+    private static void showQr(Activity a, Book book) {
+        String value = book.local() ? book.title : Library.originalPage(book.id);
+        if (value.isEmpty()) value = book.title;
+        try {
+            com.google.zxing.common.BitMatrix matrix = new com.google.zxing.qrcode.QRCodeWriter().encode(value,
+                    com.google.zxing.BarcodeFormat.QR_CODE, 512, 512, java.util.Collections.singletonMap(
+                            com.google.zxing.EncodeHintType.CHARACTER_SET, "UTF-8"));
+            android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(512, 512, android.graphics.Bitmap.Config.ARGB_8888);
+            int[] row = new int[512];
+            for (int y = 0; y < 512; y++) {
+                for (int x = 0; x < 512; x++) row[x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
+                bitmap.setPixels(row, 0, 512, 0, y, 512, 1);
+            }
+            ImageView image = new ImageView(a);
+            image.setImageBitmap(bitmap);
+            image.setAdjustViewBounds(true);
+            image.setMaxHeight(Math.min(App.dp(300), a.getResources().getDisplayMetrics().heightPixels / 2));
+            image.setContentDescription(value);
+            new android.app.AlertDialog.Builder(a).setTitle(R.string.book_qr).setView(image)
+                    .setMessage(value).setPositiveButton(R.string.ok, null).show();
+        } catch (com.google.zxing.WriterException | IllegalArgumentException e) {
+            App.toast(a.getString(R.string.open_failed, e.getMessage()));
+        }
     }
 }

@@ -124,6 +124,7 @@ final class BookPagePicker implements View.OnTouchListener {
     }
 
     private void save(String value) {
+        if (cover) PageCover.capture(tab, value, book);
         ContentValues edit = new ContentValues();
         edit.put(cover ? "pickedCover" : "pickedTitle", value);
         edit.put(cover ? "cover" : "title", value);

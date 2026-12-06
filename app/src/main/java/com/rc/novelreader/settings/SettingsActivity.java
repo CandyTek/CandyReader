@@ -52,7 +52,14 @@ public class SettingsActivity extends Activity {
         @Override
         public void onCreate(Bundle savedInstanceState) {
             super.onCreate(savedInstanceState);
+            if (!App.prefs().contains("image_mode")) App.prefs().edit().putString("image_mode",
+                    App.prefs().getBoolean("block_images", false) ? "none" : "all").apply();
             addPreferencesFromResource(R.xml.prefs);
+            findPreference("shelf_remember").setOnPreferenceChangeListener((p, value) -> {
+                if (Boolean.FALSE.equals(value)) App.prefs().edit().remove("shelf_folder")
+                        .remove("shelf_status").remove("shelf_rating").apply();
+                return true;
+            });
             findPreference("manage_engines").setOnPreferenceClickListener(p -> {
                 startActivity(new Intent(getActivity(), SearchEnginesActivity.class));
                 return true;

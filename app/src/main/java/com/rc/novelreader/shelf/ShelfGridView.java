@@ -15,6 +15,9 @@ public final class ShelfGridView extends GridView {
     @Override public boolean onInterceptTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN && getChildCount() > 0
                 && (canScrollList(-1) || canScrollList(1))) {
+            // A fling can still own the next frame after hitting its limit. End it before
+            // GridView assigns the new touch, otherwise a short inward drag can be swallowed.
+            if (!canScrollList(-1) || !canScrollList(1)) smoothScrollBy(0, 0);
             View first = getChildAt(0), last = getChildAt(getChildCount() - 1);
             float y = event.getY();
             View edge = y < first.getTop() ? first : y >= last.getBottom() ? last : null;

@@ -54,6 +54,7 @@ public final class Http {
         CookieManager cookies = cookieManager();
         final String asked = url;
         for (int hop = 0; hop < 8; hop++) {
+            RequestPace.beforeRequest();
             HttpURLConnection c;
             try {
                 c = connect(url, referer, accept, cookies);

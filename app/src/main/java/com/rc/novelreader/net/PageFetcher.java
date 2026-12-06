@@ -159,6 +159,12 @@ public final class PageFetcher {
      *              look at "loading" for that long when the text is already here.
      */
     public static PageResult fetch(String url, String referer, boolean wantChapter, boolean needNext, Early early) throws IOException {
+        return fetch(url, referer, wantChapter, needNext, early, false);
+    }
+
+    /** When explicitly revisiting the tail, check for a scripted link even on usually static sites. */
+    public static PageResult fetch(String url, String referer, boolean wantChapter, boolean needNext, Early early,
+                                   boolean verifyTail) throws IOException {
         PageResult best = offered(url);
         if (good(best, wantChapter) && !(wantChapter && (best.chapter.nextHijacked || (needNext && lacksNext(best))))) return best;
         best = null;
@@ -174,7 +180,7 @@ public final class PageFetcher {
                 }
             }
             try {
-                PageResult r = fetchOnce(url, referer, wantChapter, needNext, attempt, early);
+                PageResult r = fetchOnce(url, referer, wantChapter, needNext, attempt, early, verifyTail);
                 boolean hijackedNext = wantChapter && r.chapter != null && r.chapter.nextHijacked;
                 if (best == null || !hijackedNext || quality(r, wantChapter) > quality(best, wantChapter)) best = r;
                 if (!hijackedNext) return r;
@@ -193,7 +199,7 @@ public final class PageFetcher {
         return r != null && r.chapter != null && r.chapter.nextUrl == null && !r.chapter.nextHijacked;
     }
 
-    private static PageResult fetchOnce(final String url, String referer, final boolean wantChapter, boolean needNext, final int attempt, final Early early) throws IOException {
+    private static PageResult fetchOnce(final String url, String referer, final boolean wantChapter, boolean needNext, final int attempt, final Early early, boolean verifyTail) throws IOException {
         boolean lastTry = attempt == TRIES - 1;
         String host = Urls.host(url);
         PageResult best = null;
@@ -249,7 +255,7 @@ public final class PageFetcher {
             if (ok && !(needNext && wantChapter && lacksNext(best))) return best;
             // This site writes the way on into its pages, and this page has none: it is the last chapter. Rendering
             // it and scrolling to its end (a second request, many seconds) would only confirm that.
-            if (ok && noted("n", host)) return best;
+            if (ok && !verifyTail && noted("n", host)) return best;
             // the text is fine, only the way on is missing
             if (early != null && ok) early.onChapter(best);
         }
@@ -257,6 +263,7 @@ public final class PageFetcher {
         // us and the page, and only a rendering engine gets past those.
         stage(Watcher.RENDER, attempt);
         final PageResult[] seen = new PageResult[1];
+        RequestPace.beforeRequest();
         String[] page = WebFetcher.fetch(url, referer, 25000, !(needNext && wantChapter) ? null : (at, html) -> {
             if (!Urls.sameSite(at == null ? url : at, url)) return false;
             seen[0] = App.SNIFFER.analyze(at == null ? url : at, html);
@@ -271,6 +278,7 @@ public final class PageFetcher {
             if (error == null) error = new IOException(page[3]);
             page = null;
         }
+        boolean renderedChapter = false;
         if (page != null) {
             try {
                 String at = page[0] == null ? url : page[0];
@@ -284,6 +292,7 @@ public final class PageFetcher {
                     error = new FetchError(FetchError.HTTP, status, null);
                 }
                 boolean ok = good(rendered, wantChapter);
+                renderedChapter = ok;
                 challenged = !ok && Challenge.looksLike(page[1]);
                 if (plainFailed) {
                     if (ok) RENDER_NO_HELP.remove(host);
@@ -303,6 +312,10 @@ public final class PageFetcher {
         if (!good(best, wantChapter) && noted("r", host)) unnote("r", host);
         // a check the hidden engine did not get past by itself: the user has to, in a browser that is seen
         if (challenged && !good(best, wantChapter)) throw new FetchError(FetchError.CAPTCHA, 0, host);
+        if (verifyTail && lacksNext(best) && !renderedChapter) {
+            if (challenged) throw new FetchError(FetchError.CAPTCHA, 0, host);
+            throw error != null ? error : new IOException("Could not verify next chapter");
+        }
         if (best == null) throw error != null ? error : new IOException("Empty page");
         if (page != null && page[2] != null && lacksNext(best)) {
             best.chapter.nextUrl = page[2];

@@ -60,6 +60,8 @@ public class BrowserDiscoveryTest {
             AccessibilityNodeInfo root = automation.getRootInActiveWindow();
             if (root != null) {
                 for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByViewId(id)) {
+                    if (id.endsWith("/btnShelf") && !App.I.getString(R.string.add_to_shelf).contentEquals(
+                            node.getText() == null ? "" : node.getText())) continue;
                     if (node.isClickable() && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
                 }
             }
@@ -97,16 +99,18 @@ public class BrowserDiscoveryTest {
         clickDialog("android:id/button1");
         assertTrue(Ui.waitFor(4000, () -> Db.book(book.id).title.equals("我选的书名")));
         clickDialog("com.rc.novelreader:id/cover");
-        js(String.format(java.util.Locale.ROOT, insert, "img", "el.src='/picked-cover.jpg'"));
+        js(String.format(java.util.Locale.ROOT, insert, "img", "el.src='/covers/jacket.png'"));
         tapPageCenter();
-        assertTrue(Ui.waitFor(4000, () -> Db.book(book.id).cover.equals(site.url("/picked-cover.jpg"))));
+        assertTrue(Ui.waitFor(4000, () -> Db.book(book.id).cover.equals(site.url("/covers/jacket.png"))));
         SuiteRunner.I.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
         Ui.main(() -> browser.findViewById(R.id.fab).performLongClick());
         assertEquals(View.GONE, (int) Ui.get(() -> browser.findViewById(R.id.fab).getVisibility()));
         Ui.main(() -> browser.current().reload());
         assertTrue(Ui.waitFor(10000, () -> browser.findViewById(R.id.fab).getVisibility() == View.VISIBLE && browser.current().onShelf));
         assertEquals("我选的书名", Db.book(book.id).title);
-        assertEquals(site.url("/picked-cover.jpg"), Db.book(book.id).cover);
+        assertEquals(site.url("/covers/jacket.png"), Db.book(book.id).cover);
+        assertTrue(com.rc.novelreader.shelf.Covers.inMemory(site.url("/covers/jacket.png")));
+        assertEquals(1, site.hits("/covers/jacket.png"));
     }
 
     @Test public void restoredTabWaitsThenReadsOnlyItsHttpCache() {
@@ -159,8 +163,8 @@ public class BrowserDiscoveryTest {
         }
     }
 
-    @Test public void launcherCanOpenBrowserAndHomeBackBackgroundsTheTask() {
-        App.prefs().edit().putBoolean("launch_browser", true).commit();
+    @Test public void launcherCanOpenBrowserAndLastHomeBackOptionOpensShelf() {
+        App.prefs().edit().putBoolean("launch_browser", true).remove("last_tab_to_shelf").remove("tabs_json").commit();
         android.app.Instrumentation.ActivityMonitor monitor = SuiteRunner.I.addMonitor(BrowserActivity.class.getName(), null, false);
         com.rc.novelreader.shelf.ShelfActivity shelf = null;
         try {
@@ -171,9 +175,14 @@ public class BrowserDiscoveryTest {
             Ui.main(() -> browser.findViewById(R.id.btnHome).performClick());
             Ui.main(browser::onBackPressed);
             final android.app.Activity shelfScreen = shelf;
-            assertTrue(Ui.waitFor(5000, () -> !browser.hasWindowFocus() && !shelfScreen.hasWindowFocus()));
+            assertTrue(Ui.get(browser::hasWindowFocus));
+            assertEquals(1, (int) Ui.get(() -> browser.tabs.size()));
+            App.prefs().edit().putBoolean("last_tab_to_shelf", true).commit();
+            Ui.main(browser::onBackPressed);
+            assertTrue(Ui.waitFor(5000, shelfScreen::hasWindowFocus));
             assertFalse(browser.isFinishing());
         } finally {
+            App.prefs().edit().remove("last_tab_to_shelf").commit();
             SuiteRunner.I.removeMonitor(monitor);
             Ui.finish(shelf);
         }

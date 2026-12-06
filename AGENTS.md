@@ -259,6 +259,8 @@ browser/
   TabThumbs.java         a half-size picture per tab (Tab.thumb, files/tabthumbs/<tab id>.jpg), drawn from the
                          view on screen
   TabSwitcher.java       the two tab views made of those pictures: the grid and the swipe carousel
+  ToolsPanel.java        five-column tools menu, pagination, position editor and fixed footer. The saved
+                         order uses resource names; state-dependent labels share one stable order key.
   SearchEngines.java     the engines of the pref "search_engine", their icon, the drop-down that switches
   SearchEnginesActivity.java  named custom engines and default selection, opened from the picker or Settings
   ScanActivity.java      QR codes from the camera (framework Camera + TextureView) or a gallery picture
@@ -273,7 +275,8 @@ reader/                  PageView (own typesetting: StaticLayout per paragraph, 
 shelf/                   ShelfActivity (launcher), BookSheet, Covers/CoverView, DownloadService (book caching),
                          Updater (the app's own update: check, dialog, download, PackageInstaller session)
 data/                    Db (SQLite), Library (book logic), RuleStore (rules + novel hosts), Events, Book, Chapter,
-                         LocalBooks (TXT/EPUB import), Backup (zip of everything, restore, WebDAV put/get)
+                         LocalBooks (TXT/EPUB/DOCX/PDF import), PdfText (system PDF text extraction, per-page
+                         offline OCR fallback), Backup (zip of everything, restore, WebDAV put/get)
 settings/                SettingsActivity (+ res/xml/prefs.xml), RulesActivity, ScriptsActivity
 
 assets/rules.json        built-in template rules      assets/adhosts.txt   bundled ad hosts
@@ -371,6 +374,7 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   night mode and user scripts do not run there.
 - Incognito tabs: no history, not saved, no cache, but **cookies are shared** (WebView limitation). Do not
   describe them as isolated.
+- Browser cover capture uses the loaded image or its visible pixels. `Covers` reads the saved copy for shelf rows and book sheets. Keep cover display free of network requests.
 - Site icons: `Favicons` stores what WebView delivers in `onReceivedIcon` (not for incognito tabs) and never
   fetches anything itself, so it costs no request. Any new list of pages should call `Favicons.show(view, url,
   fallbackIcon, tint)` instead of drawing its own placeholder. Clearing history deletes the icons of sites that
@@ -384,7 +388,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 - **Leaving the browser never destroys it.** `BrowserActivity` holds all tabs and their history in memory, so
   nothing may `finish()` it or start an activity below it with `FLAG_ACTIVITY_CLEAR_TOP`. The shelf button
   brings the shelf to the front with `FLAG_ACTIVITY_REORDER_TO_FRONT`. Back at the first web page opens
-  the native home page and Back there backgrounds the task. `ShelfActivity` answers Back with `moveTaskToBack` while
+  the native home page. Back there closes the tab and returns to the most recently visited tab. The last
+  home tab stays open, or opens the shelf when `last_tab_to_shelf` is enabled. `ShelfActivity` answers Back with `moveTaskToBack` while
   `BrowserActivity.alive`. Only "clear data on exit" still finishes it. An address handed to the browser that
   is already open in a tab switches to that tab.
 
@@ -578,7 +583,7 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   - The reader keeps the "nothing follows" answer of a last chapter it has just loaded (`endKnown`, ten
     minutes, used once): turning to the end page then asks nothing; its Retry button does.
   - Known and left alone: a manual refresh of a contents list spread over pages reads every page again; a
-    failed chapter with `auto_retry` on is one request a minute; whole-book caching runs 3 workers.
+    failed chapter with `auto_retry` on is one request a minute; whole-book caching follows chapters sequentially.
 
 ### Hijacked navigation (ads in place of the next chapter)
 
@@ -637,7 +642,6 @@ not block the domain (covered by `BrowserLogicTest`).
 | `check_at_end` | reader re-reads the contents page at the last page | Refresh chip in the contents drawer |
 | `preload_chapters` | `PageView.ensureNeighbours` fetching the previous/next chapter | fetched on turning to it; cached neighbours still preload (`Host.mayPreload`) |
 | `auto_toc` | contents fetch after `Library.openFromChapter` | book stays "linked"; Refresh chip in the drawer |
-| `load_covers` | `Covers.fetch` network download | disk-cached covers, else generated cover |
 | `complete_shelf_toc` | follow a profile's same-site catalogue and pagination to verify and complete shelf books | use the displayed page, open the catalogue or refresh the book manually |
 | `search_suggest` | completions from the search engine | local history/bookmark suggestions |
 | `restore_tabs` | loading the tab that was in front last time on start | start page; last time's tabs wait unloaded in the tab views |
@@ -647,7 +651,7 @@ not block the domain (covered by `BrowserLogicTest`).
 Still automatic because the book cannot be read without them: the contents fetch when a book has no chapters,
 completing a paginated list after opening from a book page, the one contents fetch when a chapter of a known
 book is not in its list, continuation pages of a split chapter, and the WebView retry in `PageFetcher` when
-plain HTTP yields nothing usable. Whole-book caching is user-started (3 workers, 120 ms pause; not configurable).
+plain HTTP yields nothing usable. Whole-book caching is user-started and sequential. Slow mode lets the user choose the request interval.
 
 ### App update (owner's request, 2026-11-25)
 
@@ -782,5 +786,5 @@ plain HTTP yields nothing usable. Whole-book caching is user-started (3 workers,
 - Built-in rule `wp-madara` is untested (no reachable site); the biquge
   rules were only run against the mock template.
 - Not implemented: `blob:` downloads, one-dimensional bar codes, page translation, bookmark folders, automatic sync,
-  switching a book between source sites, an LLM-based sniffing engine, a voice per character, PDF/MOBI import.
+  switching a book between source sites, an LLM-based sniffing engine, a voice per character, MOBI import.
 - Author extraction fails on some real sites (5000yan, zggdwx).

@@ -19,11 +19,13 @@ import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
 
+import com.rc.novelreader.net.FetchError;
+import com.rc.novelreader.net.RequestPace;
+
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -32,34 +34,111 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class DownloadService extends Service {
     private static final String ACTION_STOP = "stop", CHANNEL = "download";
     private static final int NOTIFY_ID = 7;
-    private static final int WORKERS = 3;
 
     /** Progress of a running job, readable from the UI. */
     public static final class Job {
         public long bookId;
         public String title = "";
         public final AtomicInteger done = new AtomicInteger(), failed = new AtomicInteger();
-        public int total;
+        public volatile int total;
+        int interval;
+        String result;
+        long lastRequest;
+
+        synchronized void cancel() {
+            cancelled = true;
+            notifyAll();
+        }
+
+        synchronized void awaitRequest() throws java.io.IOException {
+            awaitSlot();
+            lastRequest = android.os.SystemClock.elapsedRealtime();
+        }
+
+        synchronized void awaitSlot() throws java.io.IOException {
+            while (!cancelled) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                long remaining = lastRequest + interval * 1000L - now;
+                if (lastRequest == 0 || remaining <= 0) return;
+                try { wait(remaining); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            }
+            throw new java.io.InterruptedIOException();
+        }
         volatile boolean cancelled;
         /** The site turned us away (verification, "too many requests"). */
         volatile boolean blocked;
     }
 
-    private static final Map<Long, Job> JOBS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Job> JOBS = new ConcurrentHashMap<>();
+
+    private static final java.util.LinkedHashMap<Long, Job> recent = new java.util.LinkedHashMap<>();
 
     public static Job job(long bookId) {
         return JOBS.get(bookId);
     }
 
+    public static void cancel(long bookId) {
+        Job job = JOBS.get(bookId);
+        if (job != null) job.cancel();
+    }
+
+    static List<Job> active() {
+        List<Job> list = new ArrayList<>(JOBS.values());
+        java.util.Collections.sort(list, (a, b) -> Long.compare(a.bookId, b.bookId));
+        list.addAll(recent.values());
+        return list;
+    }
+
+    public static void choose(android.app.Activity a, Book book, int from, int count) {
+        new android.app.AlertDialog.Builder(a).setTitle(R.string.cache)
+                .setItems(new String[]{a.getString(R.string.normal_cache), a.getString(R.string.slow_cache)}, (d, which) -> {
+                    if (which == 0) startChosen(a, book, from, count, 0);
+                    else chooseInterval(a, book, from, count);
+                }).show();
+    }
+
+    private static void chooseInterval(android.app.Activity a, Book book, int from, int count) {
+        android.widget.EditText input = new android.widget.EditText(a);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setSingleLine(true);
+        input.setText(String.valueOf(App.prefs().getInt("cache_seconds", 5)));
+        input.selectAll();
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(a).setTitle(R.string.cache_interval)
+                .setView(input).setPositiveButton(R.string.ok, null).setNegativeButton(R.string.cancel, null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
+            int seconds;
+            try { seconds = Integer.parseInt(input.getText().toString()); }
+            catch (NumberFormatException e) { seconds = 0; }
+            if (seconds < 1 || seconds > 3600) { input.setError(a.getString(R.string.cache_interval)); return; }
+            App.prefs().edit().putInt("cache_seconds", seconds).apply();
+            startChosen(a, book, from, count, seconds);
+            dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
+    private static void startChosen(Context c, Book book, int from, int count, int seconds) {
+        if (book.local()) return;
+        if (!book.inShelf) {
+            Library.setShelf(book.id, true);
+            book.inShelf = true;
+        }
+        start(c, book.id, from, count, seconds);
+    }
+
     /** @param count number of chapters starting at index from, or -1 for all remaining. */
     public static void start(Context c, long bookId, int from, int count) {
-        Intent i = new Intent(c, DownloadService.class).putExtra("book", bookId).putExtra("from", from).putExtra("count", count);
+        start(c, bookId, from, count, 0);
+    }
+
+    private static void start(Context c, long bookId, int from, int count, int seconds) {
+        Intent i = new Intent(c, DownloadService.class).putExtra("interval", seconds).putExtra("book", bookId).putExtra("from", from).putExtra("count", count);
         if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
         else c.startService(i);
     }
 
     private final ExecutorService jobs = Executors.newSingleThreadExecutor();
-    private final ExecutorService workers = Executors.newFixedThreadPool(WORKERS);
     private final AtomicInteger pending = new AtomicInteger();
     private NotificationManager nm;
     private long lastNotify;
@@ -89,105 +168,100 @@ public class DownloadService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_STOP.equals(intent.getAction())) {
-            for (Job j : JOBS.values()) j.cancelled = true;
+            for (Job j : JOBS.values()) j.cancel();
             if (pending.get() == 0) stopSelf();
             return START_NOT_STICKY;
         }
         final long bookId = intent.getLongExtra("book", -1);
         final int from = intent.getIntExtra("from", 0), count = intent.getIntExtra("count", -1);
+        Book book = Db.book(bookId);
+        if (book == null || book.local() || JOBS.containsKey(bookId)) {
+            if (pending.get() == 0) stopSelf();
+            return START_NOT_STICKY;
+        }
+        final Job job = new Job();
+        job.bookId = bookId;
+        job.title = book.title;
+        job.interval = Math.max(0, Math.min(3600, intent.getIntExtra("interval", 0)));
+        recent.remove(bookId);
+        JOBS.put(bookId, job);
+        Events.post(Events.CACHE, bookId);
         pending.incrementAndGet();
         jobs.execute(() -> {
             try {
-                run(bookId, from, count);
+                RequestPace.install(job::awaitRequest);
+                if (!job.cancelled) run(book, job, from, count);
             } catch (Throwable t) {
                 android.util.Log.e("Download", "job", t);
             } finally {
-                JOBS.remove(bookId);
-                Events.post(Events.CACHE, bookId);
-                if (pending.decrementAndGet() == 0) {
-                    stopForeground(false);
-                    stopSelf();
-                }
+                RequestPace.clear();
+                App.MAIN.post(() -> {
+                    JOBS.remove(bookId, job);
+                    if (job.result == null) job.result = getString(R.string.cache_stopped);
+                    recent.put(bookId, job);
+                    if (recent.size() > 12) recent.remove(recent.keySet().iterator().next());
+                    Events.post(Events.CACHE, bookId);
+                    if (pending.decrementAndGet() == 0) {
+                        stopForeground(true);
+                        stopSelf();
+                    }
+                });
             }
         });
         return START_NOT_STICKY;
     }
 
-    private void run(long bookId, int from, int count) throws InterruptedException {
-        final Book book = Db.book(bookId);
-        if (book == null) return;
-        List<Chapter> all = Db.chapters(bookId);
-        if (all.size() < 3 && !book.linked) {
-            // the list may still be incomplete (opened seconds ago): fetch it first
-            try {
+    private void run(Book book, Job job, int from, int count) throws InterruptedException {
+        int index = Math.max(0, from);
+        long end = count < 0 ? Long.MAX_VALUE : (long) index + count;
+        try {
+            // An existing chapter can lead to its successor even when the contents page is unavailable.
+            if (Db.chapterAt(book.id, 0) == null) {
                 Library.refreshToc(book);
-                all = Db.chapters(bookId);
-            } catch (Exception ignored) {
+                if (Db.chapterAt(book.id, 0) == null) throw new IOException(getString(R.string.cache_incomplete_list));
+            }
+            List<Chapter> known = Db.chapters(book.id);
+            int knownEnd = known.size();
+            for (int i = index; i < known.size() && i < end; i++) {
+                if (!known.get(i).cached) job.total++;
+            }
+            notifyProgress(job, true);
+            while (!job.cancelled && index < end) {
+                Chapter chapter = Db.chapterAt(book.id, index);
+                if (chapter == null) {
+                    // The cache menu can also be opened on the reader's virtual end page.
+                    Chapter last = Db.chapterAt(book.id, index - 1);
+                    if (last == null || !Library.cacheTail(book, last)) break;
+                    chapter = Db.chapterAt(book.id, index);
+                    if (chapter == null) break;
+                }
+                boolean seekNext = index + 1L < end && index + 1 >= knownEnd && Db.chapterAt(book.id, index + 1) == null;
+                boolean needsText = !chapter.cached;
+                if (needsText && index >= knownEnd) job.total++;
+                if (needsText || seekNext) {
+                    job.awaitSlot();
+                    boolean more = true;
+                    if (seekNext) more = Library.cacheTail(book, chapter);
+                    else Library.loadChapter(book, chapter, false);
+                    if (needsText) job.done.incrementAndGet();
+                    notifyProgress(job, false);
+                    if (!more) break;
+                    if (job.interval == 0) Thread.sleep(120);
+                }
+                index++;
+            }
+        } catch (IOException e) {
+            if (!job.cancelled) {
+                job.failed.incrementAndGet();
+                job.blocked = e instanceof FetchError && ((FetchError) e).blocked();
+                job.result = getString(R.string.cache_interrupted, index + 1, job.done.get(), e.getLocalizedMessage());
             }
         }
-        List<Chapter> todo = pick(all, from, count);
-        if (todo.isEmpty()) {
-            App.toast(getString(R.string.nothing_to_cache));
-            return;
-        }
-        App.toast(getString(R.string.caching_started, todo.size()));
-        final Job job = new Job();
-        job.bookId = bookId;
-        job.title = book.title;
-        JOBS.put(bookId, job);
-        // books without a chapter list grow as chapters are read: keep going until nothing new appears
-        for (int round = 0; !todo.isEmpty() && !job.cancelled && round < 20000; round++) {
-            job.total += todo.size();
-            notifyProgress(job, true);
-            batch(book, job, todo);
-            if (!book.linked) break;
-            todo = pick(Db.chapters(bookId), from, count);
-        }
-        int ok = job.done.get() - job.failed.get();
-        Notification n = build(book.title, job.blocked ? getString(R.string.dl_blocked, book.title, ok)
-                : getString(R.string.dl_done, book.title, ok, job.failed.get()), 0, 0, false);
-        nm.notify((int) (1000 + bookId), n);
-    }
-
-    private static List<Chapter> pick(List<Chapter> all, int from, int count) {
-        List<Chapter> todo = new ArrayList<>();
-        int end = count < 0 ? all.size() : Math.min(all.size(), from + count);
-        for (int i = Math.max(0, from); i < end; i++) if (!all.get(i).cached) todo.add(all.get(i));
-        return todo;
-    }
-
-    private void batch(final Book book, final Job job, List<Chapter> todo) throws InterruptedException {
-        final CountDownLatch latch = new CountDownLatch(todo.size());
-        final AtomicInteger streak = new AtomicInteger();
-        for (final Chapter c : todo) {
-            workers.execute(() -> {
-                try {
-                    if (job.cancelled) return;
-                    try {
-                        Library.loadChapter(book, c, false);
-                        streak.set(0);
-                    } catch (Throwable t) {
-                        job.failed.incrementAndGet();
-                        // a verification or "too many requests": every further request deepens the ban
-                        if (t instanceof com.rc.novelreader.net.FetchError && ((com.rc.novelreader.net.FetchError) t).blocked()) {
-                            job.blocked = true;
-                            job.cancelled = true;
-                        }
-                        // the site is refusing us: stop instead of hammering it
-                        if (streak.incrementAndGet() >= 12) job.cancelled = true;
-                    }
-                    job.done.incrementAndGet();
-                    notifyProgress(job, false);
-                    Thread.sleep(120);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } finally {
-                    latch.countDown();
-                }
-            });
-        }
-        latch.await();
-        if (job.failed.get() > 0 && book.linked) job.cancelled = true;
+        if (job.blocked) job.result = getString(R.string.dl_blocked, job.title, job.done.get());
+        else if (job.cancelled) job.result = getString(R.string.cache_stopped) + " · " + getString(R.string.dl_progress, job.done.get(), job.total);
+        else if (job.result == null) job.result = job.done.get() == 0 ? getString(R.string.nothing_to_cache)
+                : getString(R.string.dl_done, job.title, job.done.get(), 0);
+        nm.notify((int) (1000 + job.bookId), build(job.title, job.result, 0, 0, false));
     }
 
     private synchronized void notifyProgress(Job job, boolean force) {
@@ -202,7 +276,7 @@ public class DownloadService extends Service {
     private Notification build(String title, String text, int done, int total, boolean ongoing) {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_book).setContentTitle(title).setContentText(text).setOngoing(ongoing).setOnlyAlertOnce(true);
-        b.setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, ShelfActivity.class), PendingIntent.FLAG_IMMUTABLE));
+        b.setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, CacheJobsActivity.class), PendingIntent.FLAG_IMMUTABLE));
         if (ongoing) {
             b.setProgress(total, done, total == 0);
             PendingIntent stop = PendingIntent.getService(this, 1,
@@ -216,7 +290,7 @@ public class DownloadService extends Service {
 
     @Override
     public void onDestroy() {
-        workers.shutdownNow();
+        for (Job job : JOBS.values()) job.cancel();
         jobs.shutdownNow();
         super.onDestroy();
     }

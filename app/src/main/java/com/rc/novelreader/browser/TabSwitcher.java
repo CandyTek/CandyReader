@@ -3,6 +3,7 @@ package com.rc.novelreader.browser;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
+import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
@@ -185,10 +186,13 @@ final class TabSwitcher {
             dismissGrid();
             a.openTab(null, null, true, false);
         }));
-        actions.addView(a.sheetButton(R.drawable.ic_delete, R.string.close_all_tabs, () -> {
-            dismissGrid();
-            a.closeAllTabs();
-        }));
+        actions.addView(a.sheetButton(R.drawable.ic_delete, R.string.close_all_tabs, () ->
+                new AlertDialog.Builder(a).setMessage(a.getString(R.string.confirm_close_tabs, a.tabs.size()))
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.close_all_tabs, (dialog, which) -> {
+                            dismissGrid();
+                            a.closeAllTabs();
+                        }).show()));
         panel.addView(actions, new LinearLayout.LayoutParams(-1, -2));
 
         grid = panel;
@@ -349,13 +353,15 @@ final class TabSwitcher {
         private ValueAnimator anim;
         private boolean settling;
         private long lastAt;
-        private float lastDx, speed, edgeSpeed;
+        private float lastDx, speed, edgeSpeed, rawPosition;
+        private boolean buttonSwipe;
         private long edgeAt;
         private final Runnable edgeStep = new Runnable() {
             @Override public void run() {
                 if (settling || edgeSpeed == 0) return;
                 long now = android.os.SystemClock.uptimeMillis();
-                pos = clampPosition(pos + edgeSpeed * Math.min(50, now - edgeAt) / 1000f);
+                rawPosition = clampPosition(rawPosition + edgeSpeed * Math.min(50, now - edgeAt) / 1000f);
+                pos = magnet(rawPosition);
                 edgeAt = now;
                 speed = 0;
                 invalidate();
@@ -369,7 +375,7 @@ final class TabSwitcher {
             super(a);
             this.tabs = tabs;
             this.from = from;
-            pos = from;
+            pos = rawPosition = from;
             setClickable(true);
             text.setTextSize(App.dp(13.5f));
             run(0f, 1f, 190, false, null);
@@ -418,10 +424,19 @@ final class TabSwitcher {
             return Math.max(0, Math.min(tabs.size() - 1, value));
         }
 
+        private float magnet(float position) {
+            // Hold the preview still around its center, then ease through the gap to its neighbour.
+            float left = (float) Math.floor(position);
+            float travel = Math.max(0f, Math.min(1f, (position - left - 0.22f) / 0.56f));
+            return left + travel * travel * (3f - 2f * travel);
+        }
+
         void move(float dx, boolean fast, float x) {
             if (settling) return;
             float max = tabs.size() - 1;
-            float to = fast ? clampPosition(pos + (lastDx - dx) / App.dp(44)) : from - dx / restPitch();
+            buttonSwipe = fast;
+            rawPosition = fast ? clampPosition(rawPosition + (lastDx - dx) / App.dp(52)) : from - dx / restPitch();
+            float to = fast ? magnet(rawPosition) : rawPosition;
             lastDx = dx;
             // past the first or the last card the row only gives a little
             if (to < 0) to *= 0.3f;
@@ -452,7 +467,7 @@ final class TabSwitcher {
             // a finger that rested before lifting throws nothing
             if (android.os.SystemClock.uptimeMillis() - lastAt > 120) speed = 0;
             int max = tabs.size() - 1;
-            final int target = cancelled ? from : Math.max(0, Math.min(max, Math.round(pos + speed * 0.16f)));
+            final int target = cancelled ? from : Math.max(0, Math.min(max, Math.round(pos + (buttonSwipe ? 0 : speed * 0.16f))));
             long ms = Math.max(150, Math.min(420, Math.round(140 + 90 * Math.abs(target - pos))));
             run(pos, target, ms, true, () -> {
                 Tab t = tabs.get(target);

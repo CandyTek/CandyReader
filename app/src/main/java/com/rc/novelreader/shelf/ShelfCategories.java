@@ -27,16 +27,28 @@ final class ShelfCategories {
     private int status, rating;
     private LinkedHashMap<Long, String> folders;
 
-    ShelfCategories(Activity activity, Runnable reload) {
+    ShelfCategories(Activity activity, Runnable reload, android.os.Bundle state) {
         a = activity;
         this.reload = reload;
         SharedPreferences prefs = App.prefs();
-        folder = prefs.getLong("shelf_folder", ALL);
-        status = prefs.getInt("shelf_status", ALL);
-        rating = prefs.getInt("shelf_rating", ALL);
+        boolean remember = prefs.getBoolean("shelf_remember", true);
+        folder = remember ? prefs.getLong("shelf_folder", ALL) : ALL;
+        status = remember ? prefs.getInt("shelf_status", ALL) : ALL;
+        rating = remember ? prefs.getInt("shelf_rating", ALL) : ALL;
+        if (state != null) {
+            folder = state.getLong("shelf_folder", folder);
+            status = state.getInt("shelf_status", status);
+            rating = state.getInt("shelf_rating", rating);
+        }
         a.findViewById(R.id.filterFolder).setOnClickListener(v -> chooseFolder(null));
         a.findViewById(R.id.filterStatus).setOnClickListener(v -> chooseStatus());
         a.findViewById(R.id.filterRating).setOnClickListener(v -> chooseRating(null));
+    }
+
+    void saveInstance(android.os.Bundle out) {
+        out.putLong("shelf_folder", folder);
+        out.putInt("shelf_status", status);
+        out.putInt("shelf_rating", rating);
     }
 
     void refresh() {
@@ -92,6 +104,7 @@ final class ShelfCategories {
     }
 
     private void persist() {
+        if (!App.prefs().getBoolean("shelf_remember", true)) return;
         App.prefs().edit().putLong("shelf_folder", folder).putInt("shelf_status", status)
                 .putInt("shelf_rating", rating).apply();
     }

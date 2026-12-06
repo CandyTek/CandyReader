@@ -55,6 +55,8 @@
                 <data android:scheme="file" />
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
             </intent-filter>
         </activity>
 
@@ -92,6 +94,9 @@
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|smallestScreenSize|screenLayout|uiMode"
             android:exported="false"
             android:theme="@style/ReaderTheme" />
+
+        <activity android:name=".reader.PdfBookActivity" android:theme="@style/SettingsTheme" android:exported="false" />
+        <activity android:name=".shelf.CacheJobsActivity" android:label="@string/cache_jobs" android:exported="false" android:theme="@style/SettingsTheme" />
 
         <activity
             android:name=".reader.ReaderBookmarksActivity"

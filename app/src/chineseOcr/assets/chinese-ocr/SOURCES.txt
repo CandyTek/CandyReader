@@ -6,7 +6,9 @@ Original ONNX SHA-256: 5825fc7ebf84ae7a412be049820b4d86d77620f204a041697b0494669
 
 Build-time conversion with pnnx 20261020:
   pnnx model.onnx inputshape=[1,3,48,64] fp16=1
-recognizer.bin and recognizer.param are the .ncnn outputs. characters.txt contains the UTF-8
+recognizer.bin and recognizer.param are the .ncnn outputs. In reshape_82 and reshape_83
+the sequence length is inferred (-1) to also accept PDF text lines at variable widths.
+characters.txt contains the UTF-8
 value of the ONNX "character" metadata entry, in model order. CTC blank has index zero.
 
 Runtime: Tencent ncnn 20261020, BSD 3-Clause. See LICENSE-ncnn.txt and LICENSE-PaddleOCR.txt.
