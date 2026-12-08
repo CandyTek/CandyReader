@@ -30,4 +30,26 @@
         <item>iphone</item>
         <item>custom</item>
     </string-array>
+    <string-array name="web_turn_names" translatable="false">
+        <item>25%</item>
+        <item>50%</item>
+        <item>65%</item>
+        <item>75%</item>
+        <item>80%</item>
+        <item>85%</item>
+        <item>90%</item>
+        <item>95%</item>
+        <item>100%</item>
+    </string-array>
+    <string-array name="web_turn_values" translatable="false">
+        <item>25</item>
+        <item>50</item>
+        <item>65</item>
+        <item>75</item>
+        <item>80</item>
+        <item>85</item>
+        <item>90</item>
+        <item>95</item>
+        <item>100</item>
+    </string-array>
 </resources>

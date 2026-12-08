@@ -108,6 +108,8 @@ public class BrowserActivity extends Activity {
     private Tab cur;
 
     private FrameLayout webHolder, customBox;
+    private WebPaging webPaging;
+    private final WebSpeech webSpeech = new WebSpeech(this);
     private android.widget.Button loadRestored;
     private BookPagePicker picker;
     private final com.rc.novelreader.data.Events.Listener shelfChanges = (type, id) -> {
@@ -183,6 +185,7 @@ public class BrowserActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_browser);
         webHolder = findViewById(R.id.webHolder);
+        webPaging = new WebPaging(this, (FrameLayout) webHolder.getParent());
         loadRestored = new android.widget.Button(this);
         loadRestored.setText(R.string.load_restored);
         loadRestored.setOnClickListener(v -> cur.reload());
@@ -389,9 +392,9 @@ public class BrowserActivity extends Activity {
         if (u != null) {
             if (libraryLink && openLinkInNewTab(cur, u)) return;
             // coming back from the reader to the page it was opened from: no second tab for the same address
-            String key = Urls.normalize(u);
+            String key = Urls.tabKey(u);
             for (Tab t : tabs) {
-                if (!t.incognito && !t.address().isEmpty() && Urls.normalize(t.address()).equals(key)) {
+                if (!t.incognito && !t.address().isEmpty() && Urls.tabKey(t.address()).equals(key)) {
                     if (t != cur) switchTo(t);
                     if (t.deferred) {
                         t.restoreFromCache = false;
@@ -442,6 +445,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onPause() {
         browserResumed = false;
+        webSpeech.stop();
         App.MAIN.removeCallbacks(pageColorCheck);
         unregisterReceiver(networkChanged);
         com.rc.novelreader.data.Events.remove(shelfChanges);
@@ -620,13 +624,27 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ swiping on a web page
 
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        if ((key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN)
+                && canSwipePage() && findBar.getVisibility() != View.VISIBLE
+                && App.prefs().getBoolean("web_volume_turn", false)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN)
+                WebPaging.turn(cur, key == KeyEvent.KEYCODE_VOLUME_UP ? -1 : 1);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     private boolean canSwipePage() {
         return cur != null && cur.web != null && !cur.isHome() && picker == null && customView == null
                 && !urlBox.hasFocus() && !switcher.gridShown() && !switcher.swiping();
     }
 
     private void watchPageSwipe(float x, float y) {
-        if (!canSwipePage() || !inside(cur.web, x, y) || inside(fab, x, y) || inside(exitFull, x, y)) return;
+        if (!canSwipePage() || !inside(cur.web, x, y) || inside(fab, x, y) || inside(exitFull, x, y)
+                || inside(webPaging.controls, x, y)) return;
         android.content.SharedPreferences prefs = App.prefs();
         refreshCandidate = prefs.getBoolean("pull_refresh", false) && !cur.web.canScrollVertically(-1);
         boolean edges = prefs.getBoolean("edge_back", false);
@@ -1080,9 +1098,15 @@ public class BrowserActivity extends Activity {
         }
     }
 
+    private void updatePageButtons() {
+        webPaging.show(cur != null && cur.web != null && !cur.isHome() && !urlBox.hasFocus() && picker == null);
+    }
+
     private void refreshUi() {
         if (cur == null) return;
+        webSpeech.checkDocument(cur);
         if (picker != null && !picker.valid()) picker.close(false);
+        updatePageButtons();
         attach();
         updateChromeColor();
         boolean isHome = cur.isHome();
@@ -1833,7 +1857,7 @@ public class BrowserActivity extends Activity {
         if (!browserResumed || cur == null || cur.web == null || cur.isHome()
                 || !App.prefs().getBoolean("page_colors", false)) return;
         cur.readPageColor();
-        App.MAIN.postDelayed(pageColorCheck, 650);
+        App.MAIN.postDelayed(pageColorCheck, App.prefs().getBoolean("frequent_page_colors", false) ? 180 : 650);
     }
 
     void updateChromeColor() {
@@ -1884,6 +1908,9 @@ public class BrowserActivity extends Activity {
             cur.sniffNow();
         }));
 
+        boolean speaking = webSpeech.active();
+        items.add(new Item(R.drawable.ic_book, speaking ? R.string.web_speak_stop : R.string.web_speak,
+                speaking, any, () -> webSpeech.toggle(cur), R.string.web_speak));
         items.add(new Item(R.drawable.ic_qr, R.string.scan_qr, false, true, this::scan));
         items.add(new Item(R.drawable.ic_book, R.string.reading_view, false, any, () -> ReadingView.open(this, cur)));
         items.add(new Item(R.drawable.ic_incognito, R.string.incognito_tab, false, true, () -> openTab(null, null, true, false)));
@@ -1912,10 +1939,8 @@ public class BrowserActivity extends Activity {
         }));
         final String pageUrl = cur.url;
         boolean marked = AdBlocker.isMarked(pageUrl);
-        items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page, marked, page, () -> {
-            AdBlocker.setMarked(pageUrl, !marked);
-            App.toast(getString(marked ? R.string.ad_page_removed : R.string.ad_page_added));
-        }, R.string.mark_ad_page));
+        items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page,
+                marked, page, () -> AdPageDialog.show(this, pageUrl), R.string.mark_ad_page));
         items.add(new Item(R.drawable.ic_info, R.string.page_info, false, any, this::showPageInfo));
         items.add(new Item(R.drawable.ic_code, R.string.view_source, false, page, this::viewSource));
 
@@ -2521,8 +2546,10 @@ public class BrowserActivity extends Activity {
             picker = new BookPagePicker(this, tab, id, cover, (FrameLayout) webHolder.getParent(),
                     reopen -> {
                         picker = null;
+                        updatePageButtons();
                         if (reopen) showDetectedBook(tab, document, id);
                     });
+            updatePageButtons();
         });
     }
 

@@ -18,25 +18,34 @@ final class ReadingView {
     private ReadingView() {}
 
     static void open(BrowserActivity activity, Tab tab) {
+        readText(activity, tab, (title, text) -> {
+            if (!text.isEmpty()) show(activity, tab, title, text);
+        });
+    }
+
+    interface TextReady { void accept(String title, String text); }
+
+    static void readText(BrowserActivity activity, Tab tab, TextReady ready) {
         if (tab.web == null) return;
         PageResult r = tab.sniffed;
         if (r != null && r.type == PageResult.Type.CHAPTER && !r.chapter.text.isEmpty()
                 && r.chapter.glyphs.isEmpty()) {
-            show(activity, tab, r.chapter.title, r.chapter.text);
+            ready.accept(r.chapter.title, r.chapter.text);
             return;
         }
         if (!tab.web.getSettings().getJavaScriptEnabled()) {
             App.toast(activity.getString(R.string.no_readable_text));
+            ready.accept("", "");
             return;
         }
         int document = tab.pageSeq;
         tab.web.evaluateJavascript("(function(){var elements=document.querySelectorAll('article,main,[role=main]'),"
                 + "best='';for(var i=0;i<elements.length;i++){var s=elements[i].innerText||'';"
-                + "if(s.length>best.length)best=s}return (best||document.body.innerText||'').trim().slice(0,1000000)})()", raw -> {
+                + "if(s.length>best.length)best=s}return (best||(document.body&&document.body.innerText)||'').trim().slice(0,1000000)})()", raw -> {
             if (activity.isDestroyed() || activity.isFinishing() || tab != activity.current() || tab.pageSeq != document) return;
             String text = WebFetcher.decodeJs(raw);
             if (text.trim().isEmpty()) App.toast(activity.getString(R.string.no_readable_text));
-            else show(activity, tab, tab.title, text);
+            ready.accept(tab.title, text.trim().isEmpty() ? "" : text);
         });
     }
 

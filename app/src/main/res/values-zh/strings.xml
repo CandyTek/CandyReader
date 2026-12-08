@@ -756,4 +756,22 @@
     <string name="manage_scripts">管理脚本</string>
     <string name="script_disabled_name">%s&#xFF08;已停用&#xFF09;</string>
     <string name="info_unverified">未能验证此 HTTPS 连接</string>
+    <string name="strict_navigation">跳转严格模式（网页加载后仅允许手动点击跳转）</string>
+    <string name="mute_ad_toasts">关闭广告拦截吐司</string>
+    <string name="frequent_page_colors">更频繁地跟随网页颜色</string>
+    <string name="web_blank_turn">轻点网页上方或下方四分之一区域的空白处翻页</string>
+    <string name="web_volume_turn">音量键翻网页</string>
+    <string name="web_float_turn">显示悬浮上下翻页按钮</string>
+    <string name="web_float_snap">悬浮翻页按钮自动贴边</string>
+    <string name="web_turn_percent">翻页距离&#xFF08;占可见高度的百分比&#xFF09;</string>
+    <string name="web_up">向上翻页</string>
+    <string name="web_down">向下翻页</string>
+    <string name="web_speak">朗读网页</string>
+    <string name="web_speak_stop">停止朗读网页</string>
+    <string name="ad_exact">仅标记此网址</string>
+    <string name="ad_authority">仅标记域名&#xFF08;含端口&#xFF09;</string>
+    <string name="ad_host">仅标记域名&#xFF08;不限端口&#xFF09;</string>
+    <string name="ad_regex">自定义正则表达式</string>
+    <string name="ad_trim">仅保留域名</string>
+    <string name="ad_regex_help">匹配网址中的一段文字&#xFF08;忽略 # 片段&#xFF09;</string>
 </resources>

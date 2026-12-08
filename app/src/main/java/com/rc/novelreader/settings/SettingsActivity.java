@@ -180,10 +180,14 @@ public class SettingsActivity extends Activity {
                 App.toast(getString(R.string.none));
                 return;
             }
+            String[] labels = rules.toArray(new String[0]);
+            if (pages) for (int i = 0; i < labels.length; i++) {
+                labels[i] = com.rc.novelreader.browser.AdPageDialog.label(getActivity(), rules.get(i));
+            }
             final boolean[] keep = new boolean[rules.size()];
             java.util.Arrays.fill(keep, true);
             new AlertDialog.Builder(getActivity()).setTitle(pages ? R.string.keep_marked_pages : R.string.pref_ad_sites_off)
-                    .setMultiChoiceItems(rules.toArray(new CharSequence[0]), keep, (d, which, on) -> keep[which] = on)
+                    .setMultiChoiceItems(labels, keep, (d, which, on) -> keep[which] = on)
                     .setPositiveButton(R.string.ok, (d, w) -> {
                         for (int i = 0; i < keep.length; i++) {
                             if (keep[i]) continue;

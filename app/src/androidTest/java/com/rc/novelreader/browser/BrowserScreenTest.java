@@ -207,6 +207,41 @@ public class BrowserScreenTest {
         }
     }
 
+    @Test(timeout = 40000)
+    public void browserPageTurnsShareTheConfiguredDistance() throws Exception {
+        App.prefs().edit().putBoolean("web_volume_turn", true).putBoolean("web_blank_turn", true)
+                .putBoolean("web_float_turn", true).putString("web_turn_percent", "50").commit();
+        try {
+            open("/links/");
+            Tab tab = Ui.get(browser::current);
+            assertTrue(Ui.waitFor(10000, () -> "Links".equals(tab.title) && !tab.busy()));
+            ArrayBlockingQueue<String> ready = new ArrayBlockingQueue<>(1);
+            Ui.main(() -> tab.web.evaluateJavascript("document.body.innerHTML='';"
+                    + "document.body.style.height='600vh';document.body.style.margin='0';"
+                    + "document.documentElement.style.overflow='auto';document.body.style.overflow='visible';"
+                    + "typeof window.__novelBlankTap", ready::offer));
+            assertEquals("\"function\"", ready.poll(3, TimeUnit.SECONDS));
+            int half = Ui.get(() -> tab.web.getHeight() / 2);
+            tapLink(tab, .85f);
+            assertTrue("blank tap", Ui.waitFor(3000, () -> Math.abs(tab.web.getScrollY() - half) < 6));
+            Ui.main(() -> browser.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,
+                    android.view.KeyEvent.KEYCODE_VOLUME_UP)));
+            assertTrue("volume key", Ui.waitFor(3000, () -> tab.web.getScrollY() < 6));
+            Ui.main(() -> {
+                java.util.ArrayList<View> buttons = new java.util.ArrayList<>();
+                browser.getWindow().getDecorView().findViewsWithText(buttons, browser.getString(R.string.web_down),
+                        View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                assertEquals(1, buttons.size());
+                assertTrue(buttons.get(0).isShown());
+                buttons.get(0).performClick();
+            });
+            assertTrue("floating button", Ui.waitFor(3000, () -> Math.abs(tab.web.getScrollY() - half) < 6));
+        } finally {
+            App.prefs().edit().remove("web_volume_turn").remove("web_blank_turn")
+                    .remove("web_float_turn").remove("web_turn_percent").commit();
+        }
+    }
+
     private void tabGesture(long down, int action, float x, float y) {
         Ui.main(() -> {
             MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);

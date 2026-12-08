@@ -85,6 +85,17 @@ public final class Urls {
         return h + p + (q.isEmpty() ? "" : "?" + q);
     }
 
+    /** Pages on different ports must stay distinct when selecting an existing browser tab. */
+    public static String tabKey(String address) {
+        try {
+            URL url = new URL(address);
+            int port = url.getPort() < 0 ? url.getDefaultPort() : url.getPort();
+            return port + "|" + normalize(address);
+        } catch (java.net.MalformedURLException e) {
+            return normalize(address);
+        }
+    }
+
     /** Registrable domain approximation: example.com, example.com.cn, or the IP itself. */
     public static String registrable(String host) {
         if (host == null) return "";

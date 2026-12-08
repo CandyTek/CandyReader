@@ -56,6 +56,12 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   Back, the Home button or tapping below the suggestions dismisses the panel. The manager is also available in Settings.
   On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
   has the page looked at now. Browser settings can hide both reading buttons while keeping manual detection in the tools menu.
+- **Page controls** - enable faster color matching under the page-color setting. Turn pages with the volume
+  keys, draggable up/down buttons, or a tap on blank space in the top or bottom quarter of the page
+  (requires JavaScript). Choose the distance as a percentage of the visible height and optionally snap
+  the buttons to the nearest side. “Read web page aloud” speaks the current article with Android speech.
+- **Mark as ad page** - block one address, the host at its current port, the host on every port, or URLs
+  matching a custom regular expression. Manage saved rules in ad-blocking settings.
 - **Start page** - home favorites, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
   Long-press a link, start-page tile or address-bar result to open it in a new, incognito or background tab,
   copy its address or name, bookmark it, or add it to home favorites. On address-bar results you can also

@@ -30,7 +30,7 @@ public final class AdBlocker {
     private static volatile String cosmeticJs = "";
     private static final Set<String> siteOff = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static volatile boolean enabled = true, cosmetic = true, strict = true;
-    private static volatile Set<String> markedPages = Collections.emptySet();
+    private static volatile AdPageRules markedPages = new AdPageRules(Collections.emptySet());
     private static volatile boolean blockPopups;
 
     private static final Pattern AD_PATH = Pattern.compile(
@@ -130,31 +130,37 @@ public final class AdBlocker {
     }
 
     /** Re-reads the switches from preferences. */
-    public static void reload() {
+    public static synchronized void reload() {
         SharedPreferences p = App.prefs();
         enabled = p.getBoolean("adblock", true);
         cosmetic = p.getBoolean("cosmetic", true);
         strict = p.getBoolean("aggressive", true);
         blockPopups = p.getBoolean("block_popups", false);
-        markedPages = p.getStringSet("marked_ad_pages", Collections.emptySet());
+        markedPages = new AdPageRules(p.getStringSet("marked_ad_pages", Collections.emptySet()));
     }
 
     public static Set<String> markedPages() {
-        return new java.util.TreeSet<>(markedPages);
+        return new java.util.TreeSet<>(markedPages.entries);
     }
 
     static boolean isMarked(String url) {
-        return !markedPages.isEmpty() && url != null && markedPages.contains(Urls.stripFragment(url));
+        return matchingRule(url) != null;
+    }
+
+    static String matchingRule(String url) {
+        return markedPages.match(url);
     }
 
     public static synchronized void setMarked(String url, boolean marked) {
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return;
-        Set<String> next = new HashSet<>(markedPages);
-        String address = Urls.stripFragment(url);
+        boolean exact = url.startsWith("https://") || url.startsWith("http://");
+        if (!exact && !url.startsWith(AdPageRules.HOST) && !url.startsWith(AdPageRules.PORT)
+                && !url.startsWith(AdPageRules.REGEX)) return;
+        Set<String> next = new HashSet<>(markedPages.entries);
+        String address = exact ? Urls.stripFragment(url) : url;
         if (marked) next.add(address);
         else next.remove(address);
         App.prefs().edit().putStringSet("marked_ad_pages", next).apply();
-        markedPages = next;
+        markedPages = new AdPageRules(next);
     }
 
     static boolean blocksPopups(String pageHost) {

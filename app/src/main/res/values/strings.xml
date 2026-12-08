@@ -762,4 +762,22 @@
     <string name="manage_scripts">Manage scripts</string>
     <string name="script_disabled_name">%s (disabled)</string>
     <string name="info_unverified">HTTPS connection could not be verified</string>
+    <string name="strict_navigation">Block automatic navigation after page load</string>
+    <string name="mute_ad_toasts">Mute ad blocking messages</string>
+    <string name="frequent_page_colors">Update page colors more often</string>
+    <string name="web_blank_turn">Tap blank areas in the top or bottom quarter to turn pages</string>
+    <string name="web_volume_turn">Turn web pages with volume keys</string>
+    <string name="web_float_turn">Show floating page-turn buttons</string>
+    <string name="web_float_snap">Snap page-turn buttons to the nearest edge</string>
+    <string name="web_turn_percent">Page turn distance (% of visible height)</string>
+    <string name="web_up">Page up</string>
+    <string name="web_down">Page down</string>
+    <string name="web_speak">Read web page aloud</string>
+    <string name="web_speak_stop">Stop reading aloud</string>
+    <string name="ad_exact">This URL only</string>
+    <string name="ad_authority">This host and port</string>
+    <string name="ad_host">This host on all ports</string>
+    <string name="ad_regex">Custom regular expression</string>
+    <string name="ad_trim">Keep domain only</string>
+    <string name="ad_regex_help">Match part of a URL (excluding the fragment)</string>
 </resources>

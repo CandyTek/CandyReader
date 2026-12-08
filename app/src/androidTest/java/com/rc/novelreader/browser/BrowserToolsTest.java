@@ -101,6 +101,7 @@ public class BrowserToolsTest {
                 Ui.main(tab::applyImages);
                 assertFalse(Ui.get(() -> tab.web.getSettings().getBlockNetworkImage()));
                 int[] xy = new int[2];
+                int refreshDrag = App.dp(PageSwipeIndicator.Action.REFRESH.thresholdDp + 18);
                 Ui.main(() -> tab.web.getLocationOnScreen(xy));
                 int before = site.hits("/links/");
                 View indicator = a.findViewById(R.id.pageSwipeIndicator);
@@ -118,7 +119,7 @@ public class BrowserToolsTest {
 
                 Ui.get(() -> {
                     long down = touch(a, MotionEvent.ACTION_DOWN, x, y, SystemClock.uptimeMillis());
-                    touch(a, MotionEvent.ACTION_MOVE, x, y + App.dp(106), down);
+                    touch(a, MotionEvent.ACTION_MOVE, x, y + refreshDrag, down);
                     assertTrue(indicator.isShown());
                     assertFalse(tab.busy());
                     touch(a, MotionEvent.ACTION_MOVE, x, y + App.dp(36), down);
@@ -131,9 +132,9 @@ public class BrowserToolsTest {
 
                 Ui.get(() -> {
                     long down = touch(a, MotionEvent.ACTION_DOWN, x, y, SystemClock.uptimeMillis());
-                    touch(a, MotionEvent.ACTION_MOVE, x, y + App.dp(106), down);
+                    touch(a, MotionEvent.ACTION_MOVE, x, y + refreshDrag, down);
                     assertFalse(tab.busy());
-                    touch(a, MotionEvent.ACTION_UP, x, y + App.dp(106), down);
+                    touch(a, MotionEvent.ACTION_UP, x, y + refreshDrag, down);
                     assertTrue(tab.busy());
                     return null;
                 });

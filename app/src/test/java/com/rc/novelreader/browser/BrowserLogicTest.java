@@ -12,6 +12,14 @@ import java.util.Set;
 
 /** The pure parts of the browser: block-list parsing and user-script matching. */
 public class BrowserLogicTest {
+    @Test public void tabLookupDistinguishesPortsAndRecognizesTheDefaultPort() {
+        String address = "https://story.invalid/books/";
+        assertEquals(com.rc.novelreader.util.Urls.tabKey(address),
+                com.rc.novelreader.util.Urls.tabKey("https://story.invalid:443/books/"));
+        assertFalse(com.rc.novelreader.util.Urls.tabKey(address).equals(
+                com.rc.novelreader.util.Urls.tabKey("https://story.invalid:8443/books/")));
+    }
+
     @Test
     public void blockListFormatsAreUnderstood() {
         String list = "# a hosts file\n"

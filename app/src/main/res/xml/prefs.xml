@@ -27,9 +27,18 @@
             android:defaultValue="paged" android:summary="%s"
             android:entries="@array/tools_layout_names" android:entryValues="@array/tools_layout_values" />
         <SwitchPreference android:key="edge_back" android:title="@string/edge_back" android:defaultValue="false" />
+        <SwitchPreference android:key="strict_navigation" android:title="@string/strict_navigation" android:defaultValue="false" />
+        <SwitchPreference android:key="mute_ad_toasts" android:title="@string/mute_ad_toasts" android:defaultValue="false" />
         <SwitchPreference android:key="pull_refresh" android:title="@string/pull_refresh" android:defaultValue="false" />
         <SwitchPreference android:key="last_tab_to_shelf" android:title="@string/last_tab_to_shelf" android:defaultValue="false" />
         <SwitchPreference android:key="page_colors" android:title="@string/page_colors" android:defaultValue="false" />
+        <SwitchPreference android:key="frequent_page_colors" android:title="@string/frequent_page_colors" android:defaultValue="false" android:dependency="page_colors" />
+        <SwitchPreference android:key="web_blank_turn" android:title="@string/web_blank_turn" android:defaultValue="false" />
+        <SwitchPreference android:key="web_volume_turn" android:title="@string/web_volume_turn" android:defaultValue="false" />
+        <SwitchPreference android:key="web_float_turn" android:title="@string/web_float_turn" android:defaultValue="false" />
+        <SwitchPreference android:key="web_float_snap" android:title="@string/web_float_snap" android:defaultValue="true" android:dependency="web_float_turn" />
+        <ListPreference android:key="web_turn_percent" android:title="@string/web_turn_percent" android:defaultValue="90"
+            android:summary="%s" android:entries="@array/web_turn_names" android:entryValues="@array/web_turn_values" />
         <SwitchPreference android:key="hide_sniff_buttons" android:title="@string/hide_sniff_buttons"
             android:summary="@string/hide_sniff_help" android:defaultValue="false" />
         <Preference

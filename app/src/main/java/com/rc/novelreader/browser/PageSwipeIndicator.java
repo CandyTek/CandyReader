@@ -16,7 +16,7 @@ import com.rc.novelreader.R;
 
 public final class PageSwipeIndicator extends View {
     enum Action {
-        BACK(R.drawable.ic_back, 64), FORWARD(R.drawable.ic_forward, 64), REFRESH(R.drawable.ic_refresh, 88);
+        BACK(R.drawable.ic_back, 64), FORWARD(R.drawable.ic_forward, 64), REFRESH(R.drawable.ic_refresh, 136);
 
         final int icon, thresholdDp;
 

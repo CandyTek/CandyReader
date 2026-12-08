@@ -332,6 +332,11 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 - Tabs report changes through `a.onTabChanged(tab)`; `refreshUi()` redraws all chrome from the current tab and
   is called very often (every progress tick), so keep it cheap. The bookmark star is cached in
   `starUrl`/`starOn`; set `starUrl = null` after changing bookmarks, `homeDirty = true` to rebuild the start page.
+- `AdPageRules` keeps existing exact addresses and distinguishes host with effective port, host on all ports,
+  and regular expressions. Navigation and subresource checks share an immutable compiled snapshot.
+- `WebPaging` uses the visible page height for volume keys, floating controls and blank-area taps.
+  Blank-area detection runs in the displayed document. `WebSpeech` uses the same text extraction as
+  `ReadingView` and releases the system speech engine when the document changes or the browser pauses.
 - The progress line is shown while `Tab.busy()`, i.e. from the moment a page is asked for (`Tab.begin`, or the
   engine reporting progress under 100), not from `onPageStarted`, which only comes once the server has
   answered; the shown value never drops under `FIRST_PROGRESS`. Reload through `Tab.reload()`, stop through
@@ -346,7 +351,7 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   reloads when shown, so the tabs passed on the way must not be activated.
 - On a web page, `edge_back` enables left-edge Back and right-edge Forward when forward history exists.
   `pull_refresh` needs a drag that starts at the top. After the drag has chosen a direction,
-  `PageSwipeIndicator` follows its distance. The action is ready at 64dp for navigation or 88dp for refresh,
+  `PageSwipeIndicator` follows its distance. The action is ready at 64dp for navigation or 136dp for refresh,
   and runs on release while ready. Retreating below the threshold, a second finger, or a touch cancellation
   cancels the action. With Android gesture navigation, the browser's edge touch areas extend inward past the
   system back gesture inset.

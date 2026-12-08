@@ -95,6 +95,7 @@ final class Tab {
 
     volatile String pageHost = "";
     volatile int blocked;
+    private boolean pageFinished;
     boolean loading, cosmeticInjected;
     Boolean desktopOverride;
     private boolean desktopScale;
@@ -276,6 +277,7 @@ final class Tab {
         s.setTextZoom(p.getInt("text_zoom", 100));
         applyImages();
         applySite(address());
+        configurePageTaps();
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(p.getBoolean("cookies", true));
         cm.setAcceptThirdPartyCookies(web, p.getBoolean("third_party_cookies", false));
@@ -363,7 +365,12 @@ final class Tab {
     }
 
     /** Shows the progress bar from the moment a page is asked for, not from the moment it answers. */
+    private boolean strictNavigation() {
+        return pageFinished && App.prefs().getBoolean("strict_navigation", false);
+    }
+
     void begin() {
+        pageFinished = false;
         starting = true;
         progress = FIRST_PROGRESS;
         a.onTabChanged(this);
@@ -454,7 +461,17 @@ final class Tab {
         readingDestination = next;
     }
 
+    private boolean tapsInstalled;
+
+    private void configurePageTaps() {
+        if (!web.getSettings().getJavaScriptEnabled()) return;
+        boolean enabled = App.prefs().getBoolean("web_blank_turn", false);
+        if (enabled || tapsInstalled) WebPaging.configureTaps(web, enabled);
+        tapsInstalled = enabled;
+    }
+
     private void inject() {
+        configurePageTaps();
         if (desktopMode()) web.evaluateJavascript(DESKTOP_VIEWPORT, null);
         if (a.current() == this) a.schedulePageColor();
         String js = AdBlocker.cosmeticScript(pageHost);
@@ -478,6 +495,10 @@ final class Tab {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, String u) {
             if (view.getHitTestResult() != null && view.getHitTestResult().getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE) setCacheOnly(false);
+            if (strictNavigation()) {
+                WebView.HitTestResult tap = view.getHitTestResult();
+                if (tap == null || !u.equals(tap.getExtra())) return true;
+            }
             // Android 6 supplies only a URL. Look for a tapped anchor before taking over navigation.
             String from = view.getUrl();
             if (from != null && AdBlocker.isOn(Urls.host(from)) && AdBlocker.isMarked(u)) {
@@ -496,6 +517,7 @@ final class Tab {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             final String u = request.getUrl().toString();
+            if (request.isForMainFrame() && strictNavigation() && !request.hasGesture()) return true;
             if (!u.startsWith("http://") && !u.startsWith("https://")) {
                 if (u.startsWith("content:")) return true;
                 if (isDocumentFile(u)) return !request.isForMainFrame();
@@ -509,7 +531,7 @@ final class Tab {
             String cur = view.getUrl();
             final String real = hijackedFrom(view, request, u, cur);
             if (real != null) {
-                App.toast(a.getString(R.string.blocked_hijack, Urls.host(u)));
+                if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_hijack, Urls.host(u)));
                 blocked++;
                 a.onTabChanged(Tab.this);
                 view.post(() -> {
@@ -521,7 +543,7 @@ final class Tab {
                 return true;
             }
             if (cur != null && AdBlocker.shouldBlockNavigation(u, cur, request.hasGesture(), request.isRedirect())) {
-                App.toast(a.getString(R.string.blocked_redirect, Urls.host(u)));
+                if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_redirect, Urls.host(u)));
                 blocked++;
                 a.onTabChanged(Tab.this);
                 return true;
@@ -542,6 +564,7 @@ final class Tab {
 
         @Override
         public void onPageStarted(WebView view, String u, Bitmap favicon) {
+            pageFinished = false;
             pageColor = 0;
             hideReadButton = hideDiscovery = onShelf = false;
             u = pageAddress(u);
@@ -580,6 +603,7 @@ final class Tab {
 
         @Override
         public void onPageFinished(WebView view, String u) {
+            pageFinished = u != null && u.equals(view.getUrl());
             loading = starting = false;
             if (bypassUaCache) {
                 bypassUaCache = false;
@@ -757,7 +781,7 @@ final class Tab {
                             || (from != null && AdBlocker.isOn(Urls.host(from)) && (AdBlocker.isMarked(u) || AdBlocker.isAdHost(Urls.host(u))
                             || (AdBlocker.isStrict(Urls.host(from)) && !Urls.sameSite(u, from))));
                     if (ad) {
-                        App.toast(a.getString(R.string.blocked_popup));
+                        if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_popup));
                         blocked++;
                         a.onTabChanged(Tab.this);
                     } else if (!linksInNewTabs() && App.prefs().getBoolean("new_window_same_tab", false)) load(u);
@@ -923,7 +947,7 @@ final class Tab {
         heldNavigation = null;
         if (held == null || web == null) return;
         if (novel) {
-            App.toast(a.getString(R.string.blocked_redirect, Urls.host(held)));
+            if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_redirect, Urls.host(held)));
             blocked++;
             a.onTabChanged(this);
         } else load(held);
