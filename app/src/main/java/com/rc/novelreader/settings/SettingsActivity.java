@@ -58,13 +58,26 @@ public class SettingsActivity extends Activity {
             if (!App.prefs().contains("image_mode")) App.prefs().edit().putString("image_mode",
                     App.prefs().getBoolean("block_images", false) ? "none" : "all").apply();
             addPreferencesFromResource(R.xml.prefs);
+            Preference distance = findPreference("reader_distance");
+            distance.setSummary(App.prefs().getString("reader_distance", "1"));
+            distance.setOnPreferenceChangeListener((pref, value) -> {
+                try {
+                    if (Integer.parseInt(value.toString()) > 0) {
+                        pref.setSummary(value.toString());
+                        return true;
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+                App.toast(getString(R.string.reader_distance_invalid));
+                return false;
+            });
             if (BuildConfig.DEBUG) {
                 ListPreference opening = new ListPreference(getActivity());
                 opening.setKey("debug_book_opening");
                 opening.setTitle(R.string.book_opening_style);
                 opening.setDialogTitle(R.string.book_opening_style);
                 opening.setEntries(R.array.book_opening_names);
-                opening.setEntryValues(new String[]{"original", "dissolve", "lift", "spine"});
+                opening.setEntryValues(new String[]{"original", "dissolve", "lift", "spine", "replica180", "replica90"});
                 opening.setDefaultValue("original");
                 opening.setSummary("%s");
                 ((PreferenceCategory) findPreference("shelf_settings")).addPreference(opening);

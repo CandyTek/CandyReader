@@ -416,6 +416,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 - The reader menu can seek within the current layout by spread, or by viewport in scroll mode.
   The last scroll target aligns the chapter end with the bottom of the viewport. Seeking does not request a neighbour.
 - The debug shelf animation chooser and its overrides in `BookOpening` are gated by `BuildConfig.DEBUG`.
+  `HingedOpening` transforms the live reader and projects the two faces of the cover in a sibling view.
+  The expanding page's clip belongs to the reader alone so the cover's corners can extend past the paper.
 - Settings are static fields of `ReaderPrefs`; change one, then call `ReaderActivity.changed()` (save,
   re-typeset keeping the position, window flags). Themes are addressed by key ("b0".."b4" flat, "a<file>" papers, "c..."
   the user's), never by index.
@@ -561,8 +563,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   `seekAfter` waits for that answer instead of asking the site a second time.
 - Reading mode reuses what the browser has: `Library.openFromChapter` stores the sniffed text also for a
   chapter that is already listed but not cached (`keepText`), and `openFromDetail` completes a partial list
-  from the page at hand (`refreshToc(b, have)`) instead of fetching page one again. The first page of a
-  chapter split over pages is still fetched again by the loader.
+  from the page at hand (`refreshToc(b, have)`) instead of fetching page one again. Each page of a split
+  chapter is stored separately. Its continuation URL becomes a reader entry without fetching its text.
 - The reader's connection test (`ReaderSheets.netTest`, "More") asks Bing and Google for one page each on
   the user's tap. The two addresses are the owner's request and a diagnostic only; they must never feed
   sniffing or fetching decisions.
@@ -591,8 +593,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
     (`RENDER_NO_HELP`, in memory), a 404/410 or an error page is taken from the plain answer: the
     once-a-minute retry costs one request instead of two. A page with an error status that is plainly the
     chapter is taken from the plain answer too.
-  - `PageFetcher.offer` hands the page the browser shows to the fetch that follows (reading mode on a chapter
-    split over pages); `Library.loadChapter(force)` drops it (`forget`).
+  - `Library.insertContinuation` records the preceding page ID so a manual catalogue refresh preserves
+    discovered pages and their cached text.
   - `Library.loadChapter` holds a lock per chapter (reader and caching job share one fetch) and
     `Library.refreshToc` one per book, a second caller within 5 s taking the first one's answer (a book
     opened from its page was read twice: background completion and the reader finding no chapters).
@@ -668,7 +670,7 @@ not block the domain (covered by `BrowserLogicTest`).
 | `app_update` (**on** by default, see "App update") | one request to api.github.com on a launcher start, at most once a day | "Check for a new version now" in the settings |
 
 Still automatic because the book cannot be read without them: the contents fetch when a legacy book has no chapters,
-continuation pages of a split chapter, and the WebView retry in `PageFetcher` when
+and the WebView retry in `PageFetcher` when
 plain HTTP yields nothing usable. Whole-book caching is user-started and sequential. Slow mode lets the user choose the request interval.
 
 ### App update (owner's request, 2026-11-25)

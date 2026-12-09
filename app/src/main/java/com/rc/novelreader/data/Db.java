@@ -30,7 +30,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     Db(Context c) {
-        super(c, "novel.db", null, 6);
+        super(c, "novel.db", null, 7);
     }
 
     @Override
@@ -46,7 +46,7 @@ public final class Db extends SQLiteOpenHelper {
                 + " curOffset INTEGER DEFAULT 0, chapterCount INTEGER DEFAULT 0, newCount INTEGER DEFAULT 0, lastChapter TEXT,"
                 + " lastCheckAt INTEGER DEFAULT 0, updatedAt INTEGER DEFAULT 0)");
         db.execSQL("CREATE TABLE chapters(id INTEGER PRIMARY KEY AUTOINCREMENT, bookId INTEGER, idx INTEGER, title TEXT,"
-                + " url TEXT, urlKey TEXT, cached INTEGER DEFAULT 0)");
+                + " url TEXT, urlKey TEXT, cached INTEGER DEFAULT 0, continuationOf INTEGER DEFAULT 0)");
         db.execSQL("CREATE INDEX ch_book ON chapters(bookId, idx)");
         db.execSQL("CREATE INDEX ch_key ON chapters(urlKey)");
         db.execSQL("CREATE TABLE history(id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, title TEXT, time INTEGER,"
@@ -81,6 +81,7 @@ public final class Db extends SQLiteOpenHelper {
                     + " AND NOT EXISTS(SELECT 1 FROM chapters WHERE bookId=books.id AND url=books.detailUrl)");
         }
         if (oldV < 6 && newV >= 6) db.execSQL(HOME_FAVORITES);
+        if (oldV < 7 && newV >= 7) db.execSQL("ALTER TABLE chapters ADD COLUMN continuationOf INTEGER DEFAULT 0");
     }
 
     private static void addDiscovery(SQLiteDatabase db) {

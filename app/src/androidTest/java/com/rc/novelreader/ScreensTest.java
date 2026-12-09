@@ -5,8 +5,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
+import android.preference.EditTextPreference;
+import android.preference.PreferenceScreen;
 
 import com.rc.novelreader.browser.LibraryActivity;
 import com.rc.novelreader.data.Book;
@@ -31,6 +34,32 @@ import java.nio.charset.StandardCharsets;
 
 /** Every other screen: opens with nothing in the app and with a lot in it, and survives being turned. */
 public class ScreensTest {
+    @Test public void preloadDistanceCanBeTypedBeyondTen() {
+        App.prefs().edit().putBoolean("preload_chapters", true).commit();
+        SettingsActivity settings = Ui.launch(SettingsActivity.class);
+        try {
+            Ui.get(() -> {
+                SettingsActivity.Prefs prefs = (SettingsActivity.Prefs) settings.getFragmentManager()
+                        .findFragmentById(android.R.id.content);
+                EditTextPreference distance = (EditTextPreference) prefs.findPreference("reader_distance");
+                PreferenceScreen screen = prefs.getPreferenceScreen();
+                android.widget.ListAdapter items = screen.getRootAdapter();
+                int index = 0;
+                while (index < items.getCount() && items.getItem(index) != distance) index++;
+                assertTrue(index < items.getCount());
+                android.widget.ListView list = settings.findViewById(android.R.id.list);
+                screen.onItemClick(list, null, index, index);
+                distance.getEditText().setText("25");
+                ((AlertDialog) distance.getDialog()).getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                return null;
+            });
+            assertTrue(Ui.waitFor(2000, () -> "25".equals(App.prefs().getString("reader_distance", ""))));
+        } finally {
+            Ui.finish(settings);
+            App.prefs().edit().remove("reader_distance").remove("preload_chapters").commit();
+        }
+    }
+
     @After
     public void clean() {
         for (Book b : Db.books(null, null)) Library.deleteBook(b.id);

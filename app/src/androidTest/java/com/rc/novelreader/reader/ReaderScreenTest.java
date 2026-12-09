@@ -68,38 +68,7 @@ public class ReaderScreenTest {
         return Ui.waitFor(ms, () -> !reader.page.isLoading());
     }
 
-    @Test public void shelfOpeningCandidatesReachTheReaderAndReleaseTheCover() throws Exception {
-        long id = book();
-        com.rc.novelreader.shelf.ShelfActivity shelf = Ui.launch(com.rc.novelreader.shelf.ShelfActivity.class);
-        android.widget.GridView grid = shelf.findViewById(R.id.grid);
-        try {
-            assertTrue(Ui.waitFor(5000, () -> grid.getChildCount() == 1));
-            for (String style : new String[]{"dissolve", "lift", "spine"}) {
-                App.prefs().edit().putString("debug_book_opening", style).commit();
-                android.app.Instrumentation.ActivityMonitor monitor =
-                        SuiteRunner.I.addMonitor(ReaderActivity.class.getName(), null, false);
-                try {
-                    Ui.main(() -> grid.performItemClick(grid.getChildAt(0), 0, id));
-                    reader = (ReaderActivity) monitor.waitForActivityWithTimeout(6000);
-                    assertNotNull(style, reader);
-                    assertTrue(settled(10000));
-                    assertTrue(style, Ui.waitFor(3000, () -> {
-                        android.widget.FrameLayout root = reader.findViewById(android.R.id.content);
-                        return root.getChildCount() == 1 && root.getClipBounds() == null && reader.page.isShown();
-                    }));
-                    Ui.finish(reader);
-                    reader = null;
-                } finally {
-                    SuiteRunner.I.removeMonitor(monitor);
-                }
-            }
-        } finally {
-            App.prefs().edit().remove("debug_book_opening").commit();
-            Ui.finish(shelf);
-        }
-    }
-
-    @Test public void readingEntryCachesBothPagesBeforeRegisteringTheNextChapter() throws Exception {
+    @Test public void readingEntryLoadsEachPageOnlyWhenRequested() throws Exception {
         PageResult profile = App.SNIFFER.analyzeReadingPage(site.url("/serial/"),
                 "<h1>山风</h1><a href='first'>开始阅读</a><a href='2.html'>第二章</a>");
         long id = Library.openFromReadingEntry(profile);
@@ -107,11 +76,37 @@ public class ReaderScreenTest {
         assertTrue(Ui.waitFor(15000, () -> Db.book(id).chapterCount == 2));
         String saved = Library.cachedText(Db.chapters(id).get(0));
         assertTrue(saved.contains(MiniSite.paragraph(810000)));
-        assertTrue(saved.contains(MiniSite.paragraph(820000)));
-        assertEquals(site.url("/serial/2.html"), Db.chapters(id).get(1).url);
+        assertTrue(!saved.contains(MiniSite.paragraph(820000)));
+        assertEquals(site.url("/serial/rest"), Db.chapters(id).get(1).url);
+        assertEquals(0, site.hits("/serial/rest"));
+        Ui.main(() -> reader.page.open(1, 0));
+        assertTrue(Ui.waitFor(15000, () -> Db.book(id).chapterCount == 3));
+        assertTrue(Library.cachedText(Db.chapters(id).get(1)).contains(MiniSite.paragraph(820000)));
+        assertEquals(Db.chapters(id).get(0).title, Db.chapters(id).get(1).title);
+        assertEquals(site.url("/serial/2.html"), Db.chapters(id).get(2).url);
         assertEquals(1, site.hits("/serial/first"));
         assertEquals(1, site.hits("/serial/rest"));
         assertEquals(0, site.hits("/serial/2.html"));
+    }
+
+    @Test public void catalogueRefreshKeepsAnInsertedPageAndTheSavedPosition() throws Exception {
+        PageResult catalogue = new PageResult();
+        catalogue.type = PageResult.Type.DETAIL;
+        catalogue.url = site.url("/serial/");
+        catalogue.book.title = "山风";
+        catalogue.toc.add(new PageResult.ChapterRef("第一章", site.url("/serial/first")));
+        catalogue.toc.add(new PageResult.ChapterRef("第二章", site.url("/serial/2.html")));
+        long id = Library.openFromDetail(catalogue);
+        Library.saveProgress(id, 1, 99);
+        Library.loadChapter(Db.book(id), Db.chapterAt(id, 0), false);
+        long pageId = Db.chapterAt(id, 1).id;
+        assertEquals(site.url("/serial/rest"), Db.chapterAt(id, 1).url);
+        assertEquals(0, site.hits("/serial/rest"));
+        assertEquals(2, Db.book(id).curIdx);
+        assertEquals(id, Library.openFromDetail(catalogue));
+        assertEquals(pageId, Db.chapterAt(id, 1).id);
+        assertEquals(site.url("/serial/2.html"), Db.chapterAt(id, 2).url);
+        assertEquals(99, Db.book(id).curOffset);
     }
 
     @Test(timeout = 110000)

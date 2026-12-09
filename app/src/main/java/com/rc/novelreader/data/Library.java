@@ -280,7 +280,7 @@ public final class Library {
         List<Chapter> existing = Db.chapters(b.id);
         int idx = existing.size();
         long chId = Db.insertChapter(b.id, idx, cc.title, r.url, chKey);
-        if (!cc.nextInChapter) {
+        if (!cc.errorPage) {
             try {
                 write(file(b.id, chId), GlyphImages.store(b.id, cc, r.url));
                 ContentValues v = new ContentValues();
@@ -288,10 +288,7 @@ public final class Library {
                 Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(chId)});
             } catch (IOException ignored) {
             }
-            if (cc.nextUrl != null) appendLinked(b.id, chId, cc.nextUrl);
-        } else if (!cc.errorPage) {
-            // the loader has to walk the chapter's pages: it starts from this one instead of fetching it again
-            PageFetcher.offer(r);
+            registerNext(b, chId, cc, false);
         }
         b.curIdx = idx;
         b.curOffset = 0;
@@ -302,8 +299,7 @@ public final class Library {
 
     /**
      * The page open in the browser is this chapter, and the reader is about to show it: its text is stored, so
-     * the site is not asked for the same page a second time. A chapter split over pages is left to the loader,
-     * which is handed this first page.
+     * the site is not asked for the same page a second time. Each continuation gets its own row.
      * @return true when the text was stored
      */
     private static boolean keepText(Chapter c, PageResult r) {
@@ -324,10 +320,6 @@ public final class Library {
             }
             return false;
         }
-        if (cc.nextInChapter) {
-            PageFetcher.offer(r);
-            return false;
-        }
         try {
             write(file(c.bookId, c.id), GlyphImages.store(c.bookId, cc, r.url));
         } catch (IOException e) {
@@ -340,7 +332,7 @@ public final class Library {
         if (c.title.isEmpty() && !t.isEmpty()) v.put("title", t);
         Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
         Book b = Db.book(c.bookId);
-        if (b != null && b.linked && cc.nextUrl != null) appendLinked(b.id, c.id, cc.nextUrl);
+        if (b != null) registerNext(b, c.id, cc, false);
         if (v.containsKey("title")) Events.post(Events.BOOK, c.bookId);
         return true;
     }
@@ -370,6 +362,33 @@ public final class Library {
         if (b.cover.isEmpty()) b.cover = info.cover;
         if (b.intro.isEmpty()) b.intro = info.intro;
         if ((b.title.isEmpty() || b.title.equals(Urls.host(b.detailUrl)) || b.linked) && !info.title.isEmpty()) b.title = info.title;
+    }
+
+    private static void registerNext(Book book, long sourceId, ChapterContent page, boolean verifyTail) {
+        if (page.nextUrl == null) return;
+        if (page.nextInChapter) insertContinuation(book.id, sourceId, page.nextUrl);
+        else if (book.linked || verifyTail) appendLinked(book.id, sourceId, page.nextUrl, verifyTail);
+    }
+
+    /** A catalogue usually lists only the first web page of a chapter. */
+    private static synchronized void insertContinuation(long bookId, long sourceId, String url) {
+        SQLiteDatabase db = Db.get();
+        String key = Urls.normalize(url);
+        db.beginTransaction();
+        try {
+            Chapter source = Db.chapter(sourceId);
+            if (source == null || source.bookId != bookId || Db.count(
+                    "SELECT COUNT(*) FROM chapters WHERE bookId=? AND urlKey=?", String.valueOf(bookId), key) > 0) return;
+            db.execSQL("UPDATE chapters SET idx=idx+1 WHERE bookId=? AND idx>?", new Object[]{bookId, source.idx});
+            long id = Db.insertChapter(bookId, source.idx + 1, "", url, key);
+            db.execSQL("UPDATE chapters SET continuationOf=? WHERE id=?", new Object[]{sourceId, id});
+            db.execSQL("UPDATE books SET chapterCount=chapterCount+1,curIdx=curIdx+(curIdx>?) WHERE id=?",
+                    new Object[]{source.idx, bookId});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        Events.post(Events.BOOK, bookId);
     }
 
     /** Register a successor only while its source row is still the tail of a linked book. */
@@ -595,6 +614,31 @@ public final class Library {
         return out;
     }
 
+    /** Keep discovered pages with their source when the user refreshes a catalogue. */
+    private static List<ChapterRef> includeContinuations(long bookId, List<ChapterRef> catalogue, Map<String, Chapter> saved) {
+        Map<Long, ChapterRef> following = new HashMap<>();
+        try (android.database.Cursor rows = Db.get().rawQuery(
+                "SELECT continuationOf,title,url FROM chapters WHERE bookId=? AND continuationOf>0 ORDER BY idx",
+                new String[]{String.valueOf(bookId)})) {
+            while (rows.moveToNext()) following.put(rows.getLong(0), new ChapterRef(rows.getString(1), rows.getString(2)));
+        }
+        if (following.isEmpty()) return catalogue;
+        Set<String> seen = new HashSet<>();
+        for (ChapterRef entry : catalogue) seen.add(Urls.normalize(entry.url));
+        List<ChapterRef> result = new ArrayList<>();
+        for (ChapterRef entry : catalogue) {
+            result.add(entry);
+            Chapter at = saved.get(Urls.normalize(entry.url));
+            while (at != null) {
+                ChapterRef next = following.get(at.id);
+                if (next == null || !seen.add(Urls.normalize(next.url))) break;
+                result.add(next);
+                at = saved.get(Urls.normalize(next.url));
+            }
+        }
+        return result;
+    }
+
     private static int firstNumber(List<ChapterRef> page) {
         for (ChapterRef c : page) {
             int n = Texts.chapterNumber(c.title);
@@ -626,6 +670,7 @@ public final class Library {
             String curTitle = current == null ? "" : Texts.bare(current.title);
             Set<Long> kept = new HashSet<>();
             int idx = 0;
+            list = includeContinuations(b.id, list, byKey);
             for (ChapterRef ref : list) {
                 String key = Urls.normalize(ref.url);
                 Chapter c = byKey.get(key);
@@ -724,12 +769,9 @@ public final class Library {
 
     private static String fetchChapter(final Book b, final Chapter c, boolean force, final Soon soon, final File f, boolean verifyTail) throws IOException {
 
-        StringBuilder text = new StringBuilder();
-        String title = null, url = c.url, referer = Texts.or(b.tocUrl, b.detailUrl), nextChapter = null;
+        String referer = Texts.or(b.tocUrl, b.detailUrl);
         Chapter previous = c.idx > 0 ? Db.chapterAt(b.id, c.idx - 1) : null;
         if (previous != null) referer = previous.url;
-        Set<String> seen = new HashSet<>();
-        seen.add(Urls.normalize(url));
         // a book without a chapter list learns of the next chapter only from the last one's page
         boolean needNext = verifyTail || b.linked && c.idx == Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(b.id)) - 1;
         final boolean[] told = {false};
@@ -755,31 +797,13 @@ public final class Library {
             c.cached = true;
             soon.onText(first);
         };
-        for (int page = 0; page < 40; page++) {
-            PageResult r = PageFetcher.fetch(url, referer, true, needNext, page == 0 ? early : null, verifyTail || force && needNext);
-            ChapterContent cc = r.chapter;
-            // The site's "not found" or "try again" page is not the chapter, and half a chapter is not one either:
-            // nothing is stored, so the same address is simply asked again next time.
-            if (cc != null && cc.errorPage) throw new FetchError(FetchError.ERROR_PAGE, 0, cc.title);
-            if (cc == null) {
-                if (page == 0) throw new FetchError(FetchError.NO_TEXT, 0, null);
-                break;
-            }
-            if ((verifyTail || force && needNext) && cc.nextHijacked) throw new FetchError(FetchError.OFFSITE, 0, "");
-            String t = ContentCleaner.stripPageMark(cc.title);
-            if (page > 0 && title != null && !title.isEmpty() && !t.isEmpty() && !Texts.bare(t).equals(Texts.bare(title))) {
-                nextChapter = url; // that was already the next chapter, not a continuation page
-                break;
-            }
-            if (page == 0) title = t;
-            if (text.length() > 0) text.append('\n');
-            text.append(GlyphImages.store(b.id, cc, r.url));
-            nextChapter = cc.nextInChapter ? null : cc.nextUrl;
-            if (!cc.nextInChapter || cc.nextUrl == null || !seen.add(Urls.normalize(cc.nextUrl))) break;
-            referer = url;
-            url = cc.nextUrl;
-        }
-        String body = text.toString();
+        PageResult r = PageFetcher.fetch(c.url, referer, true, needNext, early, verifyTail || force && needNext);
+        ChapterContent cc = r.chapter;
+        if (cc == null) throw new FetchError(FetchError.NO_TEXT, 0, null);
+        if (cc.errorPage) throw new FetchError(FetchError.ERROR_PAGE, 0, cc.title);
+        if ((verifyTail || force && needNext) && cc.nextHijacked) throw new FetchError(FetchError.OFFSITE, 0, "");
+        String title = ContentCleaner.stripPageMark(cc.title);
+        String body = GlyphImages.store(b.id, cc, r.url);
         if (Texts.wlen(body) < 2) throw new FetchError(FetchError.NO_TEXT, 0, null);
         write(f, body);
         ContentValues v = new ContentValues();
@@ -794,7 +818,7 @@ public final class Library {
         }
         Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
         c.cached = true;
-        if ((verifyTail || b.linked) && nextChapter != null) appendLinked(b.id, c.id, nextChapter, verifyTail);
+        registerNext(b, c.id, cc, verifyTail);
         return body;
     }
 

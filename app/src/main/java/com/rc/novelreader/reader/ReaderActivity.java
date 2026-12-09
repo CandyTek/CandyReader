@@ -631,11 +631,12 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         if (!inFront) return;
         if (opened && mayAutoRetry() && !page.isError() && !page.isLoading()) {
             int center = page.currentIdx();
-            for (int distance = 1; distance <= preloadDistance; distance++) {
+            int radius = Math.min(preloadDistance, Math.max(center, chapters.size() - 1 - center));
+            for (int distance = 1; distance <= radius; distance++) {
                 if (preloadAt(center + distance, false) || preloadAt(center - distance, false)) return;
             }
             if (App.prefs().getBoolean("auto_retry", true)) {
-                for (int distance = 1; distance <= preloadDistance; distance++) {
+                for (int distance = 1; distance <= radius; distance++) {
                     if (preloadAt(center + distance, true) || preloadAt(center - distance, true)) return;
                 }
             }

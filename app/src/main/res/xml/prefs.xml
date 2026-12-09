@@ -208,9 +208,8 @@
             android:key="preload_chapters"
             android:summary="@string/pref_preload_sum"
             android:title="@string/pref_preload" />
-        <ListPreference android:key="reader_distance" android:defaultValue="1" android:dependency="preload_chapters"
-            android:title="@string/reader_distance" android:summary="%s"
-            android:entries="@array/reader_distance_labels" android:entryValues="@array/reader_distance_values" />
+        <EditTextPreference android:key="reader_distance" android:defaultValue="1" android:dependency="preload_chapters"
+            android:title="@string/reader_distance" android:inputType="number" android:singleLine="true" />
         <ListPreference android:key="reader_interval" android:defaultValue="60"
             android:title="@string/reader_interval" android:summary="%s"
             android:entries="@array/reader_interval_labels" android:entryValues="@array/reader_interval_values" />

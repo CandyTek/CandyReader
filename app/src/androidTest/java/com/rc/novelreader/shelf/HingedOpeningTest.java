@@ -1,0 +1,118 @@
+package com.rc.novelreader.shelf;
+
+import android.app.Instrumentation.ActivityMonitor;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.GridView;
+
+import com.rc.novelreader.App;
+import com.rc.novelreader.R;
+import com.rc.novelreader.data.Book;
+import com.rc.novelreader.data.Library;
+import com.rc.novelreader.net.PageFetcher;
+import com.rc.novelreader.reader.PageView;
+import com.rc.novelreader.reader.ReaderActivity;
+import com.rc.novelreader.testing.MiniSite;
+import com.rc.novelreader.testing.SuiteRunner;
+import com.rc.novelreader.testing.Ui;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+public class HingedOpeningTest {
+    @Test public void shelfOpeningCandidatesReachTheReaderAndReleaseTheCover() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            long id = Library.openFromDetail(PageFetcher.fetch(site.url("/b/"), null, false));
+            Library.setShelf(id, true);
+            ShelfActivity shelf = Ui.launch(ShelfActivity.class);
+            GridView grid = shelf.findViewById(R.id.grid);
+            try {
+                assertTrue(Ui.waitFor(5000, () -> grid.getChildCount() == 1));
+                for (String style : new String[]{"dissolve", "lift", "spine", "replica180", "replica90"}) {
+                    App.prefs().edit().putString("debug_book_opening", style).commit();
+                    ActivityMonitor monitor = SuiteRunner.I.addMonitor(ReaderActivity.class.getName(), null, false);
+                    ReaderActivity reader = null;
+                    try {
+                        Ui.main(() -> grid.performItemClick(grid.getChildAt(0), 0, id));
+                        reader = (ReaderActivity) monitor.waitForActivityWithTimeout(6000);
+                        assertNotNull(style, reader);
+                        FrameLayout root = reader.findViewById(android.R.id.content);
+                        PageView page = reader.findViewById(R.id.page);
+                        assertTrue(style, Ui.waitFor(10000, () -> {
+                            View content = root.getChildAt(0);
+                            return root.getChildCount() == 1 && root.getClipBounds() == null && page.isShown()
+                                    && !page.isLoading() && !page.isError()
+                                    && content.getScaleX() == 1 && content.getScaleY() == 1 && content.getClipBounds() == null
+                                    && content.getTranslationX() == 0 && content.getTranslationY() == 0;
+                        }));
+                    } finally {
+                        Ui.finish(reader);
+                        SuiteRunner.I.removeMonitor(monitor);
+                    }
+                }
+            } finally {
+                App.prefs().edit().remove("debug_book_opening").commit();
+                Ui.finish(shelf);
+                Library.deleteBook(id);
+            }
+        }
+    }
+
+    @Test public void solidCoverProjectsOutsideTheGrowingPageAndTurnsOver() {
+        Ui.get(() -> {
+            int width = 360, height = 600;
+            for (String style : new String[]{"spine", "replica90", "replica180"}) {
+                View page = new View(App.I);
+                page.layout(0, 0, width, height);
+                HingedOpening cover = new HingedOpening(App.I, page, new Book(), new int[]{100, 200, 150, 200}, style, () -> {});
+                cover.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+                cover.layout(0, 0, width, height);
+                Bitmap image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(image);
+                float t = "replica180".equals(style) ? .25f : .5f;
+                cover.position(t);
+                cover.draw(canvas);
+                assertTrue(page.getScaleX() > .25f && page.getScaleX() < 1);
+                assertEquals(page.getScaleX(), page.getScaleY(), .001f);
+                // Above the flat paper the hinge stays clear, but the free corner must be visible and solid.
+                float[] hinge = {0, 0};
+                page.getMatrix().mapPoints(hinge);
+                int row = Math.round(hinge[1]) - 4;
+                assertEquals(0, Color.alpha(image.getPixel(Math.round(hinge[0]), row)));
+                assertTrue(style, opaquePixelsOnRow(image, row) > 10);
+                image.eraseColor(Color.TRANSPARENT);
+                cover.position("replica180".equals(style) ? .55f : .75f);
+                cover.draw(canvas);
+                // A corner pinned to the screen just touches its border. An overhanging cover crosses it.
+                assertTrue(style + " above viewport", opaquePixelsOnRow(image, 0) > 2);
+                assertTrue(style + " below viewport", opaquePixelsOnRow(image, height - 1) > 2);
+                if ("replica180".equals(style)) {
+                    image.eraseColor(Color.TRANSPARENT);
+                    cover.position(.75f);
+                    cover.draw(canvas);
+                    hinge[0] = hinge[1] = 0;
+                    page.getMatrix().mapPoints(hinge);
+                    assertEquals(255, Color.alpha(image.getPixel((int) hinge[0] - 12, height / 2)));
+                    assertEquals(0, Color.alpha(image.getPixel((int) hinge[0] + 12, height / 2)));
+                }
+                image.recycle();
+            }
+            return null;
+        });
+    }
+
+    private static int opaquePixelsOnRow(Bitmap image, int row) {
+        int count = 0;
+        for (int x = 0; x < image.getWidth(); x++) {
+            if (Color.alpha(image.getPixel(x, row)) == 255) count++;
+        }
+        return count;
+    }
+}

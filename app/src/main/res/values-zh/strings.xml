@@ -188,6 +188,8 @@
         <item>封面渐隐</item>
         <item>向上揭幕</item>
         <item>沿书脊展开</item>
+        <item>复刻开书 · 180°</item>
+        <item>复刻开书 · 90°</item>
     </string-array>
 
     <string name="channel_download">章节缓存</string>
@@ -784,8 +786,8 @@
     <string name="ad_regex">自定义正则表达式</string>
     <string name="ad_trim">仅保留域名</string>
     <string name="ad_regex_help">匹配网址中的一段文字&#xFF08;忽略 # 片段&#xFF09;</string>
+    <string name="reader_distance_invalid">请输入 1 到 2147483647 之间的整数。</string>
     <string name="reader_distance">前后各预加载章节数</string>
-    <string-array name="reader_distance_labels"><item>1章</item><item>2章</item><item>3章</item><item>4章</item><item>5章</item><item>6章</item><item>7章</item><item>8章</item><item>9章</item><item>10章</item></string-array>
     <string name="reader_interval">预加载和自动重试间隔</string>
     <string-array name="reader_interval_labels"><item>30秒</item><item>60秒</item><item>90秒</item><item>120秒</item><item>150秒</item><item>180秒</item><item>210秒</item><item>240秒</item><item>270秒</item><item>300秒</item></string-array>
 </resources>

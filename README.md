@@ -162,8 +162,10 @@ background browser, retry after an ad, looking for the next chapter) and the sec
 waits until it is there instead of skipping it. A chapter that fails says why in plain words with the
 technical detail underneath, and has Retry and Open in browser on the page itself, so they turn and scroll
 with it and are also there when it is the next chapter showing under the one being read. As long as you
-keep reading, “Automatically retry failed chapters” retries after the configured interval. Optional
-preloading shares this interval (30 seconds to 5 minutes, default 1 minute). Choose 1 to 10 chapters
+keep reading, “Automatically retry failed chapters” retries after the configured interval.
+Each web page of a split chapter has its own reader entry and cached text, even when several pages share
+a title. Opening a page saves its continuation address. Optional
+preloading shares the retry interval (30 seconds to 5 minutes, default 1 minute). Enter the number of chapters
 in each direction. The reader requests one at a time and manual turns are immediate. A site's
 error page (HTTP error status, or a "not found / try again / loading" page in the reader's template) is
 never stored as a chapter.
@@ -277,7 +279,7 @@ in that sheet to pick its replacement on the page. The browser marks books alrea
 Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
 the discovered profile, or the current reading chapter when the book has no known profile.
 
-The shelf menu opens reader bookmarks, update checks and the cache queue. Sort sits alongside the three filters. The shelf settings control remembering filters and the cover-opening animation. Debug builds also offer three opening styles to try alongside the original. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
+The shelf menu opens reader bookmarks, update checks and the cache queue. Sort sits alongside the three filters. The shelf settings control remembering filters and the cover-opening animation. Debug builds include a dissolve, a lift, and three hinged openings. The 90° and 180° variants turn a solid cover as the reader grows from its shelf position. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
 each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
 Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
 each book closure. Tap a bookmark or a history entry to return to its chapter and text offset.

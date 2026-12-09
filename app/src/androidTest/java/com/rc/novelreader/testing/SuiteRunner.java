@@ -38,6 +38,7 @@ public class SuiteRunner extends Instrumentation {
             "com.rc.novelreader.data.DbTest",
             "com.rc.novelreader.reader.ReadingPlacesTest",
             "com.rc.novelreader.shelf.ShelfScrollTest",
+            "com.rc.novelreader.shelf.HingedOpeningTest",
             "com.rc.novelreader.data.LibraryTest",
             "com.rc.novelreader.data.LinkedIdentityTest",
             "com.rc.novelreader.data.LocalBooksTest",
