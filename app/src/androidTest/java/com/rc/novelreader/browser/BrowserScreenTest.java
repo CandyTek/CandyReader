@@ -79,7 +79,7 @@ public class BrowserScreenTest {
 
     @Test(timeout = 45000)
     public void visitingAProfileEnrichesOnlyInANormalTab() throws Exception {
-        PageResult seed = PageFetcher.fetch(site.url("/b/5.html"), null, false);
+        PageResult seed = PageFetcher.fetch(site.url("/b/1.html"), null, false);
         seed.chapter.bookTitle = "临时书名";
         long id = Library.openFromChapter(seed)[0];
         Library.setShelf(id, true);
@@ -93,9 +93,10 @@ public class BrowserScreenTest {
             assertEquals("临时书名", Db.book(id).title);
             Ui.main(() -> browser.openTab(site.url("/b/?normal"), browser.current(), false, false));
             assertTrue(sniffedAs(PageResult.Type.DETAIL, 10000));
-            assertTrue(Ui.waitFor(10000, () -> Db.book(id).chapterCount == 12));
+            assertTrue(Ui.waitFor(10000, () -> Db.book(id).title.equals("万古剑神")));
+            assertEquals(2, Db.book(id).chapterCount);
             assertEquals("万古剑神", Db.book(id).title);
-            assertEquals(4, Db.book(id).curIdx);
+            assertEquals(0, Db.book(id).curIdx);
             assertEquals(31, Db.book(id).curOffset);
             assertEquals(0, site.hits("/b/5.html"));
             assertEquals(0, site.hits("/b/6.html"));
@@ -105,7 +106,7 @@ public class BrowserScreenTest {
     }
 
     @Test(timeout = 45000)
-    public void followingTheProfileCatalogueCanVerifyAnOldBookWithoutAnExtraRequest() throws Exception {
+    public void followingTheProfileCatalogueDoesNotImportItsChapterList() throws Exception {
         PageResult seed = PageFetcher.fetch(site.url("/b/7.html"), null, false);
         seed.chapter.tocUrl = seed.chapter.detailUrl = null;
         seed.chapter.bookTitle = "未识别";
@@ -118,12 +119,10 @@ public class BrowserScreenTest {
             assertEquals(0, site.hits("/b/"));
             assertEquals("未识别", Db.book(id).title);
             Ui.main(() -> browser.current().web.evaluateJavascript("document.querySelector('a').click()", null));
-            assertTrue(Ui.waitFor(12000, () -> Db.book(id).chapterCount == 12));
-            assertEquals("渡河记", Db.book(id).title);
-            assertEquals("江客", Db.book(id).author);
-            assertEquals(site.url("/profile/river"), Db.book(id).detailUrl);
-            assertEquals(site.url("/river-cover.jpg"), Db.book(id).cover);
-            assertEquals(6, Db.book(id).curIdx);
+            assertTrue(Ui.waitFor(12000, () -> site.url("/b/").equals(browser.current().address())
+                    && browser.current().sniffed != null));
+            assertEquals(2, Db.book(id).chapterCount);
+            assertEquals(0, Db.book(id).curIdx);
             assertEquals(1, site.hits("/b/"));
             assertEquals(0, site.hits("/river-cover.jpg"));
         } finally {
@@ -465,7 +464,8 @@ public class BrowserScreenTest {
 
         Ui.main(() -> browser.current().load(site.url("/b/")));
         assertTrue("the contents page was not recognised", sniffedAs(PageResult.Type.DETAIL, 30000));
-        assertEquals(site.chapters, (int) Ui.get(() -> browser.current().sniffed.toc.size()));
+        assertEquals(0, (int) Ui.get(() -> browser.current().sniffed.toc.size()));
+        assertEquals(site.url("/b/1.html"), Ui.get(() -> browser.current().sniffed.bookEntryUrls.get(0)));
 
         Ui.main(() -> browser.current().load(site.url("/portal/")));
         Ui.waitFor(15000, () -> !browser.current().busy() && browser.current().address().contains("/portal/"));

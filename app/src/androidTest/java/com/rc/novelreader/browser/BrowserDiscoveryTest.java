@@ -91,8 +91,10 @@ public class BrowserDiscoveryTest {
         assertTrue(Ui.waitFor(5000, () -> browser.current().onShelf));
         Book book = Db.books("inShelf=1", "id").get(0);
         assertEquals("更新书名", book.title);
-        assertEquals("第一章 修订", Db.chapters(book.id).get(0).title);
-        String insert = "var el=document.createElement('%s');el.style.cssText='position:fixed;inset:0;width:100%%;height:100%%;z-index:2147483647';%s;document.body.appendChild(el)";
+        assertEquals(1, Db.chapters(book.id).size());
+        assertEquals(site.url("/b/1.html"), Db.chapters(book.id).get(0).url);
+        // A full-screen fixed image matches the browser's click-hijacker filter.
+        String insert = "var el=document.createElement('%s');el.style.cssText='position:fixed;left:35%%;top:35%%;width:30%%;height:30%%;z-index:10';%s;document.body.appendChild(el)";
         clickDialog("com.rc.novelreader:id/title");
         js(String.format(java.util.Locale.ROOT, insert, "span", "el.textContent='我选的书名'"));
         tapPageCenter();
@@ -123,7 +125,10 @@ public class BrowserDiscoveryTest {
         browser = Ui.launch(BrowserActivity.class);
         assertTrue(Ui.get(() -> browser.current().deferred && browser.current().web == null));
         assertEquals(site.url("/cacheable/"), Ui.get(() -> browser.current().address()));
-        Ui.main(() -> browser.findViewById(R.id.btnReload).performClick());
+        assertTrue(Ui.waitFor(5000, () ->
+                ((android.widget.ImageView) browser.findViewById(R.id.restoredPreview)).getDrawable() != null));
+        assertEquals(0, site.hits("/cacheable/"));
+        Ui.main(() -> browser.findViewById(R.id.loadRestored).performClick());
         assertTrue(Ui.waitFor(8000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
         assertEquals(0, site.hits("/cacheable/"));
         Ui.main(() -> browser.current().load(site.url("/b/")));

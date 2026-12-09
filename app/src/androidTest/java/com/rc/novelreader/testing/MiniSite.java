@@ -188,9 +188,15 @@ public final class MiniSite implements Closeable {
         Answer a;
         int n = number(path);
         if (path.equals("/cacheable/")) return html("<title>Saved locally</title><p>Cache fixture</p>");
+        if (path.equals("/serial/first") || path.equals("/serial/rest")) {
+            boolean first = path.endsWith("/first");
+            String page = chapterPage("/serial/", "山风", 1, 2, paragraphs(first ? 810 : 820, 8), "utf-8", false);
+            if (first) page = page.replace("</body>", "<a href='/serial/rest'>下一页</a></body>");
+            return html(page);
+        }
         if (path.equals("/profile/river")) return html("<meta property='og:novel:book_name' content='渡河记'>"
                 + "<meta property='og:image' content='/river-cover.jpg'><h1>渡河记</h1><p>作者:江客</p>"
-                + "<div class='intro'>" + paragraph(12) + "</div><a href='/b/'>全部章节</a>");
+                + "<div class='intro'>" + paragraph(12) + "</div><a href='/b/'>全部章节</a><a href='/b/1.html'>开始阅读</a>");
         if (path.startsWith("/parts/") && n >= 1 && n <= 3) {
             String nav = (n > 1 ? "<a href='" + (n - 1) + ".html'>上一页</a>" : "")
                     + (n < 3 ? "<a href='" + (n + 1) + ".html'>下一页</a>" : "");
@@ -201,7 +207,8 @@ public final class MiniSite implements Closeable {
             return html(chapterPage("/shared/", "山间来信", n, 12, paragraphs(n, 12), "utf-8", true)
                     .replace("href=\"/shared/\"", "href=\"/works/71\""));
         }
-        if (path.equals("/b/")) return html(contents("/b/", "万古剑神", chapters));
+        if (path.equals("/b/")) return html(contents("/b/", "万古剑神", chapters).replace("</body>",
+                "<a href='/b/1.html'>开始阅读</a></body>"));
         if (path.startsWith("/b/") && n >= 1 && n <= chapters) {
             if (broken.contains(n)) {
                 a = html(errorPage());

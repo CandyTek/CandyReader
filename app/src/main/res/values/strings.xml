@@ -182,6 +182,16 @@
     <string name="caching_started">Caching %d chapters in the background</string>
     <string name="nothing_to_cache">Everything here is already cached</string>
     <string name="chapter_of">%1$d/%2$d</string>
+    <string name="within_chapter">This chapter</string>
+    <string name="go_to_chapter_page">Go to page in chapter</string>
+    <string name="chapter_page_range">Enter a page from 1 to %1$d</string>
+    <string name="book_opening_style">Book opening animation (debug)</string>
+    <string-array name="book_opening_names">
+        <item>Original cover turn</item>
+        <item>Cover dissolve</item>
+        <item>Lift the cover</item>
+        <item>Open at the spine</item>
+    </string-array>
 
     <!-- download -->
     <string name="channel_download">Chapter caching</string>
@@ -217,11 +227,11 @@
     <string name="pref_auto_check_sum">Re-reads every book’s contents page when the bookshelf opens, at most every 2 hours. Off: only the refresh button checks</string>
     <string name="pref_check_end">Check for new chapters at the last page</string>
     <string name="pref_check_end_sum">Re-reads the contents page when you reach the end of the last chapter</string>
-    <string name="pref_auto_retry">Retry a failed chapter every minute</string>
-    <string name="pref_auto_retry_sum">While you are reading, a chapter that did not load is asked for again once a minute until it does. Off: only when you tap Retry</string>
+    <string name="pref_auto_retry">Automatically retry failed chapters</string>
+    <string name="pref_auto_retry_sum">Retry while reading at the selected interval. You can also tap Retry.</string>
     <string name="retry_in">Trying again by itself in %d s</string>
     <string name="pref_preload">Preload neighbouring chapters</string>
-    <string name="pref_preload_sum">Downloads the next and previous chapter ahead of time. Off: a chapter is requested when you turn to it</string>
+    <string name="pref_preload_sum">Cache nearby chapters one at a time at the selected interval</string>
     <string name="pref_auto_toc">Fetch contents when opening from a chapter</string>
     <string name="pref_complete_shelf_toc">Fetch remaining contents for shelf books</string>
     <string name="pref_complete_shelf_toc_sum">The open page can update your shelf. Turn this on to also read linked contents pages on the same site and match books by their chapter addresses.</string>
@@ -780,4 +790,10 @@
     <string name="ad_regex">Custom regular expression</string>
     <string name="ad_trim">Keep domain only</string>
     <string name="ad_regex_help">Match part of a URL (excluding the fragment)</string>
+    <string name="reader_distance">Chapters to preload in each direction</string>
+    <string-array name="reader_distance_labels"><item>1</item><item>2</item><item>3</item><item>4</item><item>5</item><item>6</item><item>7</item><item>8</item><item>9</item><item>10</item></string-array>
+    <string-array name="reader_distance_values"><item>1</item><item>2</item><item>3</item><item>4</item><item>5</item><item>6</item><item>7</item><item>8</item><item>9</item><item>10</item></string-array>
+    <string name="reader_interval">Preload and automatic retry interval</string>
+    <string-array name="reader_interval_labels"><item>30 s</item><item>60 s</item><item>90 s</item><item>120 s</item><item>150 s</item><item>180 s</item><item>210 s</item><item>240 s</item><item>270 s</item><item>300 s</item></string-array>
+    <string-array name="reader_interval_values"><item>30</item><item>60</item><item>90</item><item>120</item><item>150</item><item>180</item><item>210</item><item>240</item><item>270</item><item>300</item></string-array>
 </resources>

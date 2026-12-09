@@ -14,6 +14,36 @@ import org.junit.Test;
 import java.util.List;
 
 public class SnifferTest {
+    @Test public void explicitPageAndChapterLinksChooseTheContinuationEvenWithUnrelatedUrls() {
+        PageResult r = new Sniffer().analyzeReadingPage("https://leaves.example/work/part-a",
+                "<h1>第一章 夜航</h1><article>" + paras(6, "", "<p>", "</p>")
+                        + "</article><a href='part-b'>下一页</a><a href='tomorrow'>下一章</a>");
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals("https://leaves.example/work/part-b", r.chapter.nextUrl);
+        assertTrue(r.chapter.nextInChapter);
+        String nextPageOnly = "<h1>第一章 夜航(1/2)</h1><article>" + paras(6, "", "<p>", "</p>")
+                + "</article><a href='unrelated'>下一页</a>";
+        Sniffer sniffer = new Sniffer();
+        String url = "https://leaves.example/work/part-a";
+        assertTrue(sniffer.analyzeReadingPage(url, nextPageOnly).chapter.nextInChapter);
+        assertFalse(sniffer.analyzeReadingPage(url, nextPageOnly.replace("1/2", "2/2")).chapter.nextInChapter);
+    }
+
+    @Test public void readingEntryIgnoresCatalogueAndUsesOnlyAnUnambiguousButton() {
+        String url = "https://leaves.example/book/";
+        StringBuilder html = new StringBuilder("<h1>夜航</h1><ul>");
+        for (int n = 1; n < 30; n++) html.append("<li><a href='c").append(n).append("'>第").append(n).append("章 山</a></li>");
+        html.append("</ul>");
+        Sniffer sniffer = new Sniffer();
+        assertEquals(PageResult.Type.NONE, sniffer.analyzeReadingPage(url, html.toString()).type);
+        html.append("<button data-url='c1'>开始阅读</button><aside><a href='other'>开始阅读</a></aside>");
+        PageResult page = sniffer.analyzeReadingPage(url, html.toString());
+        assertEquals(PageResult.Type.DETAIL, page.type);
+        assertTrue(page.toc.isEmpty());
+        assertEquals(java.util.Collections.singletonList(url + "c1"), page.bookEntryUrls);
+        assertEquals(PageResult.Type.NONE, sniffer.analyzeReadingPage(url, html + "<a href='c2'>开始阅读</a>").type);
+    }
+
     @Test public void latestChapterPreviewIsDistinguishedFromTheFullList() {
         String head = "<title>渡船最新章节</title><h1>渡船</h1><p>作者:青山客</p>";
         StringBuilder entries = new StringBuilder();

@@ -97,6 +97,38 @@
         android:visibility="gone">
 
         <LinearLayout
+            android:id="@+id/chapterPageRow"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:paddingStart="18dp"
+            android:paddingEnd="8dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:labelFor="@+id/chapterPageSeek"
+                android:text="@string/within_chapter"
+                android:textColor="@color/reader_panel_text"
+                android:textSize="13sp" />
+
+            <SeekBar
+                android:id="@id/chapterPageSeek"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1" />
+
+            <Button
+                android:id="@+id/chapterPageNumber"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:textColor="@color/reader_panel_text"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="48dp"
             android:gravity="center_vertical"

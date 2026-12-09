@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.FrameLayout;
@@ -85,6 +86,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private View topBar, bottomBar, displayPanel, tocPanel;
     private TextView bookTitle, sourceUrl, btnShelf, btnNight, seekTip, tocInfo;
     private SeekBar seek;
+    private SeekBar chapterPageSeek;
+    private TextView chapterPageNumber;
+    private boolean trackingPage;
+    private long trackingChapterId;
     private ListView tocList;
     private BaseAdapter tocAdapter;
     private boolean tocReversed, opened, refreshingToc;
@@ -120,8 +125,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         cover.getLocationOnScreen(xy);
         Intent intent = readerIntent(a, bookId)
                 .putExtra("coverBounds", new int[]{xy[0], xy[1], cover.getWidth(), cover.getHeight()});
-        a.startActivity(intent, android.app.ActivityOptions.makeScaleUpAnimation(cover, 0, 0,
-                cover.getWidth(), cover.getHeight()).toBundle());
+        a.startActivity(intent, com.rc.novelreader.shelf.BookOpening.transition(a, cover).toBundle());
     }
 
     static void startAt(Context context, Chapter chapter, int offset) {
@@ -208,6 +212,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         seekTip = findViewById(R.id.seekTip);
         tocInfo = findViewById(R.id.tocInfo);
         seek = findViewById(R.id.seek);
+        chapterPageSeek = findViewById(R.id.chapterPageSeek);
+        chapterPageNumber = findViewById(R.id.chapterPageNumber);
         tocList = findViewById(R.id.tocList);
 
         page.setHost(this);
@@ -282,6 +288,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private void openAt(int idx, int offset) {
         opened = true;
         page.open(idx, offset);
+        bindChapterPages();
         seek.setMax(Math.max(0, chapters.size() - 1));
         seek.setProgress(idx);
     }
@@ -308,7 +315,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             reprocess();
         }
         // the settings can be opened from the book, so the switch is read on every return
-        page.setAutoRetry(!book.local() && App.prefs().getBoolean("auto_retry", true), getString(R.string.retry_in));
+        interval = Long.parseLong(App.prefs().getString("reader_interval", "60")) * 1000L;
+        preloadDistance = !book.local() && App.prefs().getBoolean("preload_chapters", false)
+                ? Integer.parseInt(App.prefs().getString("reader_distance", "1")) : 0;
+        postponeAutomatic();
+        page.setAutoRetry(!book.local() && App.prefs().getBoolean("auto_retry", true) ? interval : 0, getString(R.string.retry_in));
         applySchedule(false);
         listenForShake(ReaderPrefs.shake);
     }
@@ -318,6 +329,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         if (page != null) page.settleMotion();
         App.MAIN.removeCallbacks(savePosition);
         inFront = false;
+        App.MAIN.removeCallbacks(preload);
         App.prefs().edit().remove("reader_front").apply();
         saveProgress();
         recordClose();
@@ -433,6 +445,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private void load(final Chapter c, final boolean force, final String keep) {
         // one fetch per chapter at a time; whoever asks second gets the same answer
         if (!loading.add(c.id)) return;
+        if (force || !c.cached) postponeAutomatic();
         final Book b = book;
         App.IO.execute(() -> {
             String text = null;
@@ -476,6 +489,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             App.MAIN.post(() -> {
                 loading.remove(c.id);
                 if (isDestroyed()) return;
+                if (asked[0]) postponeAutomatic();
+                if (body == null && early == null) failedAhead.add(c.id);
+                else failedAhead.remove(c.id);
+                if (FetchError.captcha(err)) needsVerification.add(c.id);
+                else needsVerification.remove(c.id);
                 if (body != null) memory.put(c.id, body);
                 else if (early != null) {
                     // only the search for the next chapter failed: the text stays
@@ -591,11 +609,47 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
      */
     @Override
     public boolean mayAutoRetry() {
-        return inFront && !isDestroyed() && !book.local() && !resting()
+        return loading.isEmpty() && !seeking && android.os.SystemClock.uptimeMillis() >= nextAutomatic
+                && inFront && !isDestroyed() && !book.local() && !resting()
                 && (autoOn || speaker.active() || System.currentTimeMillis() - lastTouch < 600000);
     }
 
     private boolean inFront;
+    private long interval = 60000, nextAutomatic;
+    private int preloadDistance;
+    private final Set<Long> failedAhead = new HashSet<>();
+    private final Set<Long> needsVerification = new HashSet<>();
+    private final Runnable preload = this::preloadOne;
+
+    private void postponeAutomatic() {
+        nextAutomatic = android.os.SystemClock.uptimeMillis() + interval;
+        App.MAIN.removeCallbacks(preload);
+        if (inFront && preloadDistance > 0) App.MAIN.postAtTime(preload, nextAutomatic);
+    }
+
+    private void preloadOne() {
+        if (!inFront) return;
+        if (opened && mayAutoRetry() && !page.isError() && !page.isLoading()) {
+            int center = page.currentIdx();
+            for (int distance = 1; distance <= preloadDistance; distance++) {
+                if (preloadAt(center + distance, false) || preloadAt(center - distance, false)) return;
+            }
+            if (App.prefs().getBoolean("auto_retry", true)) {
+                for (int distance = 1; distance <= preloadDistance; distance++) {
+                    if (preloadAt(center + distance, true) || preloadAt(center - distance, true)) return;
+                }
+            }
+        }
+        App.MAIN.postDelayed(preload, interval);
+    }
+
+    private boolean preloadAt(int idx, boolean retry) {
+        if (idx < 0 || idx >= chapters.size()) return false;
+        Chapter c = chapters.get(idx);
+        if (c.cached || needsVerification.contains(c.id) || failedAhead.contains(c.id) != retry) return false;
+        load(c, false, null);
+        return true;
+    }
 
     private void openWeb(int idx) {
         // from the page after the last chapter: the last chapter's page is where the site would show the way on
@@ -637,6 +691,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     @Override
     public void onPosition(int idx, int pg, int pages, int offset) {
+        bindChapterPages();
         // the page after the last chapter is no place in the book
         if (!inFront || idx >= chapters.size()) return;
         if (!page.isLoading() && !page.isError()) {
@@ -726,6 +781,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             return;
         }
         seeking = true;
+        postponeAutomatic();
         final Book b = book;
         App.IO.execute(() -> {
             Throwable error = null;
@@ -751,6 +807,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             App.MAIN.post(() -> {
                 seeking = false;
                 if (isDestroyed()) return;
+                postponeAutomatic();
                 boolean changed = text != null && !text.equals(memory.get(last.id));
                 if (changed) {
                     memory.put(last.id, text);
@@ -894,7 +951,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     public boolean mayPreload(int idx) {
         if (idx < 0 || idx >= chapters.size()) return false;
         Chapter c = chapters.get(idx);
-        return c.cached || memory.get(c.id) != null || App.prefs().getBoolean("preload_chapters", false);
+        return c.cached || memory.get(c.id) != null;
     }
 
     // ------------------------------------------------------------------ book / chapter list
@@ -1098,6 +1155,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             btnNight.setText(ReaderPrefs.isNight() ? R.string.day : R.string.night);
             topBar.setVisibility(View.VISIBLE);
             bottomBar.setVisibility(View.VISIBLE);
+            bindChapterPages();
             page.setMenuOpen(true);
             showSystemUi(true);
         }
@@ -1144,7 +1202,94 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     private final Runnable hideTip = () -> seekTip.setVisibility(View.GONE);
 
+    private long currentChapterId() {
+        int index = page.currentIdx();
+        return index < chapters.size() ? chapters.get(index).id : -1;
+    }
+
+    private void bindChapterPages() {
+        if (bottomBar.getVisibility() != View.VISIBLE) return;
+        int count = page.chapterPageCount();
+        findViewById(R.id.chapterPageRow).setVisibility(count > 1 ? View.VISIBLE : View.GONE);
+        if (count <= 1 || trackingPage) return;
+        chapterPageSeek.setMax(count - 1);
+        chapterPageSeek.setProgress(page.chapterPage());
+        showPageNumber(chapterPageSeek.getProgress());
+    }
+
+    private void showPageNumber(int index) {
+        chapterPageNumber.setText(getString(R.string.chapter_of, index + 1, chapterPageSeek.getMax() + 1));
+        chapterPageNumber.setContentDescription(getString(R.string.go_to_chapter_page) + " " + chapterPageNumber.getText());
+    }
+
+    private void seekPage(int index) {
+        if (index == page.chapterPage() || index < 0 || index >= page.chapterPageCount()) return;
+        statIdx = -1;
+        page.jumpToChapterPage(index);
+        if (speaker.active()) startSpeech(page.currentOffset());
+    }
+
+    private void enterPageNumber() {
+        long chapter = currentChapterId();
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        input.setText(String.valueOf(page.chapterPage() + 1));
+        input.selectAll();
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(App.dp(24), App.dp(8), App.dp(24), 0);
+        box.addView(input);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.go_to_chapter_page)
+                .setView(box).setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.ok, null).create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (currentChapterId() != chapter || page.chapterPageCount() < 2) {
+                dialog.dismiss();
+                return;
+            }
+            int number = 0;
+            try {
+                number = Integer.parseInt(input.getText().toString());
+            } catch (NumberFormatException ignored) { }
+            if (number < 1 || number > page.chapterPageCount()) {
+                input.setError(getString(R.string.chapter_page_range, page.chapterPageCount()));
+                return;
+            }
+            seekPage(number - 1);
+            dialog.dismiss();
+            hideMenus();
+        }));
+        input.setOnEditorActionListener((v, action, event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_GO) return false;
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            return true;
+        });
+        input.requestFocus();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.show();
+    }
+
     private void setupMenus() {
+        chapterPageNumber.setOnClickListener(v -> enterPageNumber());
+        page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> bindChapterPages());
+        chapterPageSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar bar) {
+                trackingChapterId = currentChapterId();
+                trackingPage = true;
+            }
+
+            public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                if (!user) return;
+                showPageNumber(progress);
+                if (!trackingPage) seekPage(progress); // keyboard and accessibility actions
+            }
+
+            public void onStopTrackingTouch(SeekBar bar) {
+                trackingPage = false;
+                if (trackingChapterId == currentChapterId()) seekPage(bar.getProgress());
+                bindChapterPages();
+            }
+        });
         findViewById(R.id.btnBack).setOnClickListener(v -> onBackPressed());
         btnShelf.setOnClickListener(v -> {
             Library.setShelf(bookId, true);

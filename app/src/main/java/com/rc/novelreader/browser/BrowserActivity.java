@@ -110,7 +110,7 @@ public class BrowserActivity extends Activity {
     private FrameLayout webHolder, customBox;
     private WebPaging webPaging;
     private final WebSpeech webSpeech = new WebSpeech(this);
-    private android.widget.Button loadRestored;
+    private Tab previewTab;
     private BookPagePicker picker;
     private final com.rc.novelreader.data.Events.Listener shelfChanges = (type, id) -> {
         if (type == com.rc.novelreader.data.Events.SHELF) refreshShelfMark();
@@ -186,9 +186,6 @@ public class BrowserActivity extends Activity {
         setContentView(R.layout.activity_browser);
         webHolder = findViewById(R.id.webHolder);
         webPaging = new WebPaging(this, (FrameLayout) webHolder.getParent());
-        loadRestored = new android.widget.Button(this);
-        loadRestored.setText(R.string.load_restored);
-        loadRestored.setOnClickListener(v -> cur.reload());
         customBox = findViewById(R.id.customBox);
         home = findViewById(R.id.home);
         homeBox = findViewById(R.id.homeBox);
@@ -1083,12 +1080,26 @@ public class BrowserActivity extends Activity {
 
     private void attach() {
         if (cur.deferred) {
-            if (loadRestored.getParent() != webHolder) {
+            if (previewTab != cur) {
+                Tab tab = cur;
+                previewTab = tab;
                 webHolder.removeAllViews();
-                webHolder.addView(loadRestored, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+                View preview = getLayoutInflater().inflate(R.layout.restored_tab, webHolder, false);
+                webHolder.addView(preview);
+                ImageView picture = preview.findViewById(R.id.restoredPreview);
+                preview.findViewById(R.id.loadRestored).setOnClickListener(v -> tab.reload());
+                if (tab.thumb != null) picture.setImageBitmap(tab.thumb);
+                else if (!tab.incognito) App.IO.execute(() -> {
+                    android.graphics.Bitmap saved = TabThumbs.load(tab.id);
+                    App.MAIN.post(() -> {
+                        if (!isDestroyed() && preview.getParent() == webHolder)
+                            picture.setImageBitmap(saved);
+                    });
+                });
             }
             return;
         }
+        previewTab = null;
         if (cur.web == null) {
             if (webHolder.getChildCount() > 0) webHolder.removeAllViews();
         } else if (cur.web.getParent() != webHolder) {
@@ -2512,7 +2523,7 @@ public class BrowserActivity extends Activity {
                     bookId = res[0];
                     idx = (int) res[1];
                 } else {
-                    bookId = Library.openFromDetail(r);
+                    bookId = Library.openFromReadingEntry(r);
                 }
             } catch (Throwable t) {
                 android.util.Log.e("Browser", "open", t);

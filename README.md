@@ -26,6 +26,13 @@ gradlew.bat :app:testDebugUnitTest        # sniffing-engine tests (run on the JV
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
+Debug builds use the public test key in `signing/novel-sniffer-test.p12`.
+Debug builds from different computers can update each other with `adb install -r`.
+Anyone with a copy of the repository can sign a compatible update, so install APKs only from sources you trust.
+A device using a previous signing key needs a backup and a one-time migration.
+
+`:app:assembleRelease` produces an unsigned `NovelSniffer-release.apk` for the owner to sign with their release key.
+
 ## How it works
 
 ### Module 1 - browser and ad blocking (`browser/`)
@@ -44,7 +51,8 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   is on screen and kept per tab, so they cost no request.
 - **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
   loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
-  it from the WebView cache. After a cache miss, tap reload to load the page online.
+  it from the WebView cache. While waiting for a tap, the tab displays its saved preview with a central refresh button.
+  After a cache miss, tap reload to load the page online.
   The app can start in the bookshelf or browser. Back on the first page of a tab opens the browser home
   page. Back again closes it and returns to the most recently viewed tab. On the last home tab,
   Back stays there by default. A browser setting opens the bookshelf instead.
@@ -146,22 +154,24 @@ WebView (`net/WebFetcher`) for pages built by JavaScript or hidden behind inters
 `PageView` typesets chapters itself and renders them as pages (cover / slide / instant turn) or as a
 continuous vertical scroll, keeping the previous and next chapter loaded so turning never waits at a
 chapter boundary. `ReaderActivity` adds the menus: contents drawer (cached chapters highlighted,
-reversible, with a long press on an online chapter to discard later cached chapters and rediscover their links), chapter slider, font size, line spacing, themes with a night toggle, brightness, volume-key
+reversible, with a long press on an online chapter to discard later cached chapters and rediscover their links), chapter slider,
+a separate slider for pages within the open chapter (tap the page count to enter a number), font size, line spacing, themes with a night toggle, brightness, volume-key
 paging, reload chapter, open the original page.
 While a chapter loads the page shows its heading, a spinner, the step the fetch is at (contacting the site,
 background browser, retry after an ad, looking for the next chapter) and the seconds waited; turning on
 waits until it is there instead of skipping it. A chapter that fails says why in plain words with the
 technical detail underneath, and has Retry and Open in browser on the page itself, so they turn and scroll
 with it and are also there when it is the next chapter showing under the one being read. As long as you
-keep reading, a failed chapter is asked for again by itself once a minute until it loads (the page counts
-down; Settings > "Retry a failed chapter every minute" turns it off); a site's
+keep reading, “Automatically retry failed chapters” retries after the configured interval. Optional
+preloading shares this interval (30 seconds to 5 minutes, default 1 minute). Choose 1 to 10 chapters
+in each direction. The reader requests one at a time and manual turns are immediate. A site's
 error page (HTTP error status, or a "not found / try again / loading" page in the reader's template) is
 never stored as a chapter.
 A book without a contents page ends in a page of its own: turning past the last chapter shows the search for
 the next one there, then the chapter, or "this is the last chapter" / why the search failed with the same two
 buttons. The last chapter of such a book is shown as soon as its text is there, while the app is still finding
 out where the book goes on. Entering reading mode on a chapter that is open in the browser uses that page's
-text (and a contents page's list) instead of asking the site for it again. "More" has a connection test that
+text without asking the site for it again. "More" has a connection test that
 asks Bing and Google for one page each, to tell a dead network from a dead site.
 When a site puts a "prove that you are human" check in the way, the app does not keep asking: the chapter's
 page says so and its button opens the site's check in a window over the book. Pass it there and the window
@@ -258,19 +268,16 @@ remembers these choices. Manage folders from the shelf menu to create, rename or
 folder returns its books to Unfiled and preserves their reading progress.
 
 When you visit a novel’s profile in a regular browser tab, the browser can correct the title, author,
-cover and description of an existing shelf book, including a book added from a middle chapter.
-A complete chapter list on the page is merged around the chapters you already have. Cached text, reading
-position, bookmarks and reading history stay attached to their original chapters. A recent-chapters preview
-keeps the existing list in place. If a profile has no identifying chapter link, opening its catalogue lets
-the browser check the chapters and apply the profile’s details. To follow separate and paginated lists
-automatically, enable **Fetch remaining contents for shelf books** in the optional request settings.
+cover and description of an existing shelf book when it recognises the book by its address or the
+chapter linked by its Start reading button. Visiting a page with a list of chapters leaves the book's
+saved chapter list and reading position intact.
 
 Tap the book discovery button to scan the current page again and open its details. Tap the cover or title
 in that sheet to pick its replacement on the page. The browser marks books already on the shelf with a check.
 Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
 the discovered profile, or the current reading chapter when the book has no known profile.
 
-The shelf menu opens reader bookmarks, update checks and the cache queue. Sort sits alongside the three filters. The shelf settings control remembering filters and the cover-opening animation. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
+The shelf menu opens reader bookmarks, update checks and the cache queue. Sort sits alongside the three filters. The shelf settings control remembering filters and the cover-opening animation. Debug builds also offer three opening styles to try alongside the original. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
 each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
 Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
 each book closure. Tap a bookmark or a history entry to return to its chapter and text offset.
@@ -398,9 +405,10 @@ No site is special-cased: built-in rules match page templates by structure only,
 Novel sites often count requests per IP, so by default the app only requests what you ask for: the page you
 browse, the chapter you turn to, a contents page you refresh. Everything else is a switch under
 Settings > "Optional requests to novel sites", off by default: automatic shelf update checks, the check for
-new chapters at the last page, preloading neighbouring chapters, fetching the contents page when a book is
-opened from a chapter page. Covers reuse images already displayed by the browser. The one switch there that is on by default repeats a chapter
-that failed to load once a minute while you are reading. Search suggestions and restoring tabs on start are off by
+new chapters at the last page, and preloading neighbouring chapters. On book pages the browser recognises
+the Start reading button and saves its first chapter address. The reader discovers further chapters as
+it follows the book. A manual contents refresh remains available. Covers reuse images already displayed
+by the browser. Automatic retry is enabled by default while reading. Search suggestions and restoring tabs on start are off by
 default too.
 
 ## Not included

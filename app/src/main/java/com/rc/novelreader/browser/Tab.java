@@ -915,7 +915,7 @@ final class Tab {
                 if (manual) dumpForDebugging(shownUrl, html);
                 PageResult r;
                 try {
-                    r = App.SNIFFER.analyze(shownUrl, html);
+                    r = App.SNIFFER.analyzeReadingPage(shownUrl, html);
                 } catch (Throwable t) {
                     android.util.Log.w("Sniffer", t);
                     r = null;

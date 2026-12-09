@@ -4,7 +4,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
+import android.preference.ListPreference;
 import android.preference.Preference;
+import android.preference.PreferenceCategory;
 import android.preference.PreferenceFragment;
 import android.provider.Settings;
 import android.text.InputType;
@@ -13,6 +15,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.AdBlocker;
 import com.rc.novelreader.browser.BrowserActivity;
@@ -55,6 +58,18 @@ public class SettingsActivity extends Activity {
             if (!App.prefs().contains("image_mode")) App.prefs().edit().putString("image_mode",
                     App.prefs().getBoolean("block_images", false) ? "none" : "all").apply();
             addPreferencesFromResource(R.xml.prefs);
+            if (BuildConfig.DEBUG) {
+                ListPreference opening = new ListPreference(getActivity());
+                opening.setKey("debug_book_opening");
+                opening.setTitle(R.string.book_opening_style);
+                opening.setDialogTitle(R.string.book_opening_style);
+                opening.setEntries(R.array.book_opening_names);
+                opening.setEntryValues(new String[]{"original", "dissolve", "lift", "spine"});
+                opening.setDefaultValue("original");
+                opening.setSummary("%s");
+                ((PreferenceCategory) findPreference("shelf_settings")).addPreference(opening);
+                opening.setDependency("shelf_animation");
+            }
             findPreference("shelf_remember").setOnPreferenceChangeListener((p, value) -> {
                 if (Boolean.FALSE.equals(value)) App.prefs().edit().remove("shelf_folder")
                         .remove("shelf_status").remove("shelf_rating").apply();

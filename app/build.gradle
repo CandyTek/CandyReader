@@ -38,6 +38,16 @@ android {
         }
     }
 
+    signingConfigs {
+        debug {
+            storeFile rootProject.file('signing/novel-sniffer-test.p12')
+            storeType 'PKCS12'
+            storePassword 'android'
+            keyAlias 'novel-sniffer-test'
+            keyPassword 'android'
+        }
+    }
+
     buildTypes {
         debug {
             //minifyEnabled true
@@ -46,7 +56,6 @@ android {
             //debuggable true
             minifyEnabled true
             shrinkResources true
-            signingConfig signingConfigs.debug
             if (chineseOcr) proguardFiles file('src/chineseOcr/cpp/jni.pro')
         }
     }

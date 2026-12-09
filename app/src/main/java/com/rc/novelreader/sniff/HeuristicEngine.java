@@ -41,6 +41,7 @@ public final class HeuristicEngine {
     private static final Pattern PREV = Pattern.compile(
             "^(?:加载|载入|阅读|继续阅读|继续|进入|点击进入|点击|翻到)?(上一?[章页頁节節篇话話回张張]|上一章节|前一[章页]|prev(ious)? ?(chapter|page|part|episode)?)$", CI);
     private static final Pattern PAGEISH = Pattern.compile("[页頁]|page", CI);
+    private static final Pattern PAGE_COUNT = Pattern.compile("(\\d{1,4})\\s*/\\s*(\\d{1,4})\\s*[页頁]?\\s*[)\\uFF09]?\\s*$");
     private static final Pattern TOC = Pattern.compile(
             "^(返?回?(章节|章節|全文|小说|本书)?(目录|目錄)(列表)?|章节列表|章節列表|返回书页|返回列表|返回书籍|书页"
                     + "|index|contents?|table of contents|toc|chapter list|all chapters|chapters)$", CI);
@@ -85,6 +86,10 @@ public final class HeuristicEngine {
     // ------------------------------------------------------------------ entry point
 
     public PageResult analyze(String url, Document doc, SiteRule rule) {
+        return analyze(url, doc, rule, true);
+    }
+
+    PageResult analyze(String url, Document doc, SiteRule rule, boolean catalogue) {
         PageResult r = new PageResult();
         r.url = url;
         String[] vars = scriptVars(doc, url);
@@ -97,7 +102,7 @@ public final class HeuristicEngine {
 
         Nav nav = findNav(doc, url, vars, rule);
         Content content = findContent(doc, rule);
-        Toc toc = findToc(doc, url, rule);
+        Toc toc = catalogue ? findToc(doc, url, rule) : null;
 
         boolean ogNovel = meta.containsKey("og:novel:book_name") || meta.containsKey("og:novel:author")
                 || String.valueOf(meta.get("og:type")).matches("(?i).*(novel|book).*");
@@ -114,6 +119,10 @@ public final class HeuristicEngine {
         if (content != null) {
             titleAndBook = chapterTitle(doc, url, docTitle, rule);
             chapterTitle = titleAndBook[0];
+            if (!nav.nextInChapter && nav.next != null && nav.next.equals(nav.nextPage)) {
+                Matcher count = PAGE_COUNT.matcher(chapterTitle);
+                if (count.find()) nav.nextInChapter = Integer.parseInt(count.group(1)) < Integer.parseInt(count.group(2));
+            }
             serialDirectory(content, chapterTitle, url, nav);
             if (nav.next == null && !nav.nextOffsite && toc != null) {
                 for (int i = 0; i + 1 < toc.links.size(); i++) {
@@ -203,7 +212,7 @@ public final class HeuristicEngine {
         }
         if (ogNovel) ds += 30;
         String author = author(doc, body, meta, rule);
-        r.moreTocUrl = moreToc(doc, url, toc, meta);
+        if (catalogue) r.moreTocUrl = moreToc(doc, url, toc, meta);
         fillBook(r, doc, body, meta, docTitle, author, rule);
         // Profiles can put the entire catalogue behind a link. Require book metadata as well:
         // navigation to a contents page alone is common on chapter pages.
@@ -221,6 +230,12 @@ public final class HeuristicEngine {
         boolean chapterOk = r.chapter != null && cs >= 60 && !r.chapter.errorPage
                 && (r.chapter.wlen >= 120 || (content.byRule && nav.hasChapterNav));
         boolean detailOk = ds >= 50 && (toc != null || profile || (ogNovel && meta.containsKey("og:novel:book_name")));
+        if (!catalogue) {
+            String entry = chapterOk ? null : readingEntry(doc, url);
+            detailOk = entry != null;
+            if (detailOk) r.bookEntryUrls.add(entry);
+            r.detailScore = detailOk ? 70 : 0;
+        }
         if (chapterOk && detailOk) {
             if (cs > ds || (cs == ds && r.chapter.wlen >= 1000)) detailOk = false;
             else chapterOk = false;
@@ -235,22 +250,15 @@ public final class HeuristicEngine {
             r.tocNextUrl = nav.rawNext;
             r.tocPrevUrl = nav.rawPrevPage;
         }
-        if (detailOk && toc == null) {
+        if (catalogue && detailOk && toc == null) {
             for (String key : new String[]{"og:novel:latest_chapter_url", "og:novel:first_chapter_url"}) {
                 String entry = Urls.resolve(url, meta.get(key));
                 if (Urls.sameSite(url, entry)) r.bookEntryUrls.add(entry);
             }
             // Only an unambiguous reading button can identify a book; recommendation panels
             // often contain reading links for many different books.
-            Set<String> entries = new HashSet<>();
-            for (Element a : doc.select("a[href]")) {
-                if (!READ_BOOK.matcher(navText(a.text())).matches()
-                        || a.closest("aside,footer,[class*=recommend],[id*=recommend],[class*=related],[class*=sidebar]") != null) continue;
-                String entry = abs(a, url);
-                if (Urls.sameSite(url, entry)) entries.add(entry);
-                if (entries.size() > 1) break;
-            }
-            if (entries.size() == 1) r.bookEntryUrls.addAll(entries);
+            String entry = readingEntry(doc, url);
+            if (entry != null) r.bookEntryUrls.add(entry);
         }
         if (r.chapter != null) {
             String book = titleAndBook[1];
@@ -525,7 +533,7 @@ public final class HeuristicEngine {
     private static final class Nav {
         String next, prev, toc, tocText, detail;
         /** First "next"-type link regardless of meaning; on a list page this is the list's next page. */
-        String rawNext, rawPrevPage;
+        String rawNext, rawPrevPage, nextPage;
         boolean nextInChapter, hasNext, hasPrev, hasChapterNav, hasPageNav, tocFromLink, tocGuessed, byRule;
         /** A next control exists but points at another site (ad hijack): the real link is unknown. */
         boolean nextOffsite;
@@ -550,6 +558,20 @@ public final class HeuristicEngine {
     private static final String[] LINK_ATTRS = {"href", "data-href", "data-url", "data-link", "data-target-url"};
     private static final Pattern ONCLICK_URL = Pattern.compile(
             "(?:location(?:\\.href)?\\s*=|location\\.(?:assign|replace)\\(|window\\.open\\()\\s*['\"]([^'\"]+)['\"]");
+
+    private static String readingEntry(Document doc, String url) {
+        String result = null;
+        for (Element a : doc.select("a,button,input[type=button],[data-href],[data-url],[onclick]")) {
+            String label = Texts.or(a.text(), Texts.or(a.attr("aria-label"), a.attr("value")));
+            if (!READ_BOOK.matcher(navText(label)).matches()
+                    || a.closest("aside,footer,[class*=recommend],[id*=recommend],[class*=related],[class*=sidebar]") != null) continue;
+            String entry = abs(a, url);
+            if (!Urls.sameSite(url, entry) || Urls.normalize(url).equals(Urls.normalize(entry))) continue;
+            if (result != null && !result.equals(entry)) return null;
+            result = entry;
+        }
+        return result;
+    }
 
     private static String abs(Element a, String pageUrl) {
         String base = a.baseUri();
@@ -618,13 +640,16 @@ public final class HeuristicEngine {
             }
         }
 
-        if (nextPage != null && Urls.sameChapter(url, nextPage)) n.next = nextPage;
+        n.nextPage = nextPage;
+        boolean split = nextPage != null && (Urls.sameChapter(url, nextPage)
+                || nextChapter != null && !nextPage.equals(nextChapter));
+        if (split) n.next = nextPage;
         else n.next = nextChapter != null ? nextChapter : nextPage;
         n.prev = prevChapter != null ? prevChapter : prevPage;
 
         if (rule != null) {
             String v = link(doc, rule.next, url);
-            if (v != null && (SiteRule.USER.equals(rule.source) || !(nextPage != null && Urls.sameChapter(url, nextPage)))) {
+            if (v != null && (SiteRule.USER.equals(rule.source) || !split)) {
                 n.next = v;
                 n.hasNext = n.hasChapterNav = n.byRule = true;
             }
@@ -690,6 +715,7 @@ public final class HeuristicEngine {
         }
         n.nextInChapter = n.next != null && Urls.sameChapter(url, n.next);
         if (n.next != null && n.next.equals(nextPage) && Urls.sameSite(url, n.next)) {
+            if (split) n.nextInChapter = true;
             String path = Urls.path(url), nextPath = Urls.path(n.next);
             // /books/891.html -> /books/891/2.html: a numbered page under the chapter's own stem.
             int dot = path.lastIndexOf('.');

@@ -35,8 +35,16 @@ public final class Sniffer {
 
     /** Note: the document is modified (cleaned) by the analysis. */
     public PageResult analyze(String url, Document doc) {
+        return analyze(url, doc, true);
+    }
+
+    public PageResult analyzeReadingPage(String url, String html) {
+        return analyze(url, Jsoup.parse(html, url), false);
+    }
+
+    private PageResult analyze(String url, Document doc, boolean catalogue) {
         SiteRule rule = rules.match(url, doc);
-        PageResult r = heuristics.analyze(url, doc, rule);
+        PageResult r = heuristics.analyze(url, doc, rule, catalogue);
         if (rule == null || SiteRule.LEARNED.equals(rule.source)) learn(url, r, rule);
         return r;
     }

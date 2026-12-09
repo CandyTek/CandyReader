@@ -103,7 +103,7 @@ public class PageView extends View {
         /** ERROR: when it is asked for again by itself (uptime), 0 when it is not. */
         long retryAt;
         /** ERROR: the site wants a human check; the first button opens it instead of asking again. */
-        boolean verify;
+        boolean verify, retryable;
         final RectF retryBox = new RectF(), webBox = new RectF();
     }
 
@@ -135,17 +135,16 @@ public class PageView extends View {
     /** A failed chapter is asked for again this often for as long as somebody reads; 0 leaves it to the button. */
     private long autoRetryMs;
     private String retryInText = "%d";
-    private static final long AUTO_RETRY_MS = 60000;
+
     private final Runnable retryDue = new Runnable() {
         @Override
         public void run() {
             if (host == null || !isAttachedToWindow()) return;
             long now = android.os.SystemClock.uptimeMillis();
-            boolean may = host.mayAutoRetry();
-            for (Slot s : new Slot[]{prev, cur, next}) {
+            for (Slot s : new Slot[]{cur, next, prev}) {
                 if (s == null || s.state != ERROR || s.retryAt == 0 || s.retryAt > now) continue;
                 // nobody there (screen left, a break, no touch for long): the site is left alone, look again later
-                if (may) retry(s);
+                if (host.mayAutoRetry()) retry(s);
                 else s.retryAt = now + autoRetryMs;
             }
             scheduleRetry();
@@ -246,15 +245,15 @@ public class PageView extends View {
     }
 
     /**
-     * Failed chapters the view holds are asked for again once a minute, one request each, until they load.
+     * Schedule another attempt for eligible failures after the configured interval.
      * @param in format with one %d (seconds), the line under the buttons
      */
-    public void setAutoRetry(boolean on, String in) {
-        autoRetryMs = on ? AUTO_RETRY_MS : 0;
+    public void setAutoRetry(long interval, String in) {
+        autoRetryMs = interval;
         retryInText = in;
         long now = android.os.SystemClock.uptimeMillis();
         for (Slot s : new Slot[]{prev, cur, next}) {
-            if (s != null && s.state == ERROR) s.retryAt = on ? (s.retryAt > now ? s.retryAt : now + autoRetryMs) : 0;
+            if (s != null && s.state == ERROR) s.retryAt = s.retryable && interval > 0 ? Math.max(now, s.failedAt + interval) : 0;
         }
         scheduleRetry();
         invalidate();
@@ -399,6 +398,7 @@ public class PageView extends View {
         if (s == null) return;
         again &= !verify;
         s.verify = verify;
+        s.retryable = again;
         s.state = ERROR;
         s.message = message == null ? "" : message;
         s.failedAt = android.os.SystemClock.uptimeMillis();
@@ -502,6 +502,37 @@ public class PageView extends View {
 
     private int pages(Slot s) {
         return s.state == READY && s.layout != null ? (s.layout.pages.size() + cols - 1) / cols : 1;
+    }
+
+    int chapterPageCount() {
+        if (!ready()) return 0;
+        if (mode != SCROLL) return pages(cur);
+        return (int) Math.ceil(columnHeight(cur) / (contentBottom - contentTop));
+    }
+
+    int chapterPage() {
+        if (!ready()) return 0;
+        if (mode != SCROLL) return page;
+        int height = contentBottom - contentTop;
+        if (scrollY >= columnHeight(cur) - height) return chapterPageCount() - 1;
+        return (int) (scrollY / height);
+    }
+
+    /** Move within the layout already on screen, including the last partial screen in scroll mode. */
+    void jumpToChapterPage(int target) {
+        settleMotion();
+        if (target < 0 || target >= chapterPageCount()) return;
+        dropSelection();
+        sweep = 0;
+        anchorOffset = -1;
+        if (mode == SCROLL) {
+            int height = contentBottom - contentTop;
+            scrollY = Math.min(target * (float) height, Math.max(0, columnHeight(cur) - height));
+        } else {
+            page = target;
+        }
+        notifyPosition();
+        invalidate();
     }
 
     // ------------------------------------------------------------------ slots
@@ -1173,7 +1204,7 @@ public class PageView extends View {
                 float max = Math.max(0, curH - viewH);
                 // without preloading, the next chapter is requested only once the end of this one is on screen;
                 // the place after the last chapter (a search on the site) only when the reader pulls on past the end
-                boolean wanted = cur.idx + 1 < host.chapterCount() ? scrollY + viewH >= curH || host.mayPreload(cur.idx + 1)
+                boolean wanted = cur.idx + 1 < host.chapterCount() ? (forward && scrollY + viewH >= curH) || host.mayPreload(cur.idx + 1)
                         : forward && scrollY > max;
                 if (more && cur.state == READY && wanted) {
                     next = request(cur.idx + 1, false);

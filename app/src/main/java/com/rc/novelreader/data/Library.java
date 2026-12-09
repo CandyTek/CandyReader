@@ -81,6 +81,25 @@ public final class Library {
         return openDetailContents(b, r);
     }
 
+    public static synchronized long openFromReadingEntry(PageResult page) {
+        String entry = page.bookEntryUrls.get(0);
+        android.database.sqlite.SQLiteDatabase db = Db.get();
+        db.beginTransaction();
+        try {
+            Book b = findOrCreateDetail(page);
+            if (Db.firstChapter(b.id) == null) {
+                Db.insertChapter(b.id, 0, "", entry, Urls.normalize(entry));
+                b.linked = true;
+                b.chapterCount = 1;
+                Db.update(b);
+            }
+            db.setTransactionSuccessful();
+            return b.id;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     public static boolean isShelfDetail(PageResult page) {
         return ShelfDetails.match(page) != null;
     }
@@ -236,11 +255,7 @@ public final class Library {
                 }
             }
         } else if (b != null) {
-            // a known book, but this chapter is not in its list: refresh the list, then match by URL or title
-            try {
-                refreshToc(b);
-            } catch (IOException ignored) {
-            }
+            // Match the chapter against the saved list without requesting a catalogue.
             List<Chapter> chapters = Db.chapters(b.id);
             int idx = indexOf(chapters, chKey, cc.title);
             if (idx >= 0) {
@@ -282,17 +297,6 @@ public final class Library {
         b.curOffset = 0;
         b.chapterCount = Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(b.id));
         Db.update(b);
-        final long id = b.id;
-        // The user asked for this chapter only; the contents page is an extra request, so it is opt-in.
-        if (!b.tocUrl.isEmpty() && App.prefs().getBoolean("auto_toc", false)) {
-            App.IO.execute(() -> {
-                try {
-                    Book fresh = Db.book(id);
-                    if (fresh != null) refreshToc(fresh);
-                } catch (IOException ignored) {
-                }
-            });
-        }
         return new long[]{b.id, idx};
     }
 

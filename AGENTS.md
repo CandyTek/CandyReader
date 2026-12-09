@@ -366,7 +366,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   `pendingUrl` entries with their id, title and picture, and loads none of them; the browser opens a start
   page. Only the switch `restore_tabs`, a recreated activity or a death in front (`browser_front`) also show
   the tab that was in front. With `restore_tabs`, `restore_deferred` waits for a tap and `restore_cache`
-  uses WebView's cache-only mode for the restored address. Background tabs remain dormant.
+  uses WebView's cache-only mode for the restored address. The deferred view uses the local tab thumbnail
+  until the user taps refresh. Background tabs remain dormant.
 - The icon in front of the address is the search engine's while a search can be typed (editing, or the start
   page), and then opens `SearchEngines.pick`; on a page it is the security icon and opens the page info.
   The engine icon is the site icon the browser already has, else a letter: never fetch one.
@@ -412,6 +413,9 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   speech) refer to the shown text. After changing a rule or the filter call `reprocess()`.
 - `PageView` keeps the same chapter character across window resizes and settings reflows, including when
   the character moves into the middle of a page or a landscape spread. A committed turn or scroll updates it.
+- The reader menu can seek within the current layout by spread, or by viewport in scroll mode.
+  The last scroll target aligns the chapter end with the bottom of the viewport. Seeking does not request a neighbour.
+- The debug shelf animation chooser and its overrides in `BookOpening` are gated by `BuildConfig.DEBUG`.
 - Settings are static fields of `ReaderPrefs`; change one, then call `ReaderActivity.changed()` (save,
   re-typeset keeping the position, window flags). Themes are addressed by key ("b0".."b4" flat, "a<file>" papers, "c..."
   the user's), never by index.
@@ -526,14 +530,14 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   (`retryBox`, `webBox`, as drawn last) and hit in `onTouchEvent` before tap zones and long press
   (`buttonAt`); Retry is `retry(Slot)`, the other goes to `Host.onOpenWeb(idx)`. A tap elsewhere on the menu
   zone opens the menu as anywhere else.
-- **A failed chapter is asked for again once a minute while somebody reads (owner's request, 2026-11-19).**
+- **Automatic retries and neighbouring chapter preloads share one interval while somebody reads.**
   `PageView` keeps `retryAt` per ERROR slot (previous, current, next: all were asked for by the reader or by
   preloading) and one timer (`retryDue`, `scheduleRetry`); the page shows the seconds left under the buttons.
   Each repeat is one ordinary chapter load. `Host.mayAutoRetry` is the "still reading" test: reader in front,
   no break, not an imported book, and a touch within ten minutes (or auto page / reading aloud); when it says
-  no, the slot is looked at again a minute later without a request. Switch `auto_retry` under "Optional
+  no, the slot is looked at again one interval later without a request. Switch `auto_retry` under "Optional
   requests", **on by default**: the owner asked for the behaviour itself, the one exception to "defaults to
-  off". Do not shorten the minute or add repeats elsewhere without asking.
+  off". The interval defaults to one minute and is adjustable in 30-second steps.
 - While the chapter on screen is loading, a forward turn does nothing (`pickTarget`): taps and the page timer
   used to walk on through the book, one request per skipped chapter. Scroll mode lets the reader back out of
   a loading chapter only into a previous one that is loaded. A chapter that failed while off screen (fetched
@@ -595,7 +599,7 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   - The reader keeps the "nothing follows" answer of a last chapter it has just loaded (`endKnown`, ten
     minutes, used once): turning to the end page then asks nothing; its Retry button does.
   - Known and left alone: a manual refresh of a contents list spread over pages reads every page again; a
-    failed chapter with `auto_retry` on is one request a minute; whole-book caching follows chapters sequentially.
+    failed chapter with `auto_retry` on is retried at the configured interval; whole-book caching follows chapters sequentially.
 
 ### Hijacked navigation (ads in place of the next chapter)
 
@@ -613,8 +617,9 @@ The answers are random per request, so the rule everywhere is: ask the same addr
 - A linked book becomes a normal one through `Library.installContents`, after a list containing the URL of its
   first stored chapter has been merged. A guessed parent directory may hold unrelated books and cannot
   identify one. A manual refresh can recover the contents link from that first chapter for older shelf entries.
-  A normal browser tab offers its displayed profile to `ShelfDetails`. A passive merge requires every stored
-  chapter URL in the catalogue and preserves existing chapter rows. Private tabs skip this operation.
+  A normal browser tab offers its displayed profile to `ShelfDetails`. Browser discovery requires an
+  unambiguous same-site Start reading button and seeds a new linked book with just its target.
+  Catalogue parsing remains available for manual refresh and existing books. Private tabs skip profile updates.
   Nothing else may clear `linked` (doing so in `openFromDetail` froze books at the
   chapters read so far; `Library.repair` re-links those at start-up).
 
@@ -656,17 +661,14 @@ not block the domain (covered by `BrowserLogicTest`).
 |---|---|---|
 | `auto_check_updates` | shelf re-reads every contents page on resume (2 h interval) | refresh button on the shelf |
 | `check_at_end` | reader re-reads the contents page at the last page | Refresh chip in the contents drawer |
-| `preload_chapters` | `PageView.ensureNeighbours` fetching the previous/next chapter | fetched on turning to it; cached neighbours still preload (`Host.mayPreload`) |
-| `auto_toc` | contents fetch after `Library.openFromChapter` | book stays "linked"; Refresh chip in the drawer |
-| `complete_shelf_toc` | follow a profile's same-site catalogue and pagination to verify and complete shelf books | use the displayed page, open the catalogue or refresh the book manually |
+| `preload_chapters` | Fetch one chapter per interval within `reader_distance` on each side | Fetch on a page turn. Cached neighbours still load locally. |
 | `search_suggest` | completions from the search engine | local history/bookmark suggestions |
 | `restore_tabs` | loading the tab that was in front last time on start | start page; last time's tabs wait unloaded in the tab views |
-| `auto_retry` (**on** by default, see "Failed chapters") | a failed chapter asked for again once a minute while reading | Retry button on the page |
+| `auto_retry` (**on** by default, see "Failed chapters") | Retry a failed chapter at the shared `reader_interval` while reading | Retry button on the page |
 | `app_update` (**on** by default, see "App update") | one request to api.github.com on a launcher start, at most once a day | "Check for a new version now" in the settings |
 
-Still automatic because the book cannot be read without them: the contents fetch when a book has no chapters,
-completing a paginated list after opening from a book page, the one contents fetch when a chapter of a known
-book is not in its list, continuation pages of a split chapter, and the WebView retry in `PageFetcher` when
+Still automatic because the book cannot be read without them: the contents fetch when a legacy book has no chapters,
+continuation pages of a split chapter, and the WebView retry in `PageFetcher` when
 plain HTTP yields nothing usable. Whole-book caching is user-started and sequential. Slow mode lets the user choose the request interval.
 
 ### App update (owner's request, 2026-11-25)

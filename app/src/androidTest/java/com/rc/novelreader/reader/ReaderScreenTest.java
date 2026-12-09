@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.net.Uri;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.R;
 import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
@@ -15,6 +16,7 @@ import com.rc.novelreader.data.LocalBooks;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.testing.MiniSite;
+import com.rc.novelreader.testing.SuiteRunner;
 import com.rc.novelreader.testing.Ui;
 
 import org.junit.After;
@@ -64,6 +66,96 @@ public class ReaderScreenTest {
 
     private boolean settled(long ms) {
         return Ui.waitFor(ms, () -> !reader.page.isLoading());
+    }
+
+    @Test public void shelfOpeningCandidatesReachTheReaderAndReleaseTheCover() throws Exception {
+        long id = book();
+        com.rc.novelreader.shelf.ShelfActivity shelf = Ui.launch(com.rc.novelreader.shelf.ShelfActivity.class);
+        android.widget.GridView grid = shelf.findViewById(R.id.grid);
+        try {
+            assertTrue(Ui.waitFor(5000, () -> grid.getChildCount() == 1));
+            for (String style : new String[]{"dissolve", "lift", "spine"}) {
+                App.prefs().edit().putString("debug_book_opening", style).commit();
+                android.app.Instrumentation.ActivityMonitor monitor =
+                        SuiteRunner.I.addMonitor(ReaderActivity.class.getName(), null, false);
+                try {
+                    Ui.main(() -> grid.performItemClick(grid.getChildAt(0), 0, id));
+                    reader = (ReaderActivity) monitor.waitForActivityWithTimeout(6000);
+                    assertNotNull(style, reader);
+                    assertTrue(settled(10000));
+                    assertTrue(style, Ui.waitFor(3000, () -> {
+                        android.widget.FrameLayout root = reader.findViewById(android.R.id.content);
+                        return root.getChildCount() == 1 && root.getClipBounds() == null && reader.page.isShown();
+                    }));
+                    Ui.finish(reader);
+                    reader = null;
+                } finally {
+                    SuiteRunner.I.removeMonitor(monitor);
+                }
+            }
+        } finally {
+            App.prefs().edit().remove("debug_book_opening").commit();
+            Ui.finish(shelf);
+        }
+    }
+
+    @Test public void readingEntryCachesBothPagesBeforeRegisteringTheNextChapter() throws Exception {
+        PageResult profile = App.SNIFFER.analyzeReadingPage(site.url("/serial/"),
+                "<h1>山风</h1><a href='first'>开始阅读</a><a href='2.html'>第二章</a>");
+        long id = Library.openFromReadingEntry(profile);
+        open(id, 0);
+        assertTrue(Ui.waitFor(15000, () -> Db.book(id).chapterCount == 2));
+        String saved = Library.cachedText(Db.chapters(id).get(0));
+        assertTrue(saved.contains(MiniSite.paragraph(810000)));
+        assertTrue(saved.contains(MiniSite.paragraph(820000)));
+        assertEquals(site.url("/serial/2.html"), Db.chapters(id).get(1).url);
+        assertEquals(1, site.hits("/serial/first"));
+        assertEquals(1, site.hits("/serial/rest"));
+        assertEquals(0, site.hits("/serial/2.html"));
+    }
+
+    @Test(timeout = 110000)
+    public void linkedReadingEntryPreloadsTwoSuccessorsAtSeparateIntervals() throws Exception {
+        PageResult entry = App.SNIFFER.analyzeReadingPage(site.url("/profile"),
+                "<h1>万古剑神</h1><a href='/b/1.html'>开始阅读</a>");
+        long id = Library.openFromReadingEntry(entry);
+        assertEquals(1, Db.chapters(id).size());
+        App.prefs().edit().putBoolean("preload_chapters", true).putString("reader_distance", "2")
+                .putString("reader_interval", "30").commit();
+        try {
+            open(id, 0);
+            assertTrue(settled(15000));
+            assertEquals(1, site.hits("/b/1.html"));
+            Ui.sleep(25000);
+            assertEquals(0, site.hits("/b/2.html"));
+            assertTrue(Ui.waitFor(12000, () -> site.hits("/b/2.html") == 1));
+            Ui.sleep(25000);
+            assertEquals(0, site.hits("/b/3.html"));
+            assertTrue(Ui.waitFor(12000, () -> site.hits("/b/3.html") == 1));
+            assertEquals(0, site.hits("/b/4.html"));
+        } finally {
+            App.prefs().edit().remove("preload_chapters").remove("reader_distance").remove("reader_interval").commit();
+        }
+    }
+
+    @Test(timeout = 90000)
+    public void automaticRetryWaitsForItsInterval() throws Exception {
+        long id = book();
+        site.broken.add(1);
+        App.prefs().edit().putBoolean("auto_retry", true).putString("reader_interval", "30").commit();
+        try {
+            open(id, 0);
+            assertTrue(Ui.waitFor(35000, () -> reader.page.isError()));
+            int failedHits = site.hits("/b/1.html");
+            site.broken.clear();
+            Ui.sleep(24000);
+            assertEquals(failedHits, site.hits("/b/1.html"));
+            assertTrue(Ui.waitFor(18000, () -> !reader.page.isError() && !reader.page.isLoading()));
+            assertEquals(failedHits + 1, site.hits("/b/1.html"));
+            assertEquals(0, site.hits("/b/2.html"));
+        } finally {
+            App.prefs().edit().remove("auto_retry").remove("reader_interval").commit();
+        }
     }
 
     /** Turns pages the way the volume key does, waiting out chapter loads. @return the chapter reached */
@@ -254,11 +346,30 @@ public class ReaderScreenTest {
         int before = site.totalHits();
         open(id, 0);
         assertTrue("the huge chapter never appeared", settled(60000));
+        jumpAcrossChapterWithSlider();
+        int destination = Math.min(200, Ui.get(() -> reader.page.chapterPageCount()));
+        Ui.main(() -> {
+            reader.onCenterTap();
+            reader.findViewById(R.id.chapterPageNumber).performClick();
+        });
+        android.app.UiAutomation automation = SuiteRunner.I.getUiAutomation();
+        android.accessibilityservice.AccessibilityServiceInfo info = automation.getServiceInfo();
+        info.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        automation.setServiceInfo(info);
+        assertTrue(Ui.waitFor(3000, () -> !reader.hasWindowFocus()));
+        SuiteRunner.I.sendStringSync(String.valueOf(destination));
+        android.view.accessibility.AccessibilityNodeInfo dialog = automation.getRootInActiveWindow();
+        assertNotNull(dialog);
+        assertTrue(dialog.findAccessibilityNodeInfosByViewId("android:id/button1").get(0)
+                .performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK));
+        assertTrue(Ui.waitFor(3000, () -> reader.page.chapterPage() == destination - 1));
+        Ui.main(() -> reader.page.jumpToChapterPage(0));
         turn(8, true);
         Ui.main(() -> {
             ReaderPrefs.mode = PageView.SCROLL;
             reader.changed();
         });
+        jumpAcrossChapterWithSlider();
         turn(8, true);
         Ui.rotate(reader, 2);
         final int last = Db.chapters(id).size() - 1;
@@ -267,5 +378,24 @@ public class ReaderScreenTest {
         turn(5, true);
         assertTrue(!Ui.get(() -> reader.page.isError()));
         assertEquals("an imported book caused requests", before, site.totalHits());
+    }
+
+    private void jumpAcrossChapterWithSlider() {
+        Ui.main(reader::onCenterTap);
+        android.widget.SeekBar bar = reader.findViewById(R.id.chapterPageSeek);
+        assertTrue(Ui.waitFor(3000, () -> bar.isShown() && bar.getWidth() > 0 && bar.getMax() > 10));
+        Ui.main(() -> {
+            long now = android.os.SystemClock.uptimeMillis();
+            for (int action : new int[]{android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP}) {
+                android.view.MotionEvent event = android.view.MotionEvent.obtain(now, now, action,
+                        bar.getWidth() * .82f, bar.getHeight() / 2f, 0);
+                bar.dispatchTouchEvent(event);
+                event.recycle();
+            }
+        });
+        assertEquals(0, (int) Ui.get(() -> reader.page.currentIdx()));
+        assertTrue(Ui.get(() -> reader.page.chapterPage() > bar.getMax() * .7));
+        assertEquals((int) Ui.get(bar::getProgress), (int) Ui.get(() -> reader.page.chapterPage()));
+        Ui.main(reader::onCenterTap);
     }
 }

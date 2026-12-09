@@ -179,6 +179,16 @@
     <string name="caching_started">开始后台缓存 %d 章</string>
     <string name="nothing_to_cache">这些章节都已缓存</string>
     <string name="chapter_of">%1$d/%2$d</string>
+    <string name="within_chapter">本章</string>
+    <string name="go_to_chapter_page">跳到本章页码</string>
+    <string name="chapter_page_range">请输入 1 到 %1$d 之间的页码</string>
+    <string name="book_opening_style">开书动画样式&#xFF08;调试版&#xFF09;</string>
+    <string-array name="book_opening_names">
+        <item>原版翻开</item>
+        <item>封面渐隐</item>
+        <item>向上揭幕</item>
+        <item>沿书脊展开</item>
+    </string-array>
 
     <string name="channel_download">章节缓存</string>
     <string name="dl_title">正在缓存《%s》</string>
@@ -212,11 +222,11 @@
     <string name="pref_auto_check_sum">打开书架时重新读取每本书的目录页&#xFF0C;最多每 2 小时一次。关闭后只有点刷新按钮才检查</string>
     <string name="pref_check_end">读到最后一页时检查新章节</string>
     <string name="pref_check_end_sum">读完最后一章时重新读取目录页</string>
-    <string name="pref_auto_retry">加载失败的章节每分钟自动重试</string>
-    <string name="pref_auto_retry_sum">阅读期间&#xFF0C;没加载出来的章节每分钟重新请求一次&#xFF0C;直到成功。关闭后只在点&#x201C;重试&#x201D;时请求</string>
+    <string name="pref_auto_retry">加载失败的章节自动重试</string>
+    <string name="pref_auto_retry_sum">阅读期间按设定间隔重试。也可以点按重试。</string>
     <string name="retry_in">%d 秒后自动重试</string>
     <string name="pref_preload">预加载相邻章节</string>
-    <string name="pref_preload_sum">提前下载上一章和下一章。关闭后翻到该章时才请求</string>
+    <string name="pref_preload_sum">按设定间隔逐章缓存相邻章节</string>
     <string name="pref_auto_toc">从章节页打开时获取目录</string>
     <string name="pref_complete_shelf_toc">自动获取书架书籍的完整目录</string>
     <string name="pref_complete_shelf_toc_sum">默认使用当前网页补全书架资料。开启后还会读取同站简介所链接的目录及分页&#xFF0C;用章节地址核对书籍归属。</string>
@@ -774,4 +784,8 @@
     <string name="ad_regex">自定义正则表达式</string>
     <string name="ad_trim">仅保留域名</string>
     <string name="ad_regex_help">匹配网址中的一段文字&#xFF08;忽略 # 片段&#xFF09;</string>
+    <string name="reader_distance">前后各预加载章节数</string>
+    <string-array name="reader_distance_labels"><item>1章</item><item>2章</item><item>3章</item><item>4章</item><item>5章</item><item>6章</item><item>7章</item><item>8章</item><item>9章</item><item>10章</item></string-array>
+    <string name="reader_interval">预加载和自动重试间隔</string>
+    <string-array name="reader_interval_labels"><item>30秒</item><item>60秒</item><item>90秒</item><item>120秒</item><item>150秒</item><item>180秒</item><item>210秒</item><item>240秒</item><item>270秒</item><item>300秒</item></string-array>
 </resources>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
-    <PreferenceCategory android:title="@string/bookshelf">
+    <PreferenceCategory android:key="shelf_settings" android:title="@string/bookshelf">
         <SwitchPreference android:key="shelf_remember" android:title="@string/shelf_remember" android:defaultValue="true" />
         <SwitchPreference android:key="shelf_animation" android:title="@string/shelf_animation" android:defaultValue="true" />
     </PreferenceCategory>
@@ -208,16 +208,12 @@
             android:key="preload_chapters"
             android:summary="@string/pref_preload_sum"
             android:title="@string/pref_preload" />
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="auto_toc"
-            android:summary="@string/pref_auto_toc_sum"
-            android:title="@string/pref_auto_toc" />
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="complete_shelf_toc"
-            android:summary="@string/pref_complete_shelf_toc_sum"
-            android:title="@string/pref_complete_shelf_toc" />
+        <ListPreference android:key="reader_distance" android:defaultValue="1" android:dependency="preload_chapters"
+            android:title="@string/reader_distance" android:summary="%s"
+            android:entries="@array/reader_distance_labels" android:entryValues="@array/reader_distance_values" />
+        <ListPreference android:key="reader_interval" android:defaultValue="60"
+            android:title="@string/reader_interval" android:summary="%s"
+            android:entries="@array/reader_interval_labels" android:entryValues="@array/reader_interval_values" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_cat_data">
         <SwitchPreference
