@@ -96,6 +96,9 @@ final class Tab {
     volatile String pageHost = "";
     volatile int blocked;
     private boolean pageFinished;
+    // Set only for a page click, so HTTP redirects keep its site even in a newly opened tab.
+    private volatile String clickSite;
+    private volatile String committedPage;
     boolean loading, cosmeticInjected;
     Boolean desktopOverride;
     private boolean desktopScale;
@@ -189,7 +192,7 @@ final class Tab {
     @SuppressLint("SetJavaScriptEnabled")
     WebView view() {
         if (web != null) return web;
-        web = new WebView(a);
+        web = new LinkWebView(a);
         web.setLayoutParams(new ViewGroup.LayoutParams(-1, -1));
         WebSettings s = web.getSettings();
         s.setDomStorageEnabled(true);
@@ -309,6 +312,7 @@ final class Tab {
     }
 
     void load(String u) {
+        clickSite = null;
         readingDestination = null;
         boolean cachedRestore = restoreFromCache && u.equals(pendingUrl);
         deferred = false;
@@ -377,6 +381,7 @@ final class Tab {
     }
 
     void reload() {
+        clickSite = null;
         if (deferred) {
             load(pendingUrl);
             return;
@@ -408,6 +413,8 @@ final class Tab {
     static final int FIRST_PROGRESS = 12;
 
     void destroyWeb() {
+        clickSite = null;
+        committedPage = null;
         desktopScale = bypassUaCache = cacheOnly = false;
         readingDestination = null;
         sniffSeq++;
@@ -486,28 +493,46 @@ final class Tab {
 
     private boolean openLinkInNewTab(String u, String from) {
         if (from != null && u.contains("#") && Urls.stripFragment(u).equals(Urls.stripFragment(from))) return false;
-        if (!a.openLinkInNewTab(this, u)) return false;
+        Tab child = a.openLinkInNewTab(this, u);
+        if (child == null) return false;
+        child.clickSite = clickSite;
+        clickSite = null;
         navUrl = null;
+        return true;
+    }
+
+    static boolean offSiteClick(String from, String target) {
+        return from != null && target != null && App.prefs().getBoolean("strict_click", false)
+                && !Urls.stripFragment(from).equals(Urls.stripFragment(target)) && !Urls.sameSite(from, target);
+    }
+
+    private boolean blockClick(String from, String target) {
+        if (!offSiteClick(from, target)) return false;
+        blocked++;
+        a.onTabChanged(this);
         return true;
     }
 
     private final class Client extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, String u) {
-            if (view.getHitTestResult() != null && view.getHitTestResult().getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE) setCacheOnly(false);
-            if (strictNavigation()) {
-                WebView.HitTestResult tap = view.getHitTestResult();
-                if (tap == null || !u.equals(tap.getExtra())) return true;
-            }
-            // Android 6 supplies only a URL. Look for a tapped anchor before taking over navigation.
+            WebView.HitTestResult hit = view.getHitTestResult();
             String from = view.getUrl();
+            // Android 6 has neither a gesture flag nor a redirect flag.
+            boolean linkHit = hit != null && (hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE
+                    || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE);
+            if (linkHit) {
+                setCacheOnly(false);
+                if (clickSite == null) clickSite = from;
+            }
+            if (blockClick(clickSite, u)) return true;
+            if (strictNavigation() && (hit == null || !u.equals(hit.getExtra()))) return true;
             if (from != null && AdBlocker.isOn(Urls.host(from)) && AdBlocker.isMarked(u)) {
                 blocked++;
                 a.onTabChanged(Tab.this);
                 return true;
             }
             if (!linksInNewTabs() || !(u.startsWith("http://") || u.startsWith("https://"))) return false;
-            WebView.HitTestResult hit = view.getHitTestResult();
             if (hit == null || !(hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE && u.equals(hit.getExtra())
                     || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) return false;
             if (from != null && AdBlocker.shouldBlockNavigation(u, from, true, false)) return true;
@@ -517,6 +542,10 @@ final class Tab {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             final String u = request.getUrl().toString();
+            if (request.isForMainFrame()) {
+                if (!request.isRedirect()) clickSite = request.hasGesture() ? view.getUrl() : null;
+                if (blockClick(clickSite, u)) return true;
+            }
             if (request.isForMainFrame() && strictNavigation() && !request.hasGesture()) return true;
             if (!u.startsWith("http://") && !u.startsWith("https://")) {
                 if (u.startsWith("content:")) return true;
@@ -596,6 +625,8 @@ final class Tab {
 
         @Override
         public void onPageCommitVisible(WebView view, String u) {
+            committedPage = u;
+            clickSite = null;
             inject();
             // the new document is in place from here on: before, the script would still answer for the old one
             if (u != null && u.startsWith("http")) watchDom(pageSeq, 0);
@@ -603,7 +634,9 @@ final class Tab {
 
         @Override
         public void onPageFinished(WebView view, String u) {
-            pageFinished = u != null && u.equals(view.getUrl());
+            // WebView can finish a rejected navigation (including a 204) while still showing the old page.
+            if (u == null || !u.equals(view.getUrl())) return;
+            pageFinished = true;
             loading = starting = false;
             if (bypassUaCache) {
                 bypassUaCache = false;
@@ -614,7 +647,6 @@ final class Tab {
             String t = view.getTitle();
             title = t == null || t.equals(u) || t.startsWith("http") ? "" : t;
             a.onTabChanged(Tab.this);
-            if (u == null) return;
             if (!u.startsWith("http")) {
                 if (isOfflinePage(u)) inject();
                 return;
@@ -647,6 +679,20 @@ final class Tab {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             String u = request.getUrl().toString();
+            // WebView bypasses shouldOverrideUrlLoading for form POSTs. A 204 keeps the current document.
+            if (request.isForMainFrame() && request.hasGesture() && "POST".equals(request.getMethod())) {
+                String from = committedPage;
+                if (offSiteClick(from, u)) {
+                    view.post(() -> {
+                        if (web == view) {
+                            blocked++;
+                            a.onTabChanged(Tab.this);
+                        }
+                    });
+                    return new WebResourceResponse("text/plain", "utf-8", 204, "No Content", null, null);
+                }
+                clickSite = from;
+            }
             if (isDocumentFile(u)) {
                 if (request.isForMainFrame()) {
                     try {
@@ -777,6 +823,10 @@ final class Tab {
                 private void handle(String u) {
                     if (handled) return;
                     handled = true;
+                    if (blockClick(from, u)) {
+                        App.MAIN.post(probe::destroy);
+                        return;
+                    }
                     boolean ad = u == null || !u.startsWith("http")
                             || (from != null && AdBlocker.isOn(Urls.host(from)) && (AdBlocker.isMarked(u) || AdBlocker.isAdHost(Urls.host(u))
                             || (AdBlocker.isStrict(Urls.host(from)) && !Urls.sameSite(u, from))));
@@ -784,8 +834,12 @@ final class Tab {
                         if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_popup));
                         blocked++;
                         a.onTabChanged(Tab.this);
-                    } else if (!linksInNewTabs() && App.prefs().getBoolean("new_window_same_tab", false)) load(u);
-                    else a.openTab(u, Tab.this, incognito, false);
+                    } else if (!linksInNewTabs() && App.prefs().getBoolean("new_window_same_tab", false)) {
+                        load(u);
+                        clickSite = from;
+                    } else {
+                        a.openTab(u, Tab.this, incognito, false).clickSite = from;
+                    }
                     App.MAIN.post(probe::destroy);
                 }
 

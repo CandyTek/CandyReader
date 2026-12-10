@@ -6,6 +6,8 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.widget.ListView;
+import android.widget.TextView;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
@@ -116,21 +118,41 @@ public class ReaderScreenTest {
         long id = Library.openFromReadingEntry(entry);
         assertEquals(1, Db.chapters(id).size());
         App.prefs().edit().putBoolean("preload_chapters", true).putString("reader_distance", "2")
-                .putString("reader_interval", "30").commit();
+                .putString("reader_interval", "9").commit();
         try {
             open(id, 0);
             assertTrue(settled(15000));
             assertEquals(1, site.hits("/b/1.html"));
-            Ui.sleep(25000);
+            Ui.main(() -> reader.onAction(ReaderPrefs.A_CONTENTS));
+            assertTrue("Missing countdown on the last row", Ui.waitFor(4000, () -> tailSeconds(1) > 0));
+            int initial = Ui.get(() -> tailSeconds(1));
+            Ui.main(() -> reader.findViewById(R.id.tocReverse).performClick());
+            assertTrue("Countdown did not advance on the reversed row", Ui.waitFor(4000, () -> {
+                int remaining = tailSeconds(0);
+                return remaining > 0 && remaining < initial;
+            }));
             assertEquals(0, site.hits("/b/2.html"));
             assertTrue(Ui.waitFor(12000, () -> site.hits("/b/2.html") == 1));
-            Ui.sleep(25000);
+            assertTrue("Countdown missing on newly discovered chapter",
+                    Ui.waitFor(5000, () -> reader.chapters.size() == 3 && tailSeconds(0) > 0));
             assertEquals(0, site.hits("/b/3.html"));
             assertTrue(Ui.waitFor(12000, () -> site.hits("/b/3.html") == 1));
             assertEquals(0, site.hits("/b/4.html"));
         } finally {
             App.prefs().edit().remove("preload_chapters").remove("reader_distance").remove("reader_interval").commit();
         }
+    }
+
+    private int tailSeconds(int row) {
+        ListView list = reader.findViewById(R.id.tocList);
+        TextView label = (TextView) list.getChildAt(row);
+        String title = reader.chapters.get(reader.chapters.size() - 1).displayTitle();
+        if (label != null) {
+            for (int s = 1; s <= 9; s++) {
+                if (reader.getString(R.string.toc_chapter_countdown, title, s).contentEquals(label.getText())) return s;
+            }
+        }
+        return 0;
     }
 
     @Test(timeout = 90000)

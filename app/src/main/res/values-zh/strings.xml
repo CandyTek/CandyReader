@@ -769,6 +769,9 @@
     <string name="script_disabled_name">%s&#xFF08;已停用&#xFF09;</string>
     <string name="info_unverified">未能验证此 HTTPS 连接</string>
     <string name="strict_navigation">跳转严格模式（网页加载后仅允许手动点击跳转）</string>
+    <string name="strict_click">点击严格模式</string>
+    <string name="open_current_tab">在当前标签页打开</string>
+    <string name="strict_click_summary">点击时拦截站外跳转。要前往站外链接，请长按或右键点击链接，从菜单中打开。</string>
     <string name="mute_ad_toasts">关闭广告拦截吐司</string>
     <string name="frequent_page_colors">更频繁地跟随网页颜色</string>
     <string name="web_blank_turn">轻点网页上方或下方四分之一区域的空白处翻页</string>
@@ -788,6 +791,6 @@
     <string name="ad_regex_help">匹配网址中的一段文字&#xFF08;忽略 # 片段&#xFF09;</string>
     <string name="reader_distance_invalid">请输入 1 到 2147483647 之间的整数。</string>
     <string name="reader_distance">前后各预加载章节数</string>
-    <string name="reader_interval">预加载和自动重试间隔</string>
-    <string-array name="reader_interval_labels"><item>30秒</item><item>60秒</item><item>90秒</item><item>120秒</item><item>150秒</item><item>180秒</item><item>210秒</item><item>240秒</item><item>270秒</item><item>300秒</item></string-array>
+    <string name="reader_interval">预加载和自动重试间隔&#xFF08;秒&#xFF09;</string>
+    <string name="toc_chapter_countdown">%1$s (%2$ds)</string>
 </resources>

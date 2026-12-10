@@ -775,6 +775,9 @@
     <string name="script_disabled_name">%s (disabled)</string>
     <string name="info_unverified">HTTPS connection could not be verified</string>
     <string name="strict_navigation">Block automatic navigation after page load</string>
+    <string name="strict_click">Strict click mode</string>
+    <string name="open_current_tab">Open in current tab</string>
+    <string name="strict_click_summary">Block taps that leave the current site. Long-press or right-click a link to open it from the menu.</string>
     <string name="mute_ad_toasts">Mute ad blocking messages</string>
     <string name="frequent_page_colors">Update page colors more often</string>
     <string name="web_blank_turn">Tap blank areas in the top or bottom quarter to turn pages</string>
@@ -794,7 +797,6 @@
     <string name="ad_regex_help">Match part of a URL (excluding the fragment)</string>
     <string name="reader_distance_invalid">Enter a positive whole number up to 2147483647.</string>
     <string name="reader_distance">Chapters to preload in each direction</string>
-    <string name="reader_interval">Preload and automatic retry interval</string>
-    <string-array name="reader_interval_labels"><item>30 s</item><item>60 s</item><item>90 s</item><item>120 s</item><item>150 s</item><item>180 s</item><item>210 s</item><item>240 s</item><item>270 s</item><item>300 s</item></string-array>
-    <string-array name="reader_interval_values"><item>30</item><item>60</item><item>90</item><item>120</item><item>150</item><item>180</item><item>210</item><item>240</item><item>270</item><item>300</item></string-array>
+    <string name="reader_interval">Preload and automatic retry interval (seconds)</string>
+    <string name="toc_chapter_countdown">%1$s (%2$ds)</string>
 </resources>

@@ -1,0 +1,148 @@
+package com.rc.novelreader.browser;
+
+import static com.rc.novelreader.browser.BrowserScreenTest.tapLink;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import android.content.Intent;
+import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.MotionEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+
+import com.rc.novelreader.App;
+import com.rc.novelreader.R;
+import com.rc.novelreader.data.Db;
+import com.rc.novelreader.testing.MiniSite;
+import com.rc.novelreader.testing.SuiteRunner;
+import com.rc.novelreader.testing.Ui;
+
+import org.junit.After;
+import org.junit.Test;
+
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+public class StrictClickTest {
+    private MiniSite site;
+    private BrowserActivity browser;
+
+    private void open(String path) throws Exception {
+        site = new MiniSite();
+        browser = Ui.launch(new Intent(App.I, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_QUERY, site.url(path)));
+    }
+
+    @After public void close() {
+        Ui.finish(browser);
+        Db.clearHistory();
+        if (site != null) site.close();
+    }
+
+    @Test(timeout = 40000)
+    public void strictClicksKeepExternalLinksBehindTheirMenu() throws Exception {
+        App.prefs().edit().putBoolean("strict_click", true).putBoolean("strict_navigation", true)
+                .putBoolean("block_popups", false).putBoolean("links_new_tab", false).commit();
+        AdBlocker.reload();
+        try {
+            open("/strict-click/");
+            Tab tab = Ui.get(browser::current);
+            assertTrue(Ui.waitFor(10000, () -> "Clicks".equals(tab.title) && !tab.busy()));
+            for (float y : new float[]{.1f, .3f, .5f, .9f}) {
+                int before = Ui.get(() -> tab.blocked);
+                tapLink(tab, y);
+                assertTrue("blocked at " + y, Ui.waitFor(5000, () -> tab.blocked > before));
+                assertEquals(0, site.hits("/portal/"));
+                assertEquals(site.url("/strict-click/"), Ui.get(tab::address));
+                assertSame(tab, Ui.get(browser::current));
+            }
+            assertEquals(1, site.hits("/strict-redirect"));
+
+            App.prefs().edit().putBoolean("links_new_tab", true).commit();
+            tapLink(tab, .1f);
+            assertTrue(Ui.waitFor(4000, () -> tab.blocked > 4));
+            assertEquals(0, site.hits("/portal/"));
+            tapLink(tab, .7f);
+            assertTrue(Ui.waitFor(8000, () -> browser.current() != tab && "Links".equals(browser.current().title)));
+            Ui.main(() -> browser.closeTab(browser.current()));
+
+            rightClick(tab, .1f);
+            chooseMenuItem(R.string.open_current_tab);
+            assertTrue("context menu opens external link", Ui.waitFor(8000,
+                    () -> browser.current() == tab && site.hits("/portal/") == 1));
+        } finally {
+            App.prefs().edit().remove("strict_click").remove("strict_navigation").remove("block_popups")
+                    .remove("links_new_tab").commit();
+            AdBlocker.reload();
+        }
+    }
+
+    @Test(timeout = 30000)
+    public void strictClickWorksIndependentlyAndCanBeSwitchedOff() throws Exception {
+        assertFalse(App.prefs().getBoolean("strict_click", false));
+        App.prefs().edit().putBoolean("strict_click", true).putBoolean("links_new_tab", true).commit();
+        try {
+            open("/strict-click/");
+            Tab source = Ui.get(browser::current);
+            assertTrue(Ui.waitFor(10000, () -> "Clicks".equals(source.title) && !source.busy()));
+            ArrayBlockingQueue<String> ready = new ArrayBlockingQueue<>(1);
+            Ui.main(() -> source.web.evaluateJavascript("document.links[0].onclick=function(event){"
+                    + "event.preventDefault();location.assign(this.href)};"
+                    + "document.forms[0].action='/strict-redirect';true", ready::offer));
+            assertEquals("true", ready.poll(5, TimeUnit.SECONDS));
+            tapLink(source, .1f);
+            assertTrue("scripted click blocked", Ui.waitFor(5000, () -> source.blocked > 0));
+            assertEquals(0, site.hits("/portal/"));
+            tapLink(source, .9f);
+            assertTrue("form redirect blocked", Ui.waitFor(5000, () -> source.blocked > 1));
+            assertEquals(0, site.hits("/portal/"));
+            tapLink(source, .5f);
+            assertTrue("redirect in child tab blocked", Ui.waitFor(5000,
+                    () -> browser.current() != source && browser.current().blocked > 0));
+            assertEquals(0, site.hits("/portal/"));
+            Ui.main(() -> browser.closeTab(browser.current()));
+            App.prefs().edit().putBoolean("strict_click", false).commit();
+            tapLink(source, .1f);
+            assertTrue("external click allowed after switch off", Ui.waitFor(8000,
+                    () -> browser.current() != source && site.hits("/portal/") == 1));
+            Ui.main(() -> browser.closeTab(browser.current()));
+        } finally {
+            App.prefs().edit().remove("strict_click").remove("links_new_tab").commit();
+        }
+    }
+
+    private void rightClick(Tab tab, float heightFraction) {
+        Ui.main(() -> {
+            MotionEvent.PointerProperties pointer = new MotionEvent.PointerProperties();
+            pointer.toolType = MotionEvent.TOOL_TYPE_MOUSE;
+            MotionEvent.PointerCoords point = new MotionEvent.PointerCoords();
+            point.x = tab.web.getWidth() / 2f;
+            point.y = tab.web.getHeight() * heightFraction;
+            long down = SystemClock.uptimeMillis();
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1,
+                        new MotionEvent.PointerProperties[]{pointer}, new MotionEvent.PointerCoords[]{point},
+                        0, action == MotionEvent.ACTION_DOWN ? MotionEvent.BUTTON_SECONDARY : 0,
+                        1, 1, 0, 0, InputDevice.SOURCE_MOUSE, 0);
+                tab.web.dispatchTouchEvent(e);
+                e.recycle();
+            }
+        });
+    }
+
+    private void chooseMenuItem(int label) {
+        long until = SystemClock.uptimeMillis() + 5000;
+        while (SystemClock.uptimeMillis() < until) {
+            AccessibilityNodeInfo root = SuiteRunner.I.getUiAutomation().getRootInActiveWindow();
+            if (root != null) for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(App.I.getString(label))) {
+                while (node != null && !node.isClickable()) node = node.getParent();
+                if (node != null && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
+            }
+            Ui.sleep(100);
+        }
+        fail("Missing menu action: " + App.I.getString(label));
+    }
+
+}

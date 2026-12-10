@@ -58,19 +58,8 @@ public class SettingsActivity extends Activity {
             if (!App.prefs().contains("image_mode")) App.prefs().edit().putString("image_mode",
                     App.prefs().getBoolean("block_images", false) ? "none" : "all").apply();
             addPreferencesFromResource(R.xml.prefs);
-            Preference distance = findPreference("reader_distance");
-            distance.setSummary(App.prefs().getString("reader_distance", "1"));
-            distance.setOnPreferenceChangeListener((pref, value) -> {
-                try {
-                    if (Integer.parseInt(value.toString()) > 0) {
-                        pref.setSummary(value.toString());
-                        return true;
-                    }
-                } catch (NumberFormatException ignored) {
-                }
-                App.toast(getString(R.string.reader_distance_invalid));
-                return false;
-            });
+            bindPositiveNumber("reader_distance", "1");
+            bindPositiveNumber("reader_interval", "60");
             if (BuildConfig.DEBUG) {
                 ListPreference opening = new ListPreference(getActivity());
                 opening.setKey("debug_book_opening");
@@ -154,6 +143,22 @@ public class SettingsActivity extends Activity {
         public void onResume() {
             super.onResume();
             bind();
+        }
+
+        private void bindPositiveNumber(String key, String defaultValue) {
+            Preference number = findPreference(key);
+            number.setSummary(App.prefs().getString(key, defaultValue));
+            number.setOnPreferenceChangeListener((pref, value) -> {
+                try {
+                    if (Integer.parseInt(value.toString()) > 0) {
+                        pref.setSummary(value.toString());
+                        return true;
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+                App.toast(getString(R.string.reader_distance_invalid));
+                return false;
+            });
         }
 
         private void bind() {

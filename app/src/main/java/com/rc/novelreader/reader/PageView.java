@@ -557,6 +557,11 @@ public class PageView extends View {
         return slot(idx) != null;
     }
 
+    long retryAt(int idx) {
+        Slot s = slot(idx);
+        return s != null && s.state == ERROR ? s.retryAt : 0;
+    }
+
     private Slot slot(int idx) {
         if (cur != null && cur.idx == idx) return cur;
         if (next != null && next.idx == idx) return next;

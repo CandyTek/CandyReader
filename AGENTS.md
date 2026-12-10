@@ -539,7 +539,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   no break, not an imported book, and a touch within ten minutes (or auto page / reading aloud); when it says
   no, the slot is looked at again one interval later without a request. Switch `auto_retry` under "Optional
   requests", **on by default**: the owner asked for the behaviour itself, the one exception to "defaults to
-  off". The interval defaults to one minute and is adjustable in 30-second steps.
+  off". The interval defaults to one minute and accepts a positive whole number of seconds. The visible
+  contents drawer shows the pending preload or retry countdown on its last chapter using the reader's foreground tick.
 - While the chapter on screen is loading, a forward turn does nothing (`pickTarget`): taps and the page timer
   used to walk on through the book, one request per skipped chapter. Scroll mode lets the reader back out of
   a loading chapter only into a previous one that is loaded. A chapter that failed while off screen (fetched

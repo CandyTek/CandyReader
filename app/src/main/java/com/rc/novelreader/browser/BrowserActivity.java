@@ -387,7 +387,7 @@ public class BrowserActivity extends Activity {
         }
         String u = q == null ? null : resolve(q);
         if (u != null) {
-            if (libraryLink && openLinkInNewTab(cur, u)) return;
+            if (libraryLink && openLinkInNewTab(cur, u) != null) return;
             // coming back from the reader to the page it was opened from: no second tab for the same address
             String key = Urls.tabKey(u);
             for (Tab t : tabs) {
@@ -891,15 +891,14 @@ public class BrowserActivity extends Activity {
         cur.web.requestFocus();
     }
 
-    boolean openLinkInNewTab(Tab parent, String url) {
+    Tab openLinkInNewTab(Tab parent, String url) {
         if (parent == null || parent != cur || !Tab.linksInNewTabs()
-                || !(url.startsWith("https://") || url.startsWith("http://"))) return false;
-        openTab(url, parent, parent.incognito, false);
-        return true;
+                || !(url.startsWith("https://") || url.startsWith("http://"))) return null;
+        return openTab(url, parent, parent.incognito, false);
     }
 
     private void followLink(String url) {
-        if (!openLinkInNewTab(cur, url)) go(url);
+        if (openLinkInNewTab(cur, url) == null) go(url);
     }
 
     private void goBack() {
@@ -2155,6 +2154,7 @@ public class BrowserActivity extends Activity {
         final WebView web = t.web;
         if (web == null) return false;
         WebView.HitTestResult hit = web.getHitTestResult();
+        if (hit == null) return false;
         final String extra = hit.getExtra();
         switch (hit.getType()) {
             case WebView.HitTestResult.IMAGE_TYPE:
@@ -2185,7 +2185,11 @@ public class BrowserActivity extends Activity {
     }
 
     private void showLinkMenu(final Tab t, final String link, final String image, final String linkText) {
-        LinkMenu menu = linkActions(t, link, linkText, null);
+        LinkMenu menu = new LinkMenu(this);
+        if (LinkMenu.canOpen(link) && Tab.offSiteClick(t.address(), link)) {
+            menu.add(R.string.open_current_tab, () -> t.load(link));
+        }
+        menu.link(link, linkText, mode -> openLinkTab(t, link, mode), null, this::savedLinksChanged);
         if (linkText != null && !linkText.trim().isEmpty()) {
             menu.add(R.string.select_text_manually, () -> selectLinkText(linkText));
         }

@@ -28,6 +28,7 @@
             android:entries="@array/tools_layout_names" android:entryValues="@array/tools_layout_values" />
         <SwitchPreference android:key="edge_back" android:title="@string/edge_back" android:defaultValue="false" />
         <SwitchPreference android:key="strict_navigation" android:title="@string/strict_navigation" android:defaultValue="false" />
+        <SwitchPreference android:key="strict_click" android:title="@string/strict_click" android:summary="@string/strict_click_summary" android:defaultValue="false" />
         <SwitchPreference android:key="mute_ad_toasts" android:title="@string/mute_ad_toasts" android:defaultValue="false" />
         <SwitchPreference android:key="pull_refresh" android:title="@string/pull_refresh" android:defaultValue="false" />
         <SwitchPreference android:key="last_tab_to_shelf" android:title="@string/last_tab_to_shelf" android:defaultValue="false" />
@@ -210,9 +211,8 @@
             android:title="@string/pref_preload" />
         <EditTextPreference android:key="reader_distance" android:defaultValue="1" android:dependency="preload_chapters"
             android:title="@string/reader_distance" android:inputType="number" android:singleLine="true" />
-        <ListPreference android:key="reader_interval" android:defaultValue="60"
-            android:title="@string/reader_interval" android:summary="%s"
-            android:entries="@array/reader_interval_labels" android:entryValues="@array/reader_interval_values" />
+        <EditTextPreference android:key="reader_interval" android:defaultValue="60"
+            android:title="@string/reader_interval" android:inputType="number" android:singleLine="true" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/pref_cat_data">
         <SwitchPreference

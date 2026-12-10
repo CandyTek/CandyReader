@@ -49,6 +49,8 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   nearest card when the finger lifts and only then is that tab switched to. While swiping from the tab button,
   each preview snaps to the center and stays there through small finger movements. Hold near either edge to keep moving. The previews are drawn from what
   is on screen and kept per tab, so they cost no request.
+- **Strict click mode** - enable it in browser settings to block taps leading to another site, including
+  links that open a new window. To follow an external link, long-press or right-click it and choose an open action.
 - **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
   loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
   it from the WebView cache. While waiting for a tap, the tab displays its saved preview with a central refresh button.
@@ -165,7 +167,9 @@ with it and are also there when it is the next chapter showing under the one bei
 keep reading, “Automatically retry failed chapters” retries after the configured interval.
 Each web page of a split chapter has its own reader entry and cached text, even when several pages share
 a title. Opening a page saves its continuation address. Optional
-preloading shares the retry interval (30 seconds to 5 minutes, default 1 minute). Enter the number of chapters
+preloading shares the retry interval, which accepts a positive whole number of seconds and defaults to 60.
+The contents drawer shows the seconds remaining beside the last chapter when it is waiting for a preload or retry.
+Enter the number of chapters
 in each direction. The reader requests one at a time and manual turns are immediate. A site's
 error page (HTTP error status, or a "not found / try again / loading" page in the reader's template) is
 never stored as a chapter.

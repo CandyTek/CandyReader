@@ -130,7 +130,7 @@ public class BrowserScreenTest {
         }
     }
 
-    private void tapLink(Tab tab, float heightFraction) {
+    static void tapLink(Tab tab, float heightFraction) {
         Ui.main(() -> {
             WebView view = tab.web;
             long down = SystemClock.uptimeMillis();

@@ -10,6 +10,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.LruCache;
 import android.view.KeyEvent;
 import android.view.View;
@@ -315,7 +316,12 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             reprocess();
         }
         // the settings can be opened from the book, so the switch is read on every return
-        interval = Long.parseLong(App.prefs().getString("reader_interval", "60")) * 1000L;
+        try {
+            int seconds = Integer.parseInt(App.prefs().getString("reader_interval", "60"));
+            interval = (seconds > 0 ? seconds : 60) * 1000L;
+        } catch (NumberFormatException e) {
+            interval = 60000L;
+        }
         preloadDistance = !book.local() && App.prefs().getBoolean("preload_chapters", false)
                 ? Integer.parseInt(App.prefs().getString("reader_distance", "1")) : 0;
         postponeAutomatic();
@@ -609,22 +615,30 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
      */
     @Override
     public boolean mayAutoRetry() {
-        return loading.isEmpty() && !seeking && android.os.SystemClock.uptimeMillis() >= nextAutomatic
-                && inFront && !isDestroyed() && !book.local() && !resting()
+        return SystemClock.uptimeMillis() >= nextAutomatic && readingForAutomaticLoad();
+    }
+
+    private boolean readingForAutomaticLoad() {
+        return loading.isEmpty() && !seeking && inFront && !isDestroyed() && !book.local() && !resting()
                 && (autoOn || speaker.active() || System.currentTimeMillis() - lastTouch < 600000);
     }
 
     private boolean inFront;
-    private long interval = 60000, nextAutomatic;
+    private long interval = 60000, nextAutomatic, nextPreload;
     private int preloadDistance;
     private final Set<Long> failedAhead = new HashSet<>();
     private final Set<Long> needsVerification = new HashSet<>();
     private final Runnable preload = this::preloadOne;
 
     private void postponeAutomatic() {
-        nextAutomatic = android.os.SystemClock.uptimeMillis() + interval;
+        nextAutomatic = SystemClock.uptimeMillis() + interval;
         App.MAIN.removeCallbacks(preload);
-        if (inFront && preloadDistance > 0) App.MAIN.postAtTime(preload, nextAutomatic);
+        if (inFront && preloadDistance > 0) schedulePreload(nextAutomatic);
+    }
+
+    private void schedulePreload(long when) {
+        nextPreload = when;
+        App.MAIN.postAtTime(preload, when);
     }
 
     private void preloadOne() {
@@ -641,7 +655,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 }
             }
         }
-        App.MAIN.postDelayed(preload, interval);
+        schedulePreload(SystemClock.uptimeMillis() + interval);
     }
 
     private boolean preloadAt(int idx, boolean retry) {
@@ -1566,6 +1580,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 }
             }
             tickAt = now;
+            updateTocCountdown();
             App.MAIN.postDelayed(this, 1000);
         }
     };
@@ -2040,6 +2055,31 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         return tocReversed ? chapters.size() - 1 - idx : idx;
     }
 
+    private String tocChapterTitle(Chapter c) {
+        String title = c.displayTitle();
+        if (c.idx != chapters.size() - 1 || !opened || c.cached || !readingForAutomaticLoad()
+                || needsVerification.contains(c.id)) return title;
+        long due = page.retryAt(c.idx);
+        int distance = Math.abs(c.idx - page.currentIdx());
+        if (distance > 0 && distance <= preloadDistance && !page.isLoading() && !page.isError()
+                && (!failedAhead.contains(c.id) || App.prefs().getBoolean("auto_retry", true))) {
+            due = due == 0 ? nextPreload : Math.min(due, nextPreload);
+        }
+        long left = due - SystemClock.uptimeMillis();
+        return left > 0 ? getString(R.string.toc_chapter_countdown, title, (left + 999) / 1000) : title;
+    }
+
+    private void updateTocCountdown() {
+        if (tocPanel.getVisibility() != View.VISIBLE || chapters.isEmpty()) return;
+        Chapter last = chapters.get(chapters.size() - 1);
+        int child = tocPos(last.idx) - tocList.getFirstVisiblePosition();
+        TextView row = (TextView) tocList.getChildAt(child);
+        if (row != null && row.getTag() == last) {
+            String title = tocChapterTitle(last);
+            if (!title.contentEquals(row.getText())) row.setText(title);
+        }
+    }
+
     private void updateTocInfo() {
         int cached = 0;
         for (Chapter c : chapters) if (c.cached) cached++;
@@ -2074,7 +2114,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                     t.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 }
                 Chapter c = chapters.get(tocPos(position));
-                t.setText(c.displayTitle());
+                t.setTag(c);
+                t.setText(tocChapterTitle(c));
                 boolean current = opened && c.idx == page.currentIdx();
                 t.setTextColor(current ? 0xFF6FBFAE : c.cached ? 0xFFE8ECE9 : 0xFF8C9792);
                 return t;
