@@ -41,6 +41,75 @@ public class StrictClickTest {
         if (site != null) site.close();
     }
 
+    @Test(timeout = 30000)
+    public void visibleDocumentBlocksAutomaticGetAndPostButAllowsTap() throws Exception {
+        App.prefs().edit().putBoolean("strict_navigation", true).putBoolean("links_new_tab", false).commit();
+        try {
+            open("/strict-navigation/");
+            Tab tab = Ui.get(browser::current);
+            assertTrue("timer ran before the slow image finished", Ui.waitFor(10000,
+                    () -> "interactive".equals(tab.title) && !tab.busy()));
+            assertEquals(0, site.hits("/b/2.html"));
+            ArrayBlockingQueue<String> ready = new ArrayBlockingQueue<>(1);
+            Ui.main(() -> tab.web.evaluateJavascript("addEventListener('touchstart',function(){"
+                    + "document.title='Touched';location.assign('/b/3.html')},{once:true});true", ready::offer));
+            assertEquals("true", ready.poll(5, TimeUnit.SECONDS));
+            Ui.main(() -> {
+                long down = SystemClock.uptimeMillis();
+                float x = tab.web.getWidth() / 2f, y = tab.web.getHeight() * .8f;
+                for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
+                    MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x,
+                            action == MotionEvent.ACTION_DOWN ? y : y / 2, 0);
+                    tab.web.dispatchTouchEvent(e);
+                    e.recycle();
+                }
+            });
+            assertTrue(Ui.waitFor(4000, () -> "Touched".equals(tab.title)));
+            int before = Ui.get(() -> tab.blocked);
+            Ui.main(() -> tab.web.evaluateJavascript("document.forms[0].submit()", null));
+            assertTrue("automatic POST blocked", Ui.waitFor(5000, () -> tab.blocked > before));
+            assertEquals(0, site.hits("/portal/"));
+            assertEquals(0, site.hits("/b/3.html"));
+            assertEquals(site.url("/strict-navigation/"), Ui.get(tab::address));
+            tapLink(tab, .3f);
+            assertTrue("manual next link opened", Ui.waitFor(8000, () -> "Links".equals(tab.title)));
+        } finally {
+            App.prefs().edit().remove("strict_navigation").remove("links_new_tab").commit();
+        }
+    }
+
+    @Test(timeout = 40000)
+    public void manualLinksSurviveBlockedPopupAndDelayedNavigation() throws Exception {
+        App.prefs().edit().putBoolean("strict_navigation", true).putBoolean("links_new_tab", false)
+                .putBoolean("block_popups", true).commit();
+        AdBlocker.reload();
+        try {
+            open("/strict-click/");
+            Tab tab = Ui.get(browser::current);
+            assertTrue(Ui.waitFor(10000, () -> "Clicks".equals(tab.title) && !tab.busy()));
+            ArrayBlockingQueue<String> ready = new ArrayBlockingQueue<>(1);
+            Ui.main(() -> tab.web.evaluateJavascript("document.links[3].onclick=function(){"
+                    + "window.open('/portal/')};true", ready::offer));
+            assertEquals("true", ready.poll(5, TimeUnit.SECONDS));
+            tapLink(tab, .7f);
+            assertTrue("popup cannot consume the next-page click",
+                    Ui.waitFor(5000, () -> "Links".equals(tab.title) && !tab.busy()));
+            assertEquals(0, site.hits("/portal/"));
+            Ui.main(() -> tab.web.evaluateJavascript("document.links[0].onclick=function(e){"
+                    + "e.preventDefault();setTimeout(()=>location.assign('/portal/'),950);"
+                    + "setTimeout(()=>location.assign(this.href),1200)};true", ready::offer));
+            assertEquals("true", ready.poll(5, TimeUnit.SECONDS));
+            tapLink(tab, .125f);
+            assertTrue("delayed clicked URL and its HTTP redirect complete",
+                    Ui.waitFor(8000, () -> site.url("/b/1.html").equals(tab.address())));
+            assertEquals(1, site.hits("/redir"));
+            assertEquals(0, site.hits("/portal/"));
+        } finally {
+            App.prefs().edit().remove("strict_navigation").remove("links_new_tab").remove("block_popups").commit();
+            AdBlocker.reload();
+        }
+    }
+
     @Test(timeout = 40000)
     public void strictClicksKeepExternalLinksBehindTheirMenu() throws Exception {
         App.prefs().edit().putBoolean("strict_click", true).putBoolean("strict_navigation", true)

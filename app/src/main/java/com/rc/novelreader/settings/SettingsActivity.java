@@ -66,7 +66,7 @@ public class SettingsActivity extends Activity {
                 opening.setTitle(R.string.book_opening_style);
                 opening.setDialogTitle(R.string.book_opening_style);
                 opening.setEntries(R.array.book_opening_names);
-                opening.setEntryValues(new String[]{"original", "dissolve", "lift", "spine", "replica180", "replica90"});
+                opening.setEntryValues(new String[]{"original", "dissolve", "lift", "spine", "replica180", "replica90", "replica100"});
                 opening.setDefaultValue("original");
                 opening.setSummary("%s");
                 ((PreferenceCategory) findPreference("shelf_settings")).addPreference(opening);

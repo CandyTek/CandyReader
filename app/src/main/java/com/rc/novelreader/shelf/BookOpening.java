@@ -32,7 +32,8 @@ public final class BookOpening {
     }
 
     private static boolean hinged(String style) {
-        return "spine".equals(style) || "replica180".equals(style) || "replica90".equals(style);
+        return "spine".equals(style) || "replica180".equals(style) || "replica90".equals(style)
+                || "replica100".equals(style);
     }
 
     public static ActivityOptions transition(Activity activity, View cover) {

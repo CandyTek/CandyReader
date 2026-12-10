@@ -34,7 +34,7 @@ public class HingedOpeningTest {
             GridView grid = shelf.findViewById(R.id.grid);
             try {
                 assertTrue(Ui.waitFor(5000, () -> grid.getChildCount() == 1));
-                for (String style : new String[]{"dissolve", "lift", "spine", "replica180", "replica90"}) {
+                for (String style : new String[]{"dissolve", "lift", "spine", "replica180", "replica90", "replica100"}) {
                     App.prefs().edit().putString("debug_book_opening", style).commit();
                     ActivityMonitor monitor = SuiteRunner.I.addMonitor(ReaderActivity.class.getName(), null, false);
                     ReaderActivity reader = null;
@@ -67,10 +67,10 @@ public class HingedOpeningTest {
     @Test public void solidCoverProjectsOutsideTheGrowingPageAndTurnsOver() {
         Ui.get(() -> {
             int width = 360, height = 600;
-            for (String style : new String[]{"spine", "replica90", "replica180"}) {
+            for (String style : new String[]{"spine", "replica90", "replica100", "replica180"}) {
                 View page = new View(App.I);
                 page.layout(0, 0, width, height);
-                HingedOpening cover = new HingedOpening(App.I, page, new Book(), new int[]{100, 200, 150, 200}, style, () -> {});
+                HingedOpening cover = new HingedOpening(App.I, page, new Book(), new int[]{160, 200, 150, 200}, style, () -> {});
                 cover.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
                 cover.layout(0, 0, width, height);
@@ -84,6 +84,7 @@ public class HingedOpeningTest {
                 // Above the flat paper the hinge stays clear, but the free corner must be visible and solid.
                 float[] hinge = {0, 0};
                 page.getMatrix().mapPoints(hinge);
+                assertEquals(style, 160 * (1 - t), hinge[0], .01f);
                 int row = Math.round(hinge[1]) - 4;
                 assertEquals(0, Color.alpha(image.getPixel(Math.round(hinge[0]), row)));
                 assertTrue(style, opaquePixelsOnRow(image, row) > 10);
@@ -93,13 +94,13 @@ public class HingedOpeningTest {
                 // A corner pinned to the screen just touches its border. An overhanging cover crosses it.
                 assertTrue(style + " above viewport", opaquePixelsOnRow(image, 0) > 2);
                 assertTrue(style + " below viewport", opaquePixelsOnRow(image, height - 1) > 2);
-                if ("replica180".equals(style)) {
+                if ("replica180".equals(style) || "replica100".equals(style)) {
                     image.eraseColor(Color.TRANSPARENT);
-                    cover.position(.75f);
+                    cover.position("replica100".equals(style) ? .95f : .75f);
                     cover.draw(canvas);
                     hinge[0] = hinge[1] = 0;
                     page.getMatrix().mapPoints(hinge);
-                    assertEquals(255, Color.alpha(image.getPixel((int) hinge[0] - 12, height / 2)));
+                    assertEquals(255, Color.alpha(image.getPixel((int) hinge[0] - 4, height / 2)));
                     assertEquals(0, Color.alpha(image.getPixel((int) hinge[0] + 12, height / 2)));
                 }
                 image.recycle();

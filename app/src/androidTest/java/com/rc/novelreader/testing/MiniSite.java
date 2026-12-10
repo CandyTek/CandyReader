@@ -284,6 +284,13 @@ public final class MiniSite implements Closeable {
             for (int i = 0; i < 4000; i++) sb.append("</div>");
             return html(sb.append("</body></html>").toString());
         }
+        if (path.equals("/strict-navigation/")) {
+            return html("<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    + "<a style='display:block;height:70vh' href='/links/'>Next</a>"
+                    + "<img src='/slow.html'><form method='post' action='/portal/'></form>"
+                    + "<script>setTimeout(function(){document.title=document.readyState;"
+                    + "location.replace('/b/2.html')},1000)</script>");
+        }
         if (path.equals("/strict-click/") || path.equals("/strict-redirect")) {
             String external = url("/portal/").replace("127.0.0.1", "localhost");
             if (path.equals("/strict-redirect")) {

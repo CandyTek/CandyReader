@@ -190,6 +190,7 @@
         <item>沿书脊展开</item>
         <item>复刻开书 · 180°</item>
         <item>复刻开书 · 90°</item>
+        <item>复刻开书 · 100°</item>
     </string-array>
 
     <string name="channel_download">章节缓存</string>

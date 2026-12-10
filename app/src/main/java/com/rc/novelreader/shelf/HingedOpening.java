@@ -23,7 +23,8 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
     private final ImageView jacket;
     private final int[] source;
     private final int[] location = new int[2];
-    private final boolean fullTurn, delayedTurn;
+    private final int openingDegrees;
+    private final boolean delayedTurn;
     private final Runnable restoreWindow;
     private final Matrix projection = new Matrix();
     private final float[] flat, corners = new float[8];
@@ -39,7 +40,7 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
         this.page = page;
         this.source = source;
         this.restoreWindow = restoreWindow;
-        fullTurn = "replica180".equals(style);
+        openingDegrees = "replica180".equals(style) ? 180 : "replica100".equals(style) ? 100 : 90;
         delayedTurn = "spine".equals(style);
         flat = new float[]{0, 0, source[2], 0, source[2], source[3], 0, source[3]};
         jacket = new ImageView(context);
@@ -54,7 +55,7 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
             context.getTheme().resolveAttribute(android.R.attr.colorBackground, color, true);
             page.setBackgroundColor(color.data);
         }
-        turn.setDuration(delayedTurn ? 440 : fullTurn ? 760 : 660);
+        turn.setDuration(delayedTurn ? 440 : openingDegrees == 180 ? 760 : 660);
         turn.addUpdateListener(a -> position((float) a.getAnimatedValue()));
         turn.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -83,11 +84,6 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
         height = source[3] + (h - source[3]) * t;
         top = (source[1] - location[1]) * (1 - t);
         spine = (source[0] - location[0]) * (1 - t);
-        if (fullTurn) {
-            // Make room for the inside cover on the left, then settle on the right-hand page.
-            float arc = (float) Math.sin(Math.PI * t);
-            spine += Math.min(Math.max(0, w - width - spine), w * .24f * arc * arc);
-        }
         // Scale the actual typeset page once per frame. A separate clip on the page keeps glyphs proportional.
         float scale = Math.max(width / w, height / h);
         page.setScaleX(scale);
@@ -98,7 +94,7 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
         page.setClipBounds(pageClip);
 
         float fold = delayedTurn ? Math.max(0, (t - .28f) / .72f) : t;
-        angle = (float) Math.toRadians((fullTurn ? 180 : 90) * fold);
+        angle = (float) Math.toRadians(openingDegrees * fold);
         float depth = (float) Math.sin(angle);
         float perspective = 1f / (1f - .32f * depth);
         edge = spine + width * (float) Math.cos(angle) * perspective;
