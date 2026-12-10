@@ -1,0 +1,170 @@
+package com.rc.novelreader.browser;
+
+import android.content.Intent;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+
+import com.rc.novelreader.App;
+import com.rc.novelreader.data.Db;
+import com.rc.novelreader.testing.MiniSite;
+import com.rc.novelreader.testing.Ui;
+
+import org.junit.Test;
+import java.io.IOException;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import static org.junit.Assert.*;
+
+public class FilterListTest {
+    @Test(timeout = 90000) public void pickBannerAndAdjustItsScopeWithoutReloading() throws Exception {
+        AdFilterLists.awaitReady();
+        String previous = AdFilterLists.custom();
+        try (MiniSite site = new MiniSite()) {
+            BrowserActivity browser = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, site.url("/links/")));
+            try {
+                assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title)));
+                String fixture = "document.body.innerHTML='<div id=pickerFixture><a href=/portal/>Picker banner</a></div>"
+                        + "<p id=keep>Other content</p>';true";
+                assertTrue(visibleResult(browser, fixture));
+                Ui.main(browser::pickAdElement);
+                tapBanner(browser);
+                tapButton(browser, com.rc.novelreader.R.string.pick_larger);
+                assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').getAnimations().length===1"));
+                tapButton(browser, com.rc.novelreader.R.string.pick_smaller);
+                Ui.main(browser::onBackPressed);
+                assertEquals(previous, AdFilterLists.custom());
+                assertTrue(visibleResult(browser, "document.getAnimations().length===0"));
+
+                Ui.main(browser::pickAdElement);
+                tapBanner(browser);
+                tapButton(browser, com.rc.novelreader.R.string.pick_larger);
+                tapButton(browser, com.rc.novelreader.R.string.pick_hide);
+                assertTrue(visibleResult(browser, "getComputedStyle(document.getElementById('pickerFixture')).display==='none'"
+                        + " && getComputedStyle(document.getElementById('keep')).display!=='none'"));
+                assertEquals(1, site.hits("/links/"));
+                assertEquals(0, site.hits("/portal/"));
+                assertTrue(AdFilterLists.custom().contains("127.0.0.1###pickerFixture"));
+                assertFalse(new org.json.JSONObject(FilterEngine.pageRules("https://other.invalid/"))
+                        .getString("css").contains("#pickerFixture{"));
+            } finally {
+                Ui.finish(browser);
+                AdFilterLists.setCustom(previous);
+                Db.clearHistory();
+            }
+        }
+    }
+
+    @Test(timeout = 120000)
+    public void subscriptionFiltersRealRequestsAndDynamicElements() throws Exception {
+        AdFilterLists.awaitReady();
+        assertTrue("Bundled EasyList compiles offline", AdFilterLists.counts().get(AdFilterLists.EASYLIST) > 50000);
+        try (MiniSite site = new MiniSite()) {
+            String list = site.url("/filters.txt");
+            assertTrue(AdFilterLists.update(list) >= 5);
+            BrowserActivity browser = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, site.url("/filter-demo/")));
+            try {
+                assertTrue(Ui.waitFor(12000, () -> site.hits("/candy-filter-allowed.js") == 1));
+                assertEquals(0, site.hits("/candy-filter-blocked.js"));
+                assertTrue(visibleResult(browser,
+                        "window.fixtureLoaded && window.candyFiltered === true && getComputedStyle(document.querySelector('.candy-hidden')).display==='none'"
+                        + " && getComputedStyle(document.querySelector('.candy-visible')).display!=='none'"));
+                Ui.main(() -> browser.current().web.evaluateJavascript("var p=document.createElement('p');"
+                        + "p.id='later';p.className='candy-hidden';document.body.appendChild(p);", null));
+                assertTrue(visibleResult(browser, "getComputedStyle(document.getElementById('later')).display==='none'"));
+                try {
+                    AdFilterLists.update(site.url("/portal/"));
+                    fail("HTML accepted as a subscription");
+                } catch (IOException expected) {
+                    assertTrue(AdFilterLists.counts().containsKey(list));
+                }
+                assertEquals(0, site.hits("/candy-replace.js"));
+                assertTrue(FilterEngine.match(site.url("/candy-replace.js"), site.url("/"), "script", "GET")
+                        .startsWith("data:application/javascript;base64,"));
+                assertEquals("allow", FilterEngine.match(site.url("/candy-replace.js"), "https://exempt.invalid/", "script", "GET"));
+                assertEquals("block", FilterEngine.match(site.url("/popup-fixture"), site.url("/"), "popup", "GET"));
+                assertNull(FilterEngine.match(site.url("/popup-fixture"), site.url("/"), "document", "GET"));
+                assertEquals("block", FilterEngine.match(site.url("/candy-filter-blocked.js"), site.url("/"), "script", "GET"));
+                assertNull(FilterEngine.match(site.url("/candy-filter-blocked.js"), site.url("/"), "image", "GET"));
+                AdBlocker.setSiteOff("127.0.0.1", true);
+                Ui.main(() -> browser.current().reload());
+                assertTrue(Ui.waitFor(12000, () -> site.hits("/candy-filter-blocked.js") == 1));
+                assertTrue(visibleResult(browser, "getComputedStyle(document.querySelector('.candy-hidden')).display!=='none'"));
+                assertEquals(1, site.hits("/filters.txt"));
+            } finally {
+                Ui.finish(browser);
+                Db.clearHistory();
+                AdBlocker.setSiteOff("127.0.0.1", false);
+                AdFilterLists.remove(list);
+            }
+            assertNull(FilterEngine.match(site.url("/candy-filter-blocked.js"), site.url("/"), "script", "GET"));
+        }
+    }
+
+    @Test(timeout = 90000)
+    public void customFiltersSurviveReloadAndRetainTheirScope() throws Exception {
+        AdFilterLists.awaitReady();
+        String previous = AdFilterLists.custom();
+        String url = "https://media.fiction.invalid/v/banner.js";
+        String other = "https://story.example/";
+        try {
+            AdFilterLists.setCustom("||media.fiction.invalid/v/$script,third-party,domain=story.example\n"
+                    + "@@||media.fiction.invalid/v/allowed.js$script\n"
+                    + "||retired.invalid^\n||retired.invalid^$badfilter\n"
+                    + "##.fiction-sponsor\nstory.example#@#.fiction-sponsor");
+            AdFilterLists.init();
+            assertTrue(AdFilterLists.custom().contains("$badfilter"));
+            assertEquals("block", FilterEngine.match(url, other, "script", "GET"));
+            assertNull(FilterEngine.match(url, "https://unrelated.test/", "script", "GET"));
+            assertNull(FilterEngine.match(url, "https://media.fiction.invalid/", "script", "GET"));
+            assertEquals("allow", FilterEngine.match("https://media.fiction.invalid/v/allowed.js", other, "script", "GET"));
+            assertNull(FilterEngine.match("https://retired.invalid/", other, "script", "GET"));
+            assertTrue(new org.json.JSONObject(FilterEngine.pageRules("https://unrelated.test/")).getString("css")
+                    .contains(".fiction-sponsor{"));
+            assertFalse(new org.json.JSONObject(FilterEngine.pageRules(other)).getString("css").contains(".fiction-sponsor{"));
+        } finally {
+            AdFilterLists.setCustom(previous);
+        }
+    }
+
+    private void tapBanner(BrowserActivity browser) {
+        Ui.main(() -> {
+            View web = browser.current().web;
+            long time = SystemClock.uptimeMillis();
+            // The /links/ fixture gives its first link the top quarter of the viewport.
+            for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                MotionEvent event = MotionEvent.obtain(time, time, action, web.getWidth() / 2f, web.getHeight() / 8f, 0);
+                web.dispatchTouchEvent(event);
+                event.recycle();
+            }
+        });
+    }
+
+    private void tapButton(BrowserActivity browser, int label) {
+        assertTrue(browser.getString(label), Ui.waitFor(4000, () -> {
+            java.util.ArrayList<View> views = new java.util.ArrayList<>();
+            browser.getWindow().getDecorView().findViewsWithText(views, browser.getString(label), View.FIND_VIEWS_WITH_TEXT);
+            for (View view : views) if (view instanceof android.widget.Button && view.isShown() && view.isEnabled())
+                return view.performClick();
+            return false;
+        }));
+    }
+
+    private boolean visibleResult(BrowserActivity browser, String expression) throws Exception {
+        long end = SystemClock.elapsedRealtime() + 10000;
+        while (SystemClock.elapsedRealtime() < end) {
+            ArrayBlockingQueue<String> answer = new ArrayBlockingQueue<>(1);
+            Ui.main(() -> browser.current().web.evaluateJavascript(expression, answer::offer));
+            if ("true".equals(answer.poll(2, TimeUnit.SECONDS))) return true;
+            Ui.sleep(100);
+        }
+        ArrayBlockingQueue<String> diagnostic = new ArrayBlockingQueue<>(1);
+        Ui.main(() -> browser.current().web.evaluateJavascript("JSON.stringify([location.href,window.fixtureLoaded,"
+                + "window.__candyFilterVersion,window.candyFiltered,document.adoptedStyleSheets?.length,"
+                + "getComputedStyle(document.querySelector('.candy-hidden')).display,"
+                + "getComputedStyle(document.querySelector('.candy-visible')).display])", diagnostic::offer));
+        throw new AssertionError(expression + " " + diagnostic.poll(2, TimeUnit.SECONDS));
+    }
+}

@@ -2,14 +2,8 @@ package com.rc.novelreader.browser;
 
 import android.app.AlertDialog;
 import android.content.ContentValues;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.ViewConfiguration;
-import android.webkit.WebView;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
@@ -18,81 +12,18 @@ import com.rc.novelreader.data.Events;
 import com.rc.novelreader.net.WebFetcher;
 import com.rc.novelreader.util.Urls;
 
-/** Intercepts a tap on the displayed document. Drags still scroll the real WebView. */
-final class BookPagePicker implements View.OnTouchListener {
-    interface Finished { void close(boolean reopen); }
-
-    private final BrowserActivity activity;
-    private final Tab tab;
-    private final WebView web;
-    private final int document, slop;
+final class BookPagePicker extends PageElementPicker {
     private final long book;
     private final boolean cover;
-    private final Button cancel;
-    private final LinearLayout chrome;
-    private final Finished finished;
-    private float downX, downY;
-    private boolean tap, closed;
 
     BookPagePicker(BrowserActivity activity, Tab tab, long book, boolean cover, FrameLayout holder, Finished finished) {
-        this.activity = activity;
-        this.tab = tab;
-        this.web = tab.web;
-        this.document = tab.pageSeq;
+        super(activity, tab, holder, finished);
         this.book = book;
         this.cover = cover;
-        chrome = (LinearLayout) holder.getParent();
-        this.finished = finished;
-        slop = ViewConfiguration.get(activity).getScaledTouchSlop();
-        cancel = new Button(activity);
-        cancel.setText(cover ? R.string.pick_cover : R.string.pick_title);
-        cancel.setOnClickListener(v -> close(true));
-        // Keep the prompt outside the WebView so even the first line of a short page can be picked.
-        chrome.addView(cancel, chrome.indexOfChild(holder), new LinearLayout.LayoutParams(-1, -2));
-        web.setOnTouchListener(this);
+        button(cover ? R.string.pick_cover : R.string.pick_title, () -> close(true));
     }
 
-    boolean valid() {
-        return !closed && !activity.isDestroyed() && !activity.isFinishing()
-                && activity.current() == tab && tab.web == web && document == tab.pageSeq;
-    }
-
-    void close(boolean reopen) {
-        if (closed) return;
-        closed = true;
-        web.setOnTouchListener(null);
-        chrome.removeView(cancel);
-        finished.close(reopen);
-    }
-
-    @Override public boolean onTouch(View v, MotionEvent e) {
-        float x = e.getX(), y = e.getY();
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                downX = x;
-                downY = y;
-                tap = true;
-                break;
-            case MotionEvent.ACTION_MOVE:
-                if (Math.abs(x - downX) > slop || Math.abs(y - downY) > slop) tap = false;
-                break;
-            case MotionEvent.ACTION_POINTER_DOWN:
-            case MotionEvent.ACTION_CANCEL:
-                tap = false;
-                break;
-            case MotionEvent.ACTION_UP:
-                if (!tap || !valid()) break;
-                MotionEvent stop = MotionEvent.obtain(e);
-                stop.setAction(MotionEvent.ACTION_CANCEL);
-                web.onTouchEvent(stop);
-                stop.recycle();
-                pick(x / web.getWidth(), y / web.getHeight());
-                return true;
-        }
-        return false;
-    }
-
-    private void pick(float x, float y) {
+    @Override void pick(float x, float y) {
         String script = "(function(){var v=window.visualViewport,e=document.elementFromPoint("
                 + x + "*(v?v.width:innerWidth)," + y + "*(v?v.height:innerHeight));if(!e)return '';"
                 + (cover ? "var i=e.closest('img')||e.querySelector('img');if(i){"

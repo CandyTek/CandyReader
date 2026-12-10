@@ -71,7 +71,8 @@ final class Tab {
     Bitmap thumb;
     WebView web;
     /** Address of the page ("" = start page) and what to load when the tab is first shown. */
-    String url = "", title = "", pendingUrl;
+    volatile String url = "";
+    String title = "", pendingUrl;
     /** The single HTML document handed to this tab by a file manager. */
     private volatile Uri localDocument;
     private volatile String localFileUrl;
@@ -119,6 +120,8 @@ final class Tab {
     private volatile String clickSite;
     private volatile String committedPage;
     boolean loading, cosmeticInjected;
+    private int filterDocument = -1, filterGeneration = -1;
+    private boolean filterStrict;
     Boolean desktopOverride;
     private boolean desktopScale;
     int pageColor;
@@ -497,12 +500,34 @@ final class Tab {
         tapsInstalled = enabled;
     }
 
+    void injectFilters() {
+        final String page = url;
+        if (web == null || !documentVisible || !web.getSettings().getJavaScriptEnabled()
+                || !AdBlocker.http(page) || !AdBlocker.cosmeticsOn(page)) return;
+        int generation = AdFilterLists.generation();
+        final boolean strict = AdBlocker.isStrict(pageHost);
+        final int seq = pageSeq;
+        if (filterDocument == seq && filterGeneration == generation && filterStrict == strict) return;
+        filterDocument = seq;
+        filterGeneration = generation;
+        filterStrict = strict;
+        final WebView target = web;
+        App.IO.execute(() -> {
+            try {
+                String js = AdBlocker.cosmeticScript(page, strict);
+                if (js != null) App.MAIN.post(() -> {
+                    if (web == target && seq == pageSeq && filterStrict == strict && AdBlocker.cosmeticsOn(page))
+                        target.evaluateJavascript(js, null);
+                });
+            } catch (org.json.JSONException e) { android.util.Log.w("AdBlocker", "Cosmetic rules", e); }
+        });
+    }
+
     private void inject() {
         configurePageTaps();
         if (desktopMode()) web.evaluateJavascript(DESKTOP_VIEWPORT, null);
         if (a.current() == this) a.schedulePageColor();
-        String js = AdBlocker.cosmeticScript(pageHost);
-        if (js != null) web.evaluateJavascript(js, null);
+        injectFilters();
         cosmeticInjected = true;
         if (App.prefs().getBoolean("web_night", false)) applyNight();
     }
@@ -548,7 +573,7 @@ final class Tab {
             if (blockClick(clickSite, u)) return true;
             if (strictNavigation() && (!(linkHit && u.equals(hit.getExtra()))
                     || !((LinkWebView) view).consumeLinkTap(u, true))) return true;
-            if (from != null && AdBlocker.isOn(Urls.host(from)) && AdBlocker.isMarked(u)) {
+            if (from != null && AdBlocker.shouldBlockNavigation(u, from, true, false)) {
                 blocked++;
                 a.onTabChanged(Tab.this);
                 return true;
@@ -556,7 +581,6 @@ final class Tab {
             if (!linksInNewTabs() || !(u.startsWith("http://") || u.startsWith("https://"))) return false;
             if (hit == null || !(hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE && u.equals(hit.getExtra())
                     || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) return false;
-            if (from != null && AdBlocker.shouldBlockNavigation(u, from, true, false)) return true;
             return openLinkInNewTab(u, from);
         }
 
@@ -745,11 +769,9 @@ final class Tab {
                 return AdBlocker.emptyResponse();
             }
             if (u.startsWith("file:")) return isOfflinePage(u) ? null : AdBlocker.emptyResponse();
-            if (AdBlocker.shouldBlock(u, pageHost, request.isForMainFrame(), request.getRequestHeaders())) {
-                blocked++;
-                return AdBlocker.emptyResponse();
-            }
-            return null;
+            WebResourceResponse filtered = AdBlocker.intercept(request, url);
+            if (filtered != null) blocked++;
+            return filtered;
         }
 
         @Override
@@ -865,8 +887,7 @@ final class Tab {
                     App.MAIN.post(probe::destroy);
                     if (web != source || blockClick(from, u)) return;
                     boolean ad = u == null || !u.startsWith("http")
-                            || (from != null && AdBlocker.isOn(Urls.host(from)) && (AdBlocker.isMarked(u) || AdBlocker.isAdHost(Urls.host(u))
-                            || (AdBlocker.isStrict(Urls.host(from)) && !Urls.sameSite(u, from))));
+                            || (from != null && AdBlocker.blockWindow(u, from, false, false, "popup"));
                     if (ad) {
                         if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_popup));
                         blocked++;
@@ -1061,7 +1082,6 @@ final class Tab {
             if (r.confidence() >= 70 && !RuleStore.isNovelHost(pageHost)) {
                 RuleStore.addNovelHost(pageHost);
                 cosmeticInjected = false;
-                web.evaluateJavascript("window.__nsInstalled=false", null);
                 inject(); // re-run in strict mode now that the site is known
             }
             if (manual && !read) {

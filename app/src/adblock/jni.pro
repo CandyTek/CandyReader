@@ -1,0 +1,1 @@
+-keep class com.rc.novelreader.browser.FilterEngine { native <methods>; }

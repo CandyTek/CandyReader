@@ -118,8 +118,11 @@ public final class WebFetcher {
                         done.countDown();
                     });
                     web.setWebViewClient(new WebViewClient() {
+                        private volatile String documentUrl = url;
+
                         @Override
                         public void onPageStarted(WebView view, String u, Bitmap favicon) {
+                            documentUrl = u;
                             App.MAIN.removeCallbacks(grab[0]);
                         }
 
@@ -149,11 +152,7 @@ public final class WebFetcher {
 
                         @Override
                         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                            String u = request.getUrl().toString();
-                            if (AdBlocker.shouldBlock(u, Urls.host(url), request.isForMainFrame(), request.getRequestHeaders())) {
-                                return AdBlocker.emptyResponse();
-                            }
-                            return null;
+                            return AdBlocker.intercept(request, documentUrl);
                         }
 
                         @Override

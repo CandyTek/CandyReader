@@ -55,6 +55,7 @@ import java.util.Set;
  * keeps its size and the carousel can start from exactly where the page is.
  */
 final class TabSwitcher {
+    static final int BUTTON_SWIPE_STEP_DP = 52;
     private final BrowserActivity a;
     /** The window-wide parent, the root inside it that carries the system-bar paddings, and the page area. */
     private final ViewGroup layer;
@@ -435,7 +436,7 @@ final class TabSwitcher {
             if (settling) return;
             float max = tabs.size() - 1;
             buttonSwipe = fast;
-            rawPosition = fast ? clampPosition(rawPosition + (lastDx - dx) / App.dp(52)) : from - dx / restPitch();
+            rawPosition = fast ? clampPosition(rawPosition + (lastDx - dx) / App.dp(BUTTON_SWIPE_STEP_DP)) : from - dx / restPitch();
             float to = fast ? magnet(rawPosition) : rawPosition;
             lastDx = dx;
             // past the first or the last card the row only gives a little

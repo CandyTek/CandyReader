@@ -51,7 +51,21 @@ public final class Http {
 
     /** @return {status, final url, body bytes, content-type}. Redirects are followed by hand so cookies and scheme changes work. */
     private static Object[] fetch(String url, String referer, String accept) throws IOException {
-        CookieManager cookies = cookieManager();
+        return fetch(url, referer, accept, false);
+    }
+
+    /** Subscriptions must be complete before they can replace a working rule set. */
+    public static String filterList(String url) throws IOException {
+        Object[] r = fetch(url, null, "text/plain,*/*;q=0.1", true);
+        int status = (Integer) r[0];
+        if (status != 200) throw new IOException("HTTP " + status);
+        String mime = (String) r[3];
+        if (mime != null && mime.toLowerCase(Locale.ROOT).contains("text/html")) throw new IOException("HTML response");
+        return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap((byte[]) r[2])).toString();
+    }
+
+    private static Object[] fetch(String url, String referer, String accept, boolean list) throws IOException {
+        CookieManager cookies = list ? null : cookieManager();
         final String asked = url;
         for (int hop = 0; hop < 8; hop++) {
             RequestPace.beforeRequest();
@@ -81,7 +95,9 @@ public final class Http {
                     continue;
                 }
                 InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
-                byte[] body = in == null ? new byte[0] : readAll(in);
+                byte[] body = in == null ? new byte[0] : readAll(in, list);
+                if (list && c.getHeaderField("Content-Encoding") == null && c.getContentLength() >= 0
+                        && c.getContentLength() != body.length) throw new IOException("Incomplete filter list");
                 return new Object[]{code, url, body, c.getContentType()};
             } finally {
                 c.disconnect();
@@ -130,13 +146,14 @@ public final class Http {
         return tag + "," + l.getLanguage() + ";q=0.9,zh-CN;q=0.8,zh;q=0.7,en;q=0.6";
     }
 
-    private static byte[] readAll(InputStream in) throws IOException {
+    private static byte[] readAll(InputStream in, boolean list) throws IOException {
         try {
             ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
             byte[] buf = new byte[16 * 1024];
             for (int n; (n = in.read(buf)) > 0; ) {
                 out.write(buf, 0, n);
-                if (out.size() > MAX_BYTES) break;
+                if (list && out.size() > 8 * 1024 * 1024) throw new IOException("Filter list exceeds 8 MiB");
+                if (!list && out.size() > MAX_BYTES) break;
             }
             return out.toByteArray();
         } finally {

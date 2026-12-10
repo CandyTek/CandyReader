@@ -215,7 +215,7 @@
     <string name="engine_sogou">Sogou</string>
     <string name="pref_cat_adblock">Ad blocking</string>
     <string name="pref_adblock">Block ads and trackers</string>
-    <string name="pref_adblock_sum">Blocks requests to known ad and tracking hosts</string>
+    <string name="pref_adblock_sum">Filter ad and tracking requests using EasyList and your rules</string>
     <string name="pref_cosmetic">Hide ad elements</string>
     <string name="pref_cosmetic_sum">Removes banners, floating ads and click-hijacking overlays from pages</string>
     <string name="pref_aggressive">Strict mode on novel sites</string>
@@ -410,10 +410,18 @@
     <string name="pref_open_apps_sum">Ask when a link you tap wants to open another app. Off: never open</string>
     <string name="pref_clear_exit">Clear data on exit</string>
     <string name="pref_clear_exit_sum">History, cookies, cache, storage and tabs are cleared when the browser is closed</string>
-    <string name="pref_ad_list">Block list subscription</string>
-    <string name="pref_ad_list_sum">%1$d built-in hosts · %2$d subscribed</string>
-    <string name="ad_list_help">Address of a hosts file, a domain list or an Adblock list (only its domain rules are used).</string>
-    <string name="ad_list_updated">Block list updated: %d hosts</string>
+    <string name="pref_ad_list">Filter lists</string>
+    <string name="pref_ad_list_sum">%d active rules</string>
+    <string name="ad_list_help">Enter the HTTP or HTTPS address of an Adblock list, hosts file or domain list.</string>
+    <string name="ad_list_updated">Loaded %d rules</string>
+    <string name="ad_easylist">EasyList China + EasyList</string>
+    <string name="ad_list_entry">%1$s · %2$d rules</string>
+    <string name="ad_list_manual">Lists are stored on this device. Tap Update to download this list.</string>
+    <string name="ad_list_reset">Use bundled copy</string>
+    <string name="ad_custom">My filters</string>
+    <string name="ad_custom_help">Enter one Adblock rule per line.</string>
+    <string name="ad_saved">Filters saved</string>
+    <string name="ad_list_failed">Could not apply the change. Your previous filters are still active.</string>
     <string name="pref_ad_sites_off">Sites with ad blocking turned off</string>
     <string name="clear_web_cache">Cache and form data</string>
     <string name="new_script">New</string>
@@ -835,4 +843,11 @@
     <string name="pref_page_ad_hint">Blocking rules, pop-ups and site exceptions</string>
     <string name="pref_page_sniff_hint">Reading mode buttons and site rules</string>
     <string name="pref_page_about_hint">App version and software updates</string>
+    <string name="pick_ad_element">Block ad element</string>
+    <string name="pick_smaller">Smaller</string>
+    <string name="pick_larger">Larger</string>
+    <string name="pick_hide">Hide</string>
+    <string name="pick_element_hint">Tap an element, adjust the highlighted area, then tap Hide.</string>
+    <string name="pick_element_disabled">Enable JavaScript, ad blocking for this site, and element hiding to pick an element.</string>
+    <string name="pick_element_saved">Element hidden. You can remove the rule in My filters.</string>
 </resources>

@@ -17,6 +17,7 @@ import android.widget.FrameLayout;
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.AdBlocker;
+import com.rc.novelreader.browser.AdFilterLists;
 import com.rc.novelreader.browser.BrowserActivity;
 import com.rc.novelreader.browser.SearchEngines;
 import com.rc.novelreader.browser.SearchEnginesActivity;
@@ -28,7 +29,7 @@ import java.util.List;
 
 @SuppressWarnings("deprecation")
 public class SettingsActivity extends Activity implements PreferenceFragment.OnPreferenceStartFragmentCallback {
-    public static final String DEFAULT_AD_LIST = "https://anti-ad.net/domains.txt";
+
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -63,6 +64,8 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
     }
 
     public static class Prefs extends PreferenceFragment {
+        private static final java.util.concurrent.ExecutorService FILTER_CHANGES =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
         @Override
         public void onCreate(Bundle savedInstanceState) {
             super.onCreate(savedInstanceState);
@@ -112,7 +115,8 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                         App.toast(getString(R.string.no_app_found));
                     }
                     break;
-                case "ad_list": adListDialog(); break;
+                case "ad_list": AdFilterLists.whenReady(() -> { if (isAdded()) adListDialog(); }); break;
+                case "ad_custom": AdFilterLists.whenReady(() -> { if (isAdded()) editFilters(true); }); break;
                 case "ad_sites_off": adRulesDialog(false); break;
                 case "marked_ad_pages": adRulesDialog(true); break;
                 case "check_update": com.rc.novelreader.shelf.Updater.check(getActivity(), true); break;
@@ -160,8 +164,9 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                     findPreference("rules").setSummary(getString(R.string.pref_rules_sum, c[0], c[1], c[2]));
                     break;
                 case "ad_settings":
-                    int[] a = AdBlocker.counts();
-                    findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, a[0], a[1]));
+                    AdFilterLists.whenReady(() -> {
+                        if (isAdded()) findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, AdFilterLists.totalCount()));
+                    });
                     findPreference("ad_sites_off").setSummary(String.valueOf(AdBlocker.sitesOff().size()));
                     findPreference("marked_ad_pages").setSummary(String.valueOf(AdBlocker.markedPages().size()));
                     break;
@@ -172,38 +177,72 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             }
         }
 
-        /** Subscribes to a hosts / domain block list, downloaded on demand. */
         private void adListDialog() {
-            final Activity a = getActivity();
-            final EditText url = new EditText(a);
-            url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-            url.setText(App.prefs().getString("ad_list_url", DEFAULT_AD_LIST));
-            FrameLayout box = new FrameLayout(a);
-            box.setPadding(App.dp(20), App.dp(8), App.dp(20), 0);
-            box.addView(url);
-            new AlertDialog.Builder(a).setTitle(R.string.pref_ad_list).setMessage(R.string.ad_list_help).setView(box)
-                    .setPositiveButton(R.string.update, (d, w) -> {
-                        final String u = url.getText().toString().trim();
-                        if (!u.startsWith("http")) return;
-                        App.prefs().edit().putString("ad_list_url", u).apply();
-                        App.toast(getString(R.string.updating));
-                        App.IO.execute(() -> {
-                            try {
-                                int n = AdBlocker.updateList(u);
-                                App.toast(a.getString(R.string.ad_list_updated, n));
-                            } catch (Exception e) {
-                                App.toast(a.getString(R.string.download_failed, String.valueOf(e.getMessage())));
-                            }
-                            App.MAIN.post(() -> {
-                                if (isAdded()) bind();
-                            });
-                        });
-                    })
-                    .setNeutralButton(R.string.remove, (d, w) -> {
-                        AdBlocker.removeList();
-                        bind();
-                    })
+            List<String> urls = new ArrayList<>(AdFilterLists.counts().keySet());
+            urls.remove("custom");
+            if (!urls.contains(AdFilterLists.EASYLIST)) urls.add(0, AdFilterLists.EASYLIST);
+            List<String> labels = new ArrayList<>();
+            for (String u : urls) {
+                Integer count = AdFilterLists.counts().get(u);
+                String name = u.equals(AdFilterLists.EASYLIST) ? getString(R.string.ad_easylist) : u;
+                labels.add(count == null ? name : getString(R.string.ad_list_entry, name, count));
+            }
+            new AlertDialog.Builder(getActivity()).setTitle(R.string.pref_ad_list)
+                    .setItems(labels.toArray(new String[0]), (d, i) -> listActions(urls.get(i)))
+                    .setPositiveButton(R.string.add, (d, w) -> editFilters(false))
                     .setNegativeButton(R.string.cancel, null).show();
+        }
+
+        private void listActions(String url) {
+            boolean bundled = url.equals(AdFilterLists.EASYLIST);
+            new AlertDialog.Builder(getActivity()).setTitle(bundled ? getString(R.string.ad_easylist) : url)
+                    .setMessage(R.string.ad_list_manual)
+                    .setPositiveButton(R.string.update, (d, w) -> runFilterChange(() -> AdFilterLists.update(url)))
+                    .setNeutralButton(bundled ? R.string.ad_list_reset : R.string.remove,
+                            (d, w) -> runFilterChange(() -> { AdFilterLists.remove(url); return -1; }))
+                    .setNegativeButton(R.string.cancel, null).show();
+        }
+
+        private void editFilters(boolean custom) {
+            EditText input = new EditText(getActivity());
+            FrameLayout box = new FrameLayout(getActivity());
+            box.setPadding(App.dp(20), App.dp(8), App.dp(20), 0);
+            box.addView(input);
+            if (custom) {
+                input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                        | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+                input.setMinLines(4);
+                input.setMaxLines(12);
+                input.setText(AdFilterLists.custom());
+            } else {
+                input.setSingleLine(true);
+                input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+            }
+            new AlertDialog.Builder(getActivity()).setTitle(custom ? R.string.ad_custom : R.string.pref_ad_list)
+                    .setMessage(custom ? R.string.ad_custom_help : R.string.ad_list_help).setView(box)
+                    .setPositiveButton(custom ? R.string.save : R.string.add, (d, w) -> {
+                        String text = input.getText().toString().trim();
+                        runFilterChange(() -> {
+                            if (!custom) return AdFilterLists.update(text);
+                            AdFilterLists.setCustom(text);
+                            return -1;
+                        });
+                    }).setNegativeButton(R.string.cancel, null).show();
+        }
+
+        private void runFilterChange(java.util.concurrent.Callable<Integer> change) {
+            final Activity a = getActivity();
+            App.toast(a.getString(R.string.updating));
+            FILTER_CHANGES.execute(() -> {
+                try {
+                    int count = change.call();
+                    App.toast(count < 0 ? a.getString(R.string.ad_saved) : a.getString(R.string.ad_list_updated, count));
+                } catch (Exception e) {
+                    android.util.Log.w("AdFilterLists", "Change failed", e);
+                    App.toast(a.getString(R.string.ad_list_failed));
+                }
+                App.MAIN.post(() -> { if (isAdded()) bind(); });
+            });
         }
 
         private void adRulesDialog(boolean pages) {

@@ -16,17 +16,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
-/**
- * Ad blocking in three layers:
- *  1. network: requests to known ad/tracker hosts and ad-looking third-party URLs are answered empty;
- *  2. strict mode, only on hosts the sniffer has recognised as novel sites: third-party scripts and
- *     frames are blocked too (that is where pirate sites load their rotating ad networks from);
- *  3. cosmetic: an injected script hides ad containers, floating boxes and click-hijacking overlays.
- */
+/** WebView integration for filter lists, user page marks and novel-site navigation safeguards. */
 public final class AdBlocker {
     private AdBlocker() {}
-
-    private static volatile Set<String> hosts = Collections.emptySet();
     private static volatile String cosmeticJs = "";
     private static final Set<String> siteOff = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static volatile boolean enabled = true, cosmetic = true, strict = true;
@@ -45,84 +37,11 @@ public final class AdBlocker {
         siteOff.addAll(App.prefs().getStringSet("adblock_off_hosts", new HashSet<String>()));
         App.IO.execute(() -> {
             try {
-                Set<String> set = new HashSet<>();
-                for (String line : RuleStore.readAsset(ctx, "adhosts.txt").split("\n")) {
-                    line = line.trim();
-                    if (!line.isEmpty() && !line.startsWith("#")) set.add(line);
-                }
-                builtIn = set;
                 cosmeticJs = RuleStore.readAsset(ctx, "cosmetic.js");
             } catch (Exception e) {
                 android.util.Log.e("AdBlocker", "assets", e);
             }
-            loadSubscribed();
         });
-    }
-
-    private static volatile Set<String> builtIn = Collections.emptySet();
-    private static volatile int subscribedCount;
-
-    private static java.io.File listFile() {
-        return new java.io.File(App.I.getFilesDir(), "adhosts_subscribed.txt");
-    }
-
-    /** Merges the bundled list with the downloaded one (if any). */
-    private static void loadSubscribed() {
-        Set<String> all = new HashSet<>(builtIn);
-        int n = 0;
-        java.io.File f = listFile();
-        if (f.exists()) {
-            try (java.io.BufferedReader r = new java.io.BufferedReader(
-                    new java.io.InputStreamReader(new java.io.FileInputStream(f), "UTF-8"))) {
-                for (String line; (line = r.readLine()) != null; ) {
-                    if (all.add(line)) n++;
-                }
-            } catch (Exception e) {
-                android.util.Log.w("AdBlocker", e);
-            }
-        }
-        subscribedCount = n;
-        hosts = all;
-    }
-
-    /** {bundled hosts, extra hosts from the subscribed list}. */
-    public static int[] counts() {
-        return new int[]{builtIn.size(), subscribedCount};
-    }
-
-    private static final Pattern LIST_LINE = Pattern.compile(
-            "^(?:(?:0\\.0\\.0\\.0|127\\.0\\.0\\.1)\\s+|\\|\\|)?([a-z0-9][a-z0-9\\-_.]*\\.[a-z]{2,})(?:\\^(?:\\$third-party)?)?(?:\\s+#.*)?$");
-
-    /**
-     * Downloads a block list and replaces the subscribed one. Understands hosts files, plain domain lists and the
-     * domain-only rules ("||example.com^") of Adblock-style lists. Returns the number of hosts; call off the main thread.
-     */
-    public static int updateList(String url) throws java.io.IOException {
-        byte[] data = com.rc.novelreader.net.Http.getBytes(url, null);
-        Set<String> found = parseList(new String(data, java.nio.charset.StandardCharsets.UTF_8));
-        if (found.isEmpty()) throw new java.io.IOException("no hosts found in list");
-        try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(listFile()), "UTF-8")) {
-            for (String h : found) w.write(h + "\n");
-        }
-        loadSubscribed();
-        return found.size();
-    }
-
-    /** Host names from a hosts file, a plain domain list or the domain-only rules of an Adblock list. */
-    static Set<String> parseList(String text) {
-        Set<String> found = new java.util.LinkedHashSet<>();
-        for (String line : text.split("\n")) {
-            line = line.trim().toLowerCase(java.util.Locale.ROOT);
-            if (line.isEmpty() || line.startsWith("#") || line.startsWith("!") || line.startsWith("[") || line.startsWith("@@")) continue;
-            java.util.regex.Matcher m = LIST_LINE.matcher(line);
-            if (m.matches() && !m.group(1).equals("localhost.localdomain")) found.add(m.group(1));
-        }
-        return found;
-    }
-
-    public static void removeList() {
-        listFile().delete();
-        loadSubscribed();
     }
 
     public static Set<String> sitesOff() {
@@ -191,53 +110,121 @@ public final class AdBlocker {
         return strict && isOn(pageHost);
     }
 
-    public static boolean isAdHost(String host) {
-        Set<String> set = hosts;
-        String h = host;
-        while (true) {
-            if (set.contains(h)) return true;
-            int dot = h.indexOf('.');
-            if (dot < 0 || h.indexOf('.', dot + 1) < 0) return false;
-            h = h.substring(dot + 1);
+    /** WebView resolves request destinations when it exposes Sec-Fetch-Dest. Older versions
+     * provide only Accept and the URL, which cannot identify every extensionless script or XHR. */
+    static String resourceType(String url, Map<String, String> headers) {
+        String dest = header(headers, "Sec-Fetch-Dest").toLowerCase(java.util.Locale.ROOT);
+        switch (dest) {
+            case "script": case "worker": case "sharedworker": case "serviceworker": return "script";
+            case "image": return "image";
+            case "style": return "stylesheet";
+            case "font": return "font";
+            case "iframe": case "frame": case "document": return "subdocument";
+            case "video": case "audio": case "track": return "media";
+            case "object": case "embed": return "object";
+            case "empty": return "xmlhttprequest";
+        }
+        String accept = header(headers, "Accept").toLowerCase(java.util.Locale.ROOT);
+        if (accept.startsWith("image/")) return "image";
+        if (accept.startsWith("text/css")) return "stylesheet";
+        if (accept.startsWith("text/html")) return "subdocument";
+        if (accept.startsWith("font/")) return "font";
+        if (accept.startsWith("audio/") || accept.startsWith("video/")) return "media";
+        if (accept.contains("json") || "XMLHttpRequest".equalsIgnoreCase(header(headers, "X-Requested-With")))
+            return "xmlhttprequest";
+        String path = Urls.path(url).toLowerCase(java.util.Locale.ROOT);
+        switch (path.substring(path.lastIndexOf('.') + 1)) {
+            case "js": case "mjs": return "script";
+            case "css": return "stylesheet";
+            case "jpg": case "jpeg": case "png": case "webp": case "avif": case "gif": case "svg": case "ico": return "image";
+            case "woff": case "woff2": case "ttf": case "otf": case "eot": return "font";
+            case "mp4": case "webm": case "mp3": case "ogg": case "m3u8": return "media";
+            case "html": case "htm": return "subdocument";
+            default: return "other";
         }
     }
 
-    /** Decision for a sub-resource request (never blocks the main document). */
-    public static boolean shouldBlock(String url, String pageHost, boolean mainFrame, Map<String, String> headers) {
-        if (mainFrame || !isOn(pageHost) || !url.startsWith("http")) return false;
-        String host = Urls.host(url);
-        if (host.isEmpty()) return false;
-        if (isMarked(url) || isAdHost(host)) return true;
-        boolean thirdParty = !Urls.registrable(host).equals(Urls.registrable(pageHost));
-        if (!thirdParty) return false;
-        String path = Urls.path(url);
-        if (AD_PATH.matcher(path).find()) return true;
-        if (strict && RuleStore.isNovelHost(pageHost)) {
-            if (CDN.matcher(host).find()) return false;
-            String p = path.toLowerCase(java.util.Locale.ROOT);
-            if (p.endsWith(".js")) return true;
-            String accept = headers == null ? null : headers.get("Accept");
-            if (accept != null && accept.startsWith("text/html")) return true; // third-party frame document
-        }
-        return false;
+    private static String header(Map<String, String> headers, String name) {
+        if (headers != null) for (Map.Entry<String, String> h : headers.entrySet())
+            if (name.equalsIgnoreCase(h.getKey()) && h.getValue() != null) return h.getValue();
+        return "";
     }
 
-    /** Decision for a top-level navigation the user did not directly ask for. */
+    static boolean http(String url) {
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
+    }
+
+    public static WebResourceResponse intercept(android.webkit.WebResourceRequest request, String page) {
+        String url = request.getUrl().toString();
+        if (!http(url) || !isOn(Urls.host(request.isForMainFrame() ? url : page))) return null;
+        // The first document can contain an immediate inline redirect without any subresource
+        // requests. Finish local initialization on WebView's I/O thread before that script runs.
+        AdFilterLists.awaitReady();
+        if (request.isForMainFrame()) return null;
+        String decision = decision(url, page, request.getRequestHeaders(), request.getMethod());
+        if (decision == null || decision.equals("allow")) return null;
+        if (decision.startsWith("data:")) {
+            int split = decision.indexOf(";base64,");
+            if (split > 5) {
+                try {
+                    byte[] data = android.util.Base64.decode(decision.substring(split + 8), android.util.Base64.DEFAULT);
+                    return new WebResourceResponse(decision.substring(5, split), null, new ByteArrayInputStream(data));
+                } catch (IllegalArgumentException ignored) {}
+            }
+        }
+        return emptyResponse();
+    }
+
+    static String decision(String url, String page, Map<String, String> headers, String method) {
+        if (isMarked(url)) return "block";
+        String source = header(headers, "Referer");
+        if (!http(source)) source = page;
+        if (!http(source)) return null;
+        String type = resourceType(url, headers);
+        String result = FilterEngine.match(url, source, type, method);
+        if (result != null) return result;
+        String pageHost = Urls.host(page), host = Urls.host(url);
+        if (Urls.registrable(host).equals(Urls.registrable(pageHost))) return null;
+        if (AD_PATH.matcher(Urls.path(url)).find()) return "block";
+        return isStrict(pageHost) && !CDN.matcher(host).find() && (type.equals("script") || type.equals("subdocument"))
+                ? "block" : null;
+    }
+
     public static boolean shouldBlockNavigation(String url, String pageUrl, boolean hasGesture, boolean isRedirect) {
-        String pageHost = Urls.host(pageUrl);
-        if (!isOn(pageHost)) return false;
-        String host = Urls.host(url);
-        if (isMarked(url) || isAdHost(host)) return true;
-        return isStrict(pageHost) && !hasGesture && !isRedirect && !Urls.sameSite(url, pageUrl);
+        return blockWindow(url, pageUrl, hasGesture, isRedirect, "document");
+    }
+
+    static boolean blockWindow(String url, String pageUrl, boolean hasGesture, boolean isRedirect, String type) {
+        String host = Urls.host(pageUrl);
+        if (!isOn(host) || !http(url)) return false;
+        if (isMarked(url)) return true;
+        String result = FilterEngine.match(url, pageUrl, type, "GET");
+        if (result != null) return !result.equals("allow");
+        return isStrict(host) && !hasGesture && !isRedirect && !Urls.sameSite(url, pageUrl);
     }
 
     public static WebResourceResponse emptyResponse() {
         return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
     }
 
-    /** Script to inject into a page, or null when cosmetic filtering is off for it. */
-    public static String cosmeticScript(String pageHost) {
-        if (!cosmetic || !isOn(pageHost) || cosmeticJs.isEmpty()) return null;
-        return cosmeticJs.replace("__STRICT__", isStrict(pageHost) ? "true" : "false");
+    static boolean cosmeticsOn(String url) { return cosmetic && isOn(Urls.host(url)); }
+
+    static String cosmeticScript(String url, boolean strictPage) throws org.json.JSONException {
+        AdFilterLists.awaitReady();
+        if (!http(url) || !cosmeticsOn(url)) return null;
+        String data = FilterEngine.pageRules(url);
+        if (data == null) return null;
+        org.json.JSONObject rules = new org.json.JSONObject(data);
+        if (!rules.has("css")) return null;
+        String scriptlets = rules.optString("script");
+        rules.remove("script");
+        int version = AdFilterLists.generation();
+        String overlays = rules.optBoolean("generic") || strictPage
+                ? cosmeticJs.replace("__STRICT__", Boolean.toString(strictPage)) : "";
+        return "(function(){if(location.href.split('#')[0]!==" + org.json.JSONObject.quote(Urls.stripFragment(url))
+                + ")return;\n" + overlays + "\nif(window.__candyFilterVersion===" + version + ")return;"
+                + "window.__candyFilterVersion=" + version + ";"
+                + AdFilterLists.procedures() + "(" + rules + ");\n"
+                + "const scriptletGlobals = Object.create(null);\n" + scriptlets + "\n})()";
     }
 }

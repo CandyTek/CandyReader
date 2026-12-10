@@ -189,6 +189,23 @@ public final class MiniSite implements Closeable {
     private Answer answer(String path) {
         Answer a;
         int n = number(path);
+        if (path.equals("/filters.txt")) {
+            a = html("[Adblock Plus 2.0]\n/candy-filter-$script,domain=127.0.0.1\n"
+                    + "@@/candy-filter-allowed.js$script\n127.0.0.1##.candy-hidden\n127.0.0.1##.candy-visible\n"
+                    + "127.0.0.1#@#.candy-visible\n127.0.0.1##+js(set, candyFiltered, true)\n"
+                    + "/candy-replace.js$script,redirect=noopjs\n/popup-fixture$popup\n"
+                    + "@@||exempt.invalid^$document\n");
+            a.type = "text/plain";
+            return a;
+        }
+        if (path.equals("/filter-demo/")) return html("<title>Filter fixture</title>"
+                + "<script src='/candy-filter-blocked.js'></script><script src='/candy-filter-allowed.js'></script>"
+                + "<script src='/candy-replace.js'></script><p class='candy-hidden'>Banner</p><p class='candy-visible'>Story</p>");
+        if (path.startsWith("/candy-filter-")) {
+            a = html("window.fixtureLoaded=true");
+            a.type = "application/javascript";
+            return a;
+        }
         if (path.equals("/cacheable/")) return html("<title>Saved locally</title><p>Cache fixture</p>");
         if (path.equals("/with-icon/"))
             return html("<title>Icon fixture</title><link rel='icon' href='/covers/jacket.png'><p>Page with an icon</p>");

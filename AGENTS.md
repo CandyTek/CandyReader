@@ -11,7 +11,8 @@ pages on arbitrary sites, strips ads, and reads them in a native reader with a b
   the big screens; dialogs, sheets and list rows are built in code.
 - **Base runtime dependencies: jsoup, and ZXing core for QR codes** (`com.google.zxing:core:3.3.3`, Apache 2.0,
   added at the owner's request on 2026-11-24; 3.3.x is the last line that runs on minSdk 23 without
-  desugaring, so do not bump it). The owner approved Tesseract4Android and its bundled simplified Chinese
+  desugaring, so do not bump it). Browser ad filtering uses Brave adblock-rust through JNI, with an offline
+  EasyList snapshot and bundled local resources. The owner approved Tesseract4Android and its bundled simplified Chinese
   model for `-PofflineOcr=true` and a second Chinese recognizer for `-PchineseOcr=true`
   (PP-OCRv5 mobile on ncnn, with a small C++ JNI bridge). Each build retains original character images
   in the book cache. See README for build switches. Do not add other libraries without asking. `org.json` and JUnit are test-only
@@ -33,7 +34,8 @@ pages on arbitrary sites, strips ads, and reads them in a native reader with a b
   network (update checks, preloading, covers, suggestions, background refreshes, any future "nice to have")
   must sit behind a switch that **defaults to off**, in both `prefs.xml` and the `getBoolean(key, false)` call,
   with a manual alternative where it makes sense. See "Optional requests" in section 6.
-- **Licence:** the repository carries a GPL-3.0 `LICENSE`. All code so far is original. Before copying code
+- **Licence:** the repository carries a GPL-3.0 `LICENSE`. Third-party ad-filtering notices are in
+  `app/src/main/assets/adblock/`. Before copying code
   from another project, check that its licence is GPL-3.0-compatible and ask the owner.
 - **Git:** branch `main`, remote `origin` on GitHub (releases there feed the app's update check). Commit or
   push only when asked.
@@ -248,7 +250,9 @@ browser/
   BrowserActivity.java   tabs list, chrome (bars, start page, suggestions, find bar), menu and tab sheets,
                          long-press menu, permissions, fullscreen, clear data, reading-mode entry
   Tab.java               one tab: lazy WebView, WebViewClient/ChromeClient, per-page state, sniff scheduling
-  AdBlocker.java         host lists, request/navigation decisions, cosmetic script, list subscription
+  AdBlocker.java         WebView request/navigation decisions and cosmetic injection
+  AdFilterLists.java     offline EasyList, atomic subscription changes, migration and manual rules
+  FilterEngine.java      JNI access to adblock-rust; source and Cargo.lock in app/src/adblock
   Downloads.java         DownloadManager enqueue, data: URLs, file names
   LibraryActivity.java   bookmarks / history / downloads / offline pages, bookmark import-export
   BarActions.java        what a long press on each bar button does: action ids, names, the settings dialog
@@ -645,11 +649,16 @@ the nine-second probe.
 
 ### Ad blocking
 
-1. Network: bundled hosts + optional subscribed list (`files/adhosts_subscribed.txt`), suffix match;
-   plus an ad-path pattern for third-party URLs.
-2. Strict mode (novel hosts only): third-party `.js` and frame documents, gesture-less cross-site
-   navigations, cross-site pop-ups. `CDN` allow-list keeps libraries and captchas working.
-3. Cosmetic: `cosmetic.js`.
+The tools menu's element picker shares tap/scroll handling with the book cover picker.
+It appends a domain-scoped CSS rule to My filters and reapplies the compiled rules to live pages.
+
+1. Network rules from Brave adblock-rust apply in both WebViews. The legacy bundled hosts, EasyList China +
+   EasyList, manual subscriptions and the user's rules compile together. The previous domain subscription is
+   migrated locally on first edit. `files/adblock-lists.json` is replaced atomically after compilation.
+2. Keep novel-site strict mode, marked pages, incognito and per-site/global switches in the request path.
+3. Cosmetic filtering injects CSS, packaged scriptlets and procedural actions after document commit. Keep
+   injected CSS out of the DOM text captured by the sniffer. Normal builds package the four prebuilt JNI libraries.
+   Rebuild them with `tools/build-adblock.ps1` after changing the Rust crate. Keep the release JNI names.
 
 Users can mark individual HTTP(S) pages in the tools menu. Match the address including the query
 and ignoring the fragment. Apply marks to page-initiated navigations, pop-ups and subrequests.
@@ -659,8 +668,8 @@ First-visit race: a scripted cross-site redirect that fires after page load but 
 finished is **held** (`Tab.heldNavigation`) and dropped if the page turns out to be a novel page, carried out
 otherwise. Keep this when changing sniff scheduling.
 
-`AdBlocker.parseList` must only accept whole-domain rules; `example.com##.ad` and `||example.com/path` must
-not block the domain (covered by `BrowserLogicTest`).
+Only complete plain-domain or hosts-file lines are converted into domain blocks. ABP options, paths and
+exceptions must reach the native parser intact. List updates are explicit user actions.
 
 ### Optional requests (all off by default)
 

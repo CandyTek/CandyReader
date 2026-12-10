@@ -1,17 +1,9 @@
 (function (strict) {
+  window.__nsStrict = strict;
+  if (strict) { try { window.open = function () { return null; }; } catch (e) {} }
   if (window.__nsInstalled) { if (window.__nsSweep) window.__nsSweep(); return; }
   window.__nsInstalled = true;
-  var css = 'ins.adsbygoogle,.adsbygoogle,[id^="google_ads"],[id^="div-gpt-ad"],[id^="aswift_"],' +
-    'iframe[src*="googlesyndication"],iframe[src*="doubleclick"],iframe[src*="pos.baidu.com"],' +
-    '.google-auto-placed,.ad-banner,.adsbox,.ad-box,.ad-container,.ad-wrapper,.banner-ad,.advertisement,' +
-    '[id^="BAIDU_SSP"],[id^="BAIDU_DUP"],[id^="cproIframe"],[class*="baidu_ad"],[id^="tanx-"],' +
-    '[id^="ad_"],[id^="ads_"],[id^="ad-"],[class^="ad_"],[class^="ads_"],[id*="_ad_"]' +
-    '{display:none!important;height:0!important;min-height:0!important;visibility:hidden!important}';
-  try {
-    var st = document.createElement('style');
-    st.textContent = css;
-    (document.head || document.documentElement).appendChild(st);
-  } catch (e) {}
+
 
   var host = location.hostname;
   function reg(h) { var p = h.split('.'); return p.slice(-2).join('.'); }
@@ -21,6 +13,7 @@
   function hide(el) { el.style.setProperty('display', 'none', 'important'); el.setAttribute('data-ns-hidden', '1'); }
 
   function sweep() {
+    strict = window.__nsStrict;
     if (!document.body) return 0;
     var vw = window.innerWidth || 1, vh = window.innerHeight || 1, n = 0;
     var all = document.body.getElementsByTagName('*');
@@ -58,7 +51,6 @@
     return n;
   }
   window.__nsSweep = sweep;
-  if (strict) { try { window.open = function () { return null; }; } catch (e) {} }
   var timer = null;
   function later() { if (timer) return; timer = setTimeout(function () { timer = null; sweep(); }, 500); }
   sweep(); setTimeout(sweep, 1200); setTimeout(sweep, 3500);

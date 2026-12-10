@@ -236,8 +236,8 @@ public class BrowserScreenTest {
             assertTrue(Ui.waitFor(10000, () -> "Links".equals(tab.title) && !tab.busy()));
             AdBlocker.setMarked(popup + "#banner", true);
             AdBlocker.reload();
-            assertTrue(AdBlocker.shouldBlock(popup, tab.pageHost, false, null));
-            assertFalse(AdBlocker.shouldBlock(popup + "?chapter=2", tab.pageHost, false, null));
+            assertEquals("block", AdBlocker.decision(popup, tab.url, null, "GET"));
+            assertEquals(null, AdBlocker.decision(popup + "?chapter=2", tab.url, null, "GET"));
             tapLink(tab, 0.375f);
             assertTrue(Ui.waitFor(5000, () -> tab.blocked > 0));
             assertEquals(0, site.hits("/b/2.html"));
@@ -324,7 +324,7 @@ public class BrowserScreenTest {
             int[] at = new int[2];
             button.getLocationInWindow(at);
             int width = browser.getWindow().getDecorView().getWidth();
-            int perSide = width / App.dp(44) + 15;
+            int perSide = width / App.dp(TabSwitcher.BUTTON_SWIPE_STEP_DP) + 15;
             for (int i = 0; i < 2 * perSide; i++) {
                 Tab tab = new Tab(browser, false);
                 tab.pendingUrl = site.url("/portal/?tab=" + i);
@@ -344,7 +344,7 @@ public class BrowserScreenTest {
             assertEquals(hits, site.hits("/portal/"));
             tabGesture(down, MotionEvent.ACTION_UP, edge, bar[1]);
             assertTrue(Ui.waitFor(4000, () -> browser.current() != original));
-            float direct = (bar[0] - edge) / (float) App.dp(44);
+            float direct = (bar[0] - edge) / (float) App.dp(TabSwitcher.BUTTON_SWIPE_STEP_DP);
             int delta = Ui.get(() -> browser.tabs.indexOf(browser.current())) - originalIndex;
             assertTrue("edge scroll beyond finger travel: " + delta + " vs " + direct,
                     (delta - direct) * Math.signum(direct) >= 2);

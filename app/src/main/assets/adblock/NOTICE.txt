@@ -1,0 +1,21 @@
+Candy Reader content filtering
+
+Brave adblock-rust 0.13.6 is distributed under MPL-2.0.
+Source for the engine and its packaged resource library:
+https://github.com/brave/adblock-rust/tree/1108c61472dd5a29ae56388ee936048c4fe5a69f
+The application builds the unmodified crate with its own JNI adapter. The adapter,
+Cargo manifest, lockfile and build script are included in the Candy Reader repository.
+The linked Rust crates are listed in THIRD-PARTY.txt.
+
+resources.json is the prebuilt matching resource library from
+https://github.com/brave/adblock-rust/blob/1108c61472dd5a29ae56388ee936048c4fe5a69f/data/brave/brave-resources.json
+SHA-256 3c4f944e8a312f8fac8966532700658161e08245c6aa2eaa55f346cb94c595ce
+The resources include uBlock Origin scriptlets and redirects, copyright Raymond Hill
+and contributors, GPL-3.0. See https://github.com/gorhill/uBlock
+
+easylist.txt is the unmodified EasyList China + EasyList snapshot, version 202612100832.
+Copyright the EasyList authors (https://easylist.to/) and EasyList China contributors
+(https://github.com/easylist/easylistchina). Distributed here under GPL-3.0-or-later.
+Upstream source https://easylist-downloads.adblockplus.org/easylistchina+easylist.txt
+Upstream license https://easylist.to/pages/licence.html
+SHA-256 f828ebf9c5bd2ffaf83e68b767f2464a0e7adc703459bac54436b1465b327842

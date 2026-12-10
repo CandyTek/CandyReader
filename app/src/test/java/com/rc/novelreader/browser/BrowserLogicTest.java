@@ -6,9 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-import java.util.Arrays;
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.Collections;
 
 /** The pure parts of the browser: block-list parsing and user-script matching. */
 public class BrowserLogicTest {
@@ -36,9 +34,24 @@ public class BrowserLogicTest {
                 + "||example.com/banner/*\n"
                 + "example.com##.ad-box\n"
                 + "/ads/*$script\n";
-        Set<String> expected = new LinkedHashSet<>(Arrays.asList("ads.example.com", "tracker.example.net",
-                "plain-domain.org", "pop.example.cn", "third.example.io"));
-        assertEquals(expected, AdBlocker.parseList(list));
+        String rules = AdFilterLists.normalize(list);
+        assertTrue(rules.contains("||ads.example.com^\n"));
+        assertTrue(rules.contains("||tracker.example.net^\n"));
+        assertTrue(rules.contains("||plain-domain.org^\n"));
+        assertFalse(rules.contains("localhost"));
+        assertTrue(rules.contains("||third.example.io^$third-party\n"));
+        assertFalse(rules.contains("||third.example.io^\n"));
+        assertTrue(rules.contains("@@||allowed.example.com^\n"));
+        assertTrue(rules.contains("example.com##.ad-box\n"));
+        assertTrue(rules.contains("||example.com/banner/*\n"));
+        assertFalse(rules.contains("||example.com^\n"));
+    }
+
+    @Test public void resourceTypeUsesDestinationBeforeExtension() {
+        assertEquals("script", AdBlocker.resourceType("https://s.invalid/serve.png",
+                Collections.singletonMap("sec-fetch-dest", "script")));
+        assertEquals("image", AdBlocker.resourceType("https://s.invalid/serve", Collections.singletonMap("accept", "image/webp,*/*")));
+        assertEquals("stylesheet", AdBlocker.resourceType("https://s.invalid/main.css?v=2", null));
     }
 
     @Test

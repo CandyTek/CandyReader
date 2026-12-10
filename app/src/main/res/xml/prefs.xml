@@ -193,6 +193,7 @@
             android:dependency="adblock"
             android:key="ad_list"
             android:title="@string/pref_ad_list" />
+        <Preference android:key="ad_custom" android:title="@string/ad_custom" android:dependency="adblock" />
         <Preference
             android:key="ad_sites_off"
             android:title="@string/pref_ad_sites_off" />

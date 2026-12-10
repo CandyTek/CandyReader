@@ -210,7 +210,7 @@
     <string name="engine_sogou">搜狗</string>
     <string name="pref_cat_adblock">广告拦截</string>
     <string name="pref_adblock">拦截广告与跟踪器</string>
-    <string name="pref_adblock_sum">拦截发往已知广告、统计域名的请求</string>
+    <string name="pref_adblock_sum">使用 EasyList 和自定义规则拦截广告与跟踪请求</string>
     <string name="pref_cosmetic">隐藏广告元素</string>
     <string name="pref_cosmetic_sum">移除页面中的横幅、悬浮广告和劫持点击的透明层</string>
     <string name="pref_aggressive">小说站严格模式</string>
@@ -405,10 +405,18 @@
     <string name="pref_open_apps_sum">点击的链接要打开其他应用时询问&#xFF1B;关闭则从不打开</string>
     <string name="pref_clear_exit">退出时清除数据</string>
     <string name="pref_clear_exit_sum">关闭浏览器时清除历史、Cookie、缓存、存储和标签页</string>
-    <string name="pref_ad_list">拦截列表订阅</string>
-    <string name="pref_ad_list_sum">内置 %1$d 个域名 · 订阅 %2$d 个</string>
-    <string name="ad_list_help">hosts 文件、域名列表或 Adblock 列表的地址 (仅使用其中的域名规则)。</string>
-    <string name="ad_list_updated">拦截列表已更新&#xFF1A;%d 个域名</string>
+    <string name="pref_ad_list">过滤列表</string>
+    <string name="pref_ad_list_sum">%d 条生效规则</string>
+    <string name="ad_list_help">输入 Adblock 规则、hosts 文件或域名列表的 HTTP 或 HTTPS 地址。</string>
+    <string name="ad_list_updated">已加载 %d 条规则</string>
+    <string name="ad_easylist">EasyList China + EasyList</string>
+    <string name="ad_list_entry">%1$s · %2$d 条规则</string>
+    <string name="ad_list_manual">规则保存在本机。点“更新”下载此列表。</string>
+    <string name="ad_list_reset">恢复内置版本</string>
+    <string name="ad_custom">我的过滤规则</string>
+    <string name="ad_custom_help">每行输入一条 Adblock 规则。</string>
+    <string name="ad_saved">已保存过滤规则</string>
+    <string name="ad_list_failed">更改失败。原有规则仍然生效。</string>
     <string name="pref_ad_sites_off">已关闭广告拦截的网站</string>
     <string name="clear_web_cache">缓存和表单数据</string>
     <string name="new_script">新建</string>
@@ -829,4 +837,11 @@
     <string name="pref_page_ad_hint">拦截规则、弹窗和网站例外</string>
     <string name="pref_page_sniff_hint">阅读模式按钮和网站规则</string>
     <string name="pref_page_about_hint">应用版本和软件更新</string>
+    <string name="pick_ad_element">标记广告元素</string>
+    <string name="pick_smaller">缩小</string>
+    <string name="pick_larger">扩大</string>
+    <string name="pick_hide">隐藏</string>
+    <string name="pick_element_hint">点选广告，调整高亮范围，然后点“隐藏”。</string>
+    <string name="pick_element_disabled">请先启用 JavaScript、本站广告拦截和元素隐藏。</string>
+    <string name="pick_element_saved">元素已隐藏，可在“我的过滤规则”中删除这条规则。</string>
 </resources>

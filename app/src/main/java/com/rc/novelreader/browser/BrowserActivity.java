@@ -112,7 +112,7 @@ public class BrowserActivity extends Activity {
     private WebPaging webPaging;
     private final WebSpeech webSpeech = new WebSpeech(this);
     private Tab previewTab;
-    private BookPagePicker picker;
+    private PageElementPicker picker;
     private final com.rc.novelreader.data.Events.Listener shelfChanges = (type, id) -> {
         if (type == com.rc.novelreader.data.Events.SHELF) refreshShelfMark();
     };
@@ -427,8 +427,12 @@ public class BrowserActivity extends Activity {
         refreshShelfMark();
         App.prefs().edit().putBoolean("browser_front", true).apply();
         AdBlocker.reload();
+        if (App.prefs().getBoolean("adblock", true)) AdFilterLists.start();
         if (tabsCleared) closeAllTabs();
-        for (Tab t : tabs) t.applySettings();
+        for (Tab t : tabs) {
+            t.applySettings();
+            t.injectFilters();
+        }
         if (cur != null && cur.web != null) {
             cur.web.onResume();
             cur.web.resumeTimers();
@@ -1953,6 +1957,8 @@ public class BrowserActivity extends Activity {
             cur.reload();
         }));
         final String pageUrl = cur.url;
+        items.add(new Item(R.drawable.ic_shield, R.string.pick_ad_element, false,
+                page && cur.web != null, this::pickAdElement));
         boolean marked = AdBlocker.isMarked(pageUrl);
         items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page,
                 marked, page, () -> AdPageDialog.show(this, pageUrl), R.string.mark_ad_page));
@@ -2559,6 +2565,25 @@ public class BrowserActivity extends Activity {
     private void readDetected() {
         if (cur.sniffed != null && cur.sniffed.type == PageResult.Type.DETAIL) cur.sniffThenRead();
         else enterReadingMode();
+    }
+
+    void pickAdElement() {
+        if (cur == null || cur.web == null || !AdBlocker.http(cur.url)) return;
+        if (!cur.web.getSettings().getJavaScriptEnabled() || !AdBlocker.cosmeticsOn(cur.url)) {
+            App.toast(getString(R.string.pick_element_disabled));
+            return;
+        }
+        try {
+            String script = com.rc.novelreader.data.RuleStore.readAsset(this, "element-picker.js");
+            if (picker != null) picker.close(false);
+            picker = new AdElementPicker(this, cur, (FrameLayout) webHolder.getParent(), script, reopen -> {
+                picker = null;
+                updatePageButtons();
+            });
+            updatePageButtons();
+        } catch (java.io.IOException e) {
+            App.toast(getString(R.string.open_failed, e.getMessage()));
+        }
     }
 
     private void showDetectedBook(Tab tab, int document, long id) {

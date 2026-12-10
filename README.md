@@ -14,8 +14,7 @@ them into a native reading experience with a bookshelf and whole-book caching.
 - **Tests** - JVM unit tests for the engine, on-device tests against a novel site served inside the test
   (`sh tools/devtest.sh`), and a smoke run under hard conditions with leak detection (`python tools/smoke.py`).
   Debug builds carry [LeakCanary](https://square.github.io/leakcanary/); release builds do not.
-- Dependencies: [jsoup](https://jsoup.org) (HTML parsing for the sniffing engine) and
-  [ZXing core](https://github.com/zxing/zxing) (reading QR codes; Apache 2.0).
+- The sniffer uses jsoup, QR decoding uses ZXing core and WebView ad filtering uses Brave's native engine. [jsoup](https://jsoup.org), [ZXing](https://github.com/zxing/zxing), [adblock-rust](https://github.com/brave/adblock-rust)
 - UI languages: English and Simplified Chinese.
 
 ## Build, install, test
@@ -110,16 +109,29 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
 
 `AdBlocker` works in three layers:
 
-1. **Network** - requests to hosts in `assets/adhosts.txt` (suffix match), to hosts of an optional subscribed
-   list (hosts file, domain list or the domain rules of an Adblock list; Settings > Ad blocking > Block list subscription)
-   and ad-looking third-party URLs are answered with an empty response.
+1. **Network filtering** uses Brave adblock-rust 0.13.6 with an offline EasyList China + EasyList snapshot.
+   It evaluates request URLs, initiator domains, resource types, HTTP methods, third-party conditions and allow rules.
+   Filters can block a request or return a packaged replacement without contacting another server. In **Settings → Ad blocking**,
+   update the bundled list, add independent subscriptions (Adblock syntax, hosts files or domain lists), or edit **My filters**.
+   Updates run on demand. A failed update keeps the last working rules. Resetting the bundled list restores the shipped snapshot.
 2. **Strict mode on novel sites** - once the sniffer has recognised a host as a novel site,
    third-party scripts and frames are blocked there too, script-initiated cross-site redirects are
    stopped, and pop-ups to other sites are dropped. A CDN/captcha allow-list keeps sites working.
    On a first visit a script redirect that fires before the sniffer has finished is held back and only
    carried out if the page turns out not to be a novel page.
-3. **Cosmetic** - `assets/cosmetic.js` hides ad containers, floating boxes that show third-party
-   media, and transparent full-page click-hijack layers; it re-runs when the DOM changes.
+3. **Element hiding** applies generic and site-specific selectors, hiding exceptions, common procedural filters and
+   packaged scriptlets to the main document. CSS also covers elements inserted after load. The existing overlay sweep
+   handles floating ads and click interception. Scriptlet injection begins when WebView commits the visible document.
+
+The checked-in native libraries cover arm64, ARMv7, x86 and x86-64 with an Android API 23 target.
+To rebuild on Windows, install Rust with the four targets listed in `tools/build-adblock.ps1` and run
+`./tools/build-adblock.ps1 -Ndk <extracted-ndk-directory>`. The published builds here used Rust 1.93.1 and NDK r27d.
+The Cargo lockfile pins the engine and its dependencies. The filter snapshot, resource provenance and notices
+are in `app/src/main/assets/adblock/`.
+
+Use **Block ad element** in the tools menu to tap a banner or frame. Adjust the highlighted area
+with **Larger** or **Smaller**, then tap **Hide**. The browser saves a site-specific cosmetic rule
+in **My filters**, where you can remove it to restore the element.
 
 Use **Mark as ad page** in the tools menu to filter links, pop-ups and embedded requests to that
 address. Query parameters are part of the rule. You can remove marks in the ad blocking settings
@@ -429,6 +441,10 @@ by the browser. Automatic retry is enabled by default while reading. Search sugg
 default too.
 
 ## Not included
+
+Framework WebView exposes only part of the traffic available to browser extensions. WebSocket connections,
+response-header/CSP modification, subresource URL rewriting, and document-start script injection are outside
+this integration. Resource types are inferred from headers and file extensions when WebView omits the destination.
 
 Switching a book between source sites, an LLM-based sniffing engine (the second engine is algorithmic), a
 different voice per character, paragraph comments, MOBI import and automatic sync (the WebDAV backup is by
