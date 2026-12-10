@@ -13,6 +13,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Site icons, one per host, shared by bookmarks, history, start-page tiles, suggestions and the tab list.
@@ -21,6 +23,7 @@ import java.util.Set;
  */
 final class Favicons {
     private static final int MAX_PX = 96;
+    private static final ExecutorService WRITER = Executors.newSingleThreadExecutor();
     /** Hosts known to have no file, so lists do not hit the disk again for every row. */
     private static final Set<String> MISSING = new HashSet<>();
     private static final LruCache<String, Bitmap> MEM = new LruCache<String, Bitmap>(120) {
@@ -38,7 +41,8 @@ final class Favicons {
     private static String key(String url) {
         String h = url == null ? "" : Urls.host(url);
         if (h == null || h.isEmpty() || h.length() > 120) return null;
-        return h.toLowerCase().replaceAll("[^a-z0-9.-]", "_");
+        // Older files could contain an icon delivered after a cross-site navigation.
+        return "v2@" + h.replaceAll("[^a-z0-9.-]", "_");
     }
 
     /** Remembers the icon of the site {@code url} belongs to. Main thread. */
@@ -46,15 +50,15 @@ final class Favicons {
         final String k = key(url);
         if (k == null || icon == null || icon.getWidth() < 8 || icon.getHeight() < 8) return;
         Bitmap old = MEM.get(k);
-        if (old != null && old.getWidth() >= icon.getWidth()) return;
         int side = Math.max(icon.getWidth(), icon.getHeight());
         final Bitmap small = side <= MAX_PX ? icon : Bitmap.createScaledBitmap(icon,
                 Math.max(1, icon.getWidth() * MAX_PX / side), Math.max(1, icon.getHeight() * MAX_PX / side), true);
+        if (old != null && old.sameAs(small)) return;
         MEM.put(k, small);
         synchronized (MISSING) {
             MISSING.remove(k);
         }
-        App.IO.execute(() -> {
+        WRITER.execute(() -> {
             File tmp = new File(dir(), k + ".tmp");
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 small.compress(Bitmap.CompressFormat.PNG, 100, out);
@@ -102,7 +106,7 @@ final class Favicons {
         synchronized (MISSING) {
             MISSING.clear();
         }
-        App.IO.execute(() -> {
+        WRITER.execute(() -> {
             Set<String> keep = new HashSet<>();
             java.util.List<String[]> saved = Db.bookmarks();
             saved.addAll(Db.homeFavorites());

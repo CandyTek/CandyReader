@@ -9,6 +9,8 @@ import static org.junit.Assert.assertTrue;
 import android.content.Intent;
 import android.app.AlertDialog;
 import android.app.DialogFragment;
+import android.graphics.Bitmap;
+import android.graphics.drawable.BitmapDrawable;
 import android.os.SystemClock;
 import android.net.Uri;
 import android.preference.SwitchPreference;
@@ -16,6 +18,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.WebView;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.ListView;
 
 import com.rc.novelreader.App;
@@ -27,12 +30,14 @@ import com.rc.novelreader.settings.SettingsActivity;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.testing.MiniSite;
 import com.rc.novelreader.testing.Ui;
+import com.rc.novelreader.util.Urls;
 
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -74,6 +79,67 @@ public class BrowserScreenTest {
             int n = 0;
             for (Tab t : browser.tabs) if (t.web != null) n++;
             return n;
+        });
+    }
+
+    @Test(timeout = 30000)
+    public void pageIconFollowsTheDisplayedPage() {
+        open("/with-icon/");
+        assertTrue("The loaded site's icon is cached", Ui.waitFor(10000, () ->
+                Favicons.get(site.url("/")) != null && browser.current().pageIcon() != null));
+        Tab tab = Ui.get(browser::current);
+        Bitmap first = Ui.get(tab::pageIcon);
+        String other = site.url("/portal/").replace("127.0.0.1", "localhost");
+        assertTrue("Navigating to another host drops the old tab icon immediately", Ui.get(() -> {
+            tab.load(other);
+            return tab.pageIcon() == null;
+        }));
+        assertTrue(Ui.waitFor(8000, () -> other.equals(tab.web.getUrl()) && !tab.busy()));
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            assertTrue("A delayed bitmap cannot be saved under the new host", Ui.get(() -> {
+                tab.web.getWebChromeClient().onReceivedIcon(tab.web, first);
+                return Favicons.get(other) == null && tab.pageIcon() == null;
+            }));
+        }
+        Ui.main(() -> tab.load(site.url("/with-icon/")));
+        assertTrue(Ui.waitFor(8000, () -> tab.pageIcon() != null && !tab.busy()));
+        assertTrue(Ui.get(() -> {
+            browser.findViewById(R.id.btnHome).performClick();
+            return tab.isHome() && tab.pageIcon() == null;
+        }));
+    }
+
+    @Test(timeout = 30000)
+    public void googleSearchBoxIgnoresAMisfiledLegacyBingIcon() throws Exception {
+        SearchEngines.Engine previous = Ui.get(SearchEngines::current);
+        SearchEngines.Engine google = engine("google"), bing = engine("bing");
+        Bitmap bingIcon = Ui.get(() -> SearchEngines.icon(App.I, bing, App.dp(40)));
+        File dir = new File(App.I.getFilesDir(), "favicons");
+        dir.mkdirs();
+        File misfiled = new File(dir, Urls.host(google.url) + ".png");
+        try {
+            try (FileOutputStream out = new FileOutputStream(misfiled)) {
+                assertTrue(bingIcon.compress(Bitmap.CompressFormat.PNG, 100, out));
+            }
+            Ui.main(() -> SearchEngines.select(google));
+            browser = Ui.launch(BrowserActivity.class);
+            Ui.main(() -> browser.findViewById(R.id.btnHome).performClick());
+            assertTrue(Ui.get(() -> {
+                ImageButton button = browser.findViewById(R.id.siteIcon);
+                Bitmap displayed = ((BitmapDrawable) button.getDrawable()).getBitmap();
+                return button.getContentDescription().toString().contains(google.label(browser))
+                        && !displayed.sameAs(bingIcon);
+            }));
+        } finally {
+            misfiled.delete();
+            Ui.main(() -> SearchEngines.select(previous));
+        }
+    }
+
+    private SearchEngines.Engine engine(String id) {
+        return Ui.get(() -> {
+            for (SearchEngines.Engine e : SearchEngines.all()) if (e.id.equals(id)) return e;
+            throw new AssertionError(id);
         });
     }
 

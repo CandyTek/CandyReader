@@ -2139,9 +2139,10 @@ public class BrowserActivity extends Activity {
             return;
         }
         String label = cur.title.isEmpty() ? Urls.host(cur.url) : cur.title;
+        android.graphics.Bitmap icon = cur.pageIcon();
         ShortcutInfo info = new ShortcutInfo.Builder(this, "page" + cur.url.hashCode())
                 .setShortLabel(label.length() > 24 ? label.substring(0, 24) : label)
-                .setIcon(cur.icon != null ? Icon.createWithBitmap(cur.icon) : Icon.createWithResource(this, R.mipmap.ic_launcher))
+                .setIcon(icon != null ? Icon.createWithBitmap(icon) : Icon.createWithResource(this, R.mipmap.ic_launcher))
                 .setIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(cur.url), this, BrowserActivity.class))
                 .build();
         sm.requestPinShortcut(info, null);

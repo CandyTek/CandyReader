@@ -17,6 +17,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebHistoryItem;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -90,7 +91,25 @@ final class Tab {
         return isDocumentFile(u) ? localDocument.toString() + u.substring(localFileUrl.length()) : u;
     }
     Tab parent;
-    Bitmap icon;
+    private Bitmap icon;
+    private String iconPage;
+
+    Bitmap pageIcon() {
+        String page = address();
+        if (icon != null && page.equals(iconPage)) return icon;
+        return incognito ? null : Favicons.get(page);
+    }
+
+    private void rememberIcon(WebView view) {
+        if (view != web || !url.startsWith("http") || !url.equals(view.getUrl())) return;
+        // The bitmap callback has no URL. Read the URL and bitmap from one history entry
+        // so a delayed callback cannot attach the previous page's icon to this page.
+        WebHistoryItem entry = view.copyBackForwardList().getCurrentItem();
+        if (entry == null || !url.equals(entry.getUrl()) || entry.getFavicon() == null) return;
+        iconPage = url;
+        icon = entry.getFavicon();
+        if (!incognito) Favicons.put(url, icon);
+    }
     long lastActive;
 
     volatile String pageHost = "";
@@ -641,6 +660,7 @@ final class Tab {
             ((LinkWebView) view).clearTap();
             documentVisible = true;
             committedPage = u;
+            rememberIcon(view);
             clickSite = null;
             inject();
             // the new document is in place from here on: before, the script would still answer for the old one
@@ -815,9 +835,7 @@ final class Tab {
 
         @Override
         public void onReceivedIcon(WebView view, Bitmap bitmap) {
-            icon = bitmap;
-            // keyed by the page the view is on now: the callback can arrive after the tab has moved on
-            if (!incognito && view.getUrl() != null && view.getUrl().startsWith("http")) Favicons.put(view.getUrl(), bitmap);
+            rememberIcon(view);
         }
 
         /**

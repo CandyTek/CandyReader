@@ -188,6 +188,8 @@ public final class MiniSite implements Closeable {
         Answer a;
         int n = number(path);
         if (path.equals("/cacheable/")) return html("<title>Saved locally</title><p>Cache fixture</p>");
+        if (path.equals("/with-icon/"))
+            return html("<title>Icon fixture</title><link rel='icon' href='/covers/jacket.png'><p>Page with an icon</p>");
         if (path.equals("/serial/first") || path.equals("/serial/rest")) {
             boolean first = path.endsWith("/first");
             String page = chapterPage("/serial/", "山风", 1, 2, paragraphs(first ? 810 : 820, 8), "utf-8", false);

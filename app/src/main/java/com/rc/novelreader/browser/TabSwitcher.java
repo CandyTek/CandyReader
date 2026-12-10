@@ -105,7 +105,7 @@ final class TabSwitcher {
 
     private static Bitmap iconOf(Tab t) {
         if (t.incognito) return null;
-        return t.icon != null ? t.icon : Favicons.get(t.address());
+        return t.pageIcon();
     }
 
     // ------------------------------------------------------------------ grid
