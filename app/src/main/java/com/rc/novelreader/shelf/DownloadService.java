@@ -214,6 +214,7 @@ public class DownloadService extends Service {
     private void run(Book book, Job job, int from, int count) throws InterruptedException {
         int index = Math.max(0, from);
         long end = count < 0 ? Long.MAX_VALUE : (long) index + count;
+        Chapter pendingText = null;
         try {
             // An existing chapter can lead to its successor even when the contents page is unavailable.
             if (Db.chapterAt(book.id, 0) == null) {
@@ -231,12 +232,17 @@ public class DownloadService extends Service {
                 if (chapter == null) {
                     // The cache menu can also be opened on the reader's virtual end page.
                     Chapter last = Db.chapterAt(book.id, index - 1);
-                    if (last == null || !Library.cacheTail(book, last)) break;
+                    if (last == null) throw new IOException(getString(R.string.cache_incomplete_list));
+                    if (!Library.cacheTail(book, last)) {
+                        job.result = getString(R.string.cache_reached_end, last.idx + 1);
+                        break;
+                    }
                     chapter = Db.chapterAt(book.id, index);
-                    if (chapter == null) break;
+                    if (chapter == null) throw new IOException(getString(R.string.cache_incomplete_list));
                 }
-                boolean seekNext = index + 1L < end && index + 1 >= knownEnd && Db.chapterAt(book.id, index + 1) == null;
+                boolean seekNext = index + 1L < end && Db.chapterAt(book.id, index + 1) == null;
                 boolean needsText = !chapter.cached;
+                pendingText = needsText ? chapter : null;
                 if (needsText && index >= knownEnd) job.total++;
                 if (needsText || seekNext) {
                     job.awaitSlot();
@@ -244,13 +250,22 @@ public class DownloadService extends Service {
                     if (seekNext) more = Library.cacheTail(book, chapter);
                     else Library.loadChapter(book, chapter, false);
                     if (needsText) job.done.incrementAndGet();
+                    pendingText = null;
                     notifyProgress(job, false);
-                    if (!more) break;
+                    if (!more) {
+                        job.result = getString(R.string.cache_reached_end, index + 1);
+                        break;
+                    }
                     if (job.interval == 0) Thread.sleep(120);
                 }
                 index++;
             }
         } catch (IOException e) {
+            // The text can already be on disk when only the search for its successor failed.
+            if (pendingText != null) {
+                Chapter saved = Db.chapter(pendingText.id);
+                if (saved != null && saved.cached) job.done.incrementAndGet();
+            }
             if (!job.cancelled) {
                 job.failed.incrementAndGet();
                 job.blocked = e instanceof FetchError && ((FetchError) e).blocked();

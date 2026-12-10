@@ -182,14 +182,10 @@
     <string name="within_chapter">本章</string>
     <string name="go_to_chapter_page">跳到本章页码</string>
     <string name="chapter_page_range">请输入 1 到 %1$d 之间的页码</string>
-    <string name="book_opening_style">开书动画样式&#xFF08;调试版&#xFF09;</string>
+    <string name="book_opening_style">开书动画样式</string>
     <string-array name="book_opening_names">
-        <item>原版翻开</item>
         <item>封面渐隐</item>
-        <item>向上揭幕</item>
-        <item>沿书脊展开</item>
         <item>复刻开书 · 180°</item>
-        <item>复刻开书 · 90°</item>
         <item>复刻开书 · 100°</item>
     </string-array>
 
@@ -750,6 +746,8 @@
     <string name="clear_following_confirm">清空《%s》之后的章节缓存和链接&#xFF1F;阅读器会从本章重新查找下一章。</string>
     <string name="cache_interrupted">缓存在第 %1$d 章中断。已缓存 %2$d 章。%3$s</string>
     <string name="cache_incomplete_list">未能读取完整目录。</string>
+    <string name="cache_next_unresolved">未能通过翻章按钮找到新的章节。</string>
+    <string name="cache_reached_end">已缓存至第 %1$d 章。未找到下一章。</string>
     <string name="hide_sniff_buttons">永远不显示嗅探按钮</string>
     <string name="hide_sniff_help">隐藏地址栏和页面上的悬浮阅读按钮。仍可在工具菜单中选择“识别小说”。</string>
     <string name="block_popups">禁止网页弹出新窗口</string>

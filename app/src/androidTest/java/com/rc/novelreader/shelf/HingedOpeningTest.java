@@ -34,8 +34,13 @@ public class HingedOpeningTest {
             GridView grid = shelf.findViewById(R.id.grid);
             try {
                 assertTrue(Ui.waitFor(5000, () -> grid.getChildCount() == 1));
-                for (String style : new String[]{"dissolve", "lift", "spine", "replica180", "replica90", "replica100"}) {
-                    App.prefs().edit().putString("debug_book_opening", style).commit();
+                App.prefs().edit().remove(BookOpening.STYLE_KEY).commit();
+                assertEquals("replica100", BookOpening.style());
+                App.prefs().edit().putString(BookOpening.STYLE_KEY, "original").commit();
+                assertEquals("replica100", BookOpening.style());
+                for (String style : new String[]{"dissolve", "replica180", "replica100"}) {
+                    App.prefs().edit().putString(BookOpening.STYLE_KEY, style).commit();
+                    assertEquals(style, BookOpening.style());
                     ActivityMonitor monitor = SuiteRunner.I.addMonitor(ReaderActivity.class.getName(), null, false);
                     ReaderActivity reader = null;
                     try {
@@ -57,7 +62,7 @@ public class HingedOpeningTest {
                     }
                 }
             } finally {
-                App.prefs().edit().remove("debug_book_opening").commit();
+                App.prefs().edit().remove(BookOpening.STYLE_KEY).commit();
                 Ui.finish(shelf);
                 Library.deleteBook(id);
             }
@@ -67,7 +72,7 @@ public class HingedOpeningTest {
     @Test public void solidCoverProjectsOutsideTheGrowingPageAndTurnsOver() {
         Ui.get(() -> {
             int width = 360, height = 600;
-            for (String style : new String[]{"spine", "replica90", "replica100", "replica180"}) {
+            for (String style : new String[]{"replica100", "replica180"}) {
                 View page = new View(App.I);
                 page.layout(0, 0, width, height);
                 HingedOpening cover = new HingedOpening(App.I, page, new Book(), new int[]{160, 200, 150, 200}, style, () -> {});
@@ -94,15 +99,13 @@ public class HingedOpeningTest {
                 // A corner pinned to the screen just touches its border. An overhanging cover crosses it.
                 assertTrue(style + " above viewport", opaquePixelsOnRow(image, 0) > 2);
                 assertTrue(style + " below viewport", opaquePixelsOnRow(image, height - 1) > 2);
-                if ("replica180".equals(style) || "replica100".equals(style)) {
-                    image.eraseColor(Color.TRANSPARENT);
-                    cover.position("replica100".equals(style) ? .95f : .75f);
-                    cover.draw(canvas);
-                    hinge[0] = hinge[1] = 0;
-                    page.getMatrix().mapPoints(hinge);
-                    assertEquals(255, Color.alpha(image.getPixel((int) hinge[0] - 4, height / 2)));
-                    assertEquals(0, Color.alpha(image.getPixel((int) hinge[0] + 12, height / 2)));
-                }
+                image.eraseColor(Color.TRANSPARENT);
+                cover.position("replica100".equals(style) ? .95f : .75f);
+                cover.draw(canvas);
+                hinge[0] = hinge[1] = 0;
+                page.getMatrix().mapPoints(hinge);
+                assertEquals(255, Color.alpha(image.getPixel((int) hinge[0] - 4, height / 2)));
+                assertEquals(0, Color.alpha(image.getPixel((int) hinge[0] + 12, height / 2)));
                 image.recycle();
             }
             return null;

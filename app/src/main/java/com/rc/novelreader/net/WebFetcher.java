@@ -12,11 +12,14 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.R;
 import com.rc.novelreader.browser.AdBlocker;
 import com.rc.novelreader.util.Urls;
 
 import org.json.JSONTokener;
 
+import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -46,10 +49,10 @@ public final class WebFetcher {
 
     /** Decides from the rendered page whether the fetcher should go looking for the next chapter by scrolling. */
     public interface NextProbe {
-        boolean wanted(String finalUrl, String html);
+        boolean wanted(String finalUrl, String html) throws IOException;
     }
 
-    public static String[] fetch(String url, String referer, long timeoutMs) {
+    public static String[] fetch(String url, String referer, long timeoutMs) throws IOException {
         return fetch(url, referer, timeoutMs, null);
     }
 
@@ -59,7 +62,7 @@ public final class WebFetcher {
      * not be loaded at all, html is null and status holds the reason.
      * Must not be called on the main thread.
      */
-    public static String[] fetch(final String url, final String referer, final long timeoutMs, NextProbe probe) {
+    public static String[] fetch(final String url, final String referer, final long timeoutMs, NextProbe probe) throws IOException {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("main thread");
         synchronized (LOCK) {
             final String[] out = new String[4];
@@ -180,18 +183,17 @@ public final class WebFetcher {
             }
             try {
                 if (probe != null && out[1] != null && !out[1].isEmpty() && probe.wanted(out[0], out[1])) {
-                    out[2] = scrollForNext(out[0] == null ? url : out[0]);
+                    out[2] = scrollForNext(out[0] == null ? url : out[0], probe);
                 }
-            } catch (RuntimeException e) {
-                android.util.Log.w("WebFetcher", e);
+            } finally {
+                App.MAIN.post(() -> {
+                    if (web == null) return;
+                    App.MAIN.removeCallbacks(grab[0]);
+                    web.stopLoading();
+                    web.setWebViewClient(new WebViewClient());
+                    web.loadUrl("about:blank");
+                });
             }
-            App.MAIN.post(() -> {
-                if (web == null) return;
-                App.MAIN.removeCallbacks(grab[0]);
-                web.stopLoading();
-                web.setWebViewClient(new WebViewClient());
-                web.loadUrl("about:blank");
-            });
             if (out[3] != null && out[1] == null) return out;
             return out[1] == null || out[1].isEmpty() ? null : out;
         }
@@ -236,15 +238,21 @@ public final class WebFetcher {
 
     /**
      * Presses the page's own "next chapter" control when it carries no address (a script decides where to go).
-     * Returns 'y' when something was pressed. Among several candidates a visible one wins, then a link.
+     * Distinguishes an actionable control from a plain text label that might have a delegated listener.
      */
-    private static final String CLICK_JS = "(function(){try{"
+    private static final String CLICK_JS = "(function(tryLabel){try{"
             + "var re=/^(?:\\u52a0\\u8f7d|\\u9605\\u8bfb|\\u7ee7\\u7eed)?\\u4e0b\\u4e00?[\\u7ae0\\u8282\\u7bc7\\u8bdd\\u56de\\u9875]$|^next(?: ?chapter)?$/i;"
-            + "var els=document.querySelectorAll('a,button,[data-type],[onclick],li,span,div'),pick=null,pv=false;"
+            + "var els=document.querySelectorAll('a,button,input[type=button],[role=button],[data-type],[onclick],li,p,span,div'),pick=null,pv=false,href='';"
             + "for(var i=0;i<els.length;i++){var x=els[i];if(x.children.length>2)continue;"
-            + "var t=(x.textContent||'').replace(/[^\\w\\u4e00-\\u9fff ]/g,'').trim();if(t.length>12||!re.test(t))continue;"
-            + "var v=x.offsetParent!==null;if(!pick||(v&&!pv)||(v==pv&&x.tagName=='A'&&pick.tagName!='A')){pick=x;pv=v;}}"
-            + "if(pick){pick.click();return 'y';}}catch(err){}return 'n';})()";
+            + "var t=(x.textContent.trim()||x.getAttribute('aria-label')||x.value||'').replace(/[^\\w\\u4e00-\\u9fff ]/g,'').trim();"
+            + "if(t.length>12||!re.test(t)||x.querySelector('button,a,input,[role=button],[onclick]'))continue;"
+            + "x=x.closest('button,a,input,[role=button],[onclick]')||x;"
+            + "if(!x.getClientRects().length||x.closest('[disabled],[aria-disabled=true],.disabled'))continue;"
+            // The sniffer resolves ordinary links, including links back to the contents on the last page.
+            + "var a=x.closest('a[href]');if(a&&/^https?:/i.test(a.href)"
+            + "&&a.getAttribute('href').trim()&&!a.getAttribute('href').startsWith('#')){href=a.href;continue;}"
+            + "var v=x.matches('a,button,input,[role=button],[onclick]');if((v||tryLabel)&&(!pick||v&&!pv)){pick=x;pv=v;}}"
+            + "if(pick&&(pv||!href)){pick.click();return pv?'clicked':'label';}return href||'n';}catch(err){return 'n';}})";
 
     /**
      * Finds the next chapter of a page that has no usable "next" link, on the page that is loaded right now:
@@ -252,40 +260,75 @@ public final class WebFetcher {
      * (readers that append the next chapter when the reader reaches the bottom and move the address bar on).
      * Returns the address the page moves to (same site only), or null when nothing happens.
      */
-    private static String scrollForNext(final String startUrl) {
-        final String[] found = new String[1];
-        final CountDownLatch done = new CountDownLatch(1);
+    private static String scrollForNext(String startUrl, NextProbe probe) throws IOException {
         final long deadline = SystemClock.uptimeMillis() + 9000;
-        final String startKey = Urls.normalize(startUrl);
-        final Runnable[] step = new Runnable[1];
-        // 0 = press the next control first; afterwards the time until which only the address is watched
-        final long[] clickWait = {0};
-        step[0] = () -> {
-            if (web == null || done.getCount() == 0) return;
-            if (clickWait[0] == 0) {
-                web.evaluateJavascript(CLICK_JS, v -> {
-                    clickWait[0] = "y".equals(decodeJs(v)) ? SystemClock.uptimeMillis() + 3500 : 1;
-                    App.MAIN.postDelayed(step[0], clickWait[0] == 1 ? 0 : 300);
-                });
-                return;
+        String startKey = Urls.normalize(startUrl);
+        long clickedAt = 0;
+        String inspectedLink = null;
+        boolean clickedControl = false;
+        while (SystemClock.uptimeMillis() < deadline) {
+            String at = evaluate("location.href");
+            if (!Urls.sameSite(at, startUrl)) throw new FetchError(FetchError.OFFSITE, 0, Urls.host(at));
+            if (!Urls.normalize(at).equals(startKey)) return at;
+            // Some sites only create the control after the first scroll. Press it once per probe.
+            if (!clickedControl) {
+                String control = evaluate(CLICK_JS + "(" + (clickedAt == 0) + ")");
+                if ("clicked".equals(control) || "label".equals(control)) {
+                    clickedControl = "clicked".equals(control);
+                    clickedAt = SystemClock.uptimeMillis();
+                } else if (control.startsWith("http") && !control.equals(inspectedLink)) {
+                    inspectedLink = control;
+                    String[] part = snapshot(startUrl);
+                    if (!Urls.normalize(part[1]).equals(startKey)) return part[1];
+                    if (!probe.wanted(part[1], part[2])) return null;
+                }
             }
-            web.evaluateJavascript(SystemClock.uptimeMillis() < clickWait[0] ? "location.href" : SCROLL_JS, v -> {
-                String now = decodeJs(v);
-                if (now.startsWith("http") && Urls.sameSite(now, startUrl) && !Urls.normalize(now).equals(startKey)) {
-                    found[0] = now;
+            if (clickedAt == 0 || SystemClock.uptimeMillis() - clickedAt >= 3500) evaluate(SCROLL_JS);
+            try {
+                Thread.sleep(450);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException();
+            }
+        }
+        // Scrolling can reveal a link without navigating. Inspect the same loaded document again.
+        String[] part = snapshot(startUrl);
+        if (!Urls.normalize(part[1]).equals(startKey)) return part[1];
+        if (probe.wanted(part[1], part[2]) && clickedControl)
+            throw new IOException(App.I.getString(R.string.cache_next_unresolved));
+        return null;
+    }
+
+    private static String[] snapshot(String startUrl) throws IOException {
+        String[] part = evaluate(GRAB_JS).split("\n", 3);
+        if (part.length != 3 || !Urls.sameSite(part[1], startUrl))
+            throw new IOException(App.I.getString(R.string.cache_next_unresolved));
+        if ("429".equals(part[0])) throw new FetchError(FetchError.HTTP, 429, null);
+        return part;
+    }
+
+    /** Called by the fetching thread while it owns LOCK. A missing callback is a failed probe. */
+    private static String evaluate(String script) throws IOException {
+        CountDownLatch done = new CountDownLatch(1);
+        String[] result = new String[1];
+        App.MAIN.post(() -> {
+            try {
+                web.evaluateJavascript(script, value -> {
+                    result[0] = decodeJs(value);
                     done.countDown();
-                } else if (SystemClock.uptimeMillis() >= deadline) done.countDown();
-                else App.MAIN.postDelayed(step[0], 450);
-            });
-        };
-        App.MAIN.post(step[0]);
+                });
+            } catch (RuntimeException e) {
+                done.countDown();
+            }
+        });
         try {
-            done.await(11, TimeUnit.SECONDS);
+            if (!done.await(3, TimeUnit.SECONDS) || result[0] == null || result[0].isEmpty())
+                throw new IOException(App.I.getString(R.string.cache_next_unresolved));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            throw new InterruptedIOException();
         }
-        App.MAIN.removeCallbacks(step[0]);
-        return found[0];
+        return result[0];
     }
 
     @SuppressLint("SetJavaScriptEnabled")

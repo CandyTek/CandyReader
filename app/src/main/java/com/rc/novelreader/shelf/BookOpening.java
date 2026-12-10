@@ -16,7 +16,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 import com.rc.novelreader.App;
-import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.data.Book;
 
 import java.lang.ref.WeakReference;
@@ -27,23 +26,21 @@ public final class BookOpening {
 
     private static WeakReference<View> sourceShelf, liftedCover;
 
-    private static String style() {
-        return BuildConfig.DEBUG ? App.prefs().getString("debug_book_opening", "original") : "original";
+    public static final String STYLE_KEY = "debug_book_opening";
+
+    public static String style() {
+        String saved = App.prefs().getString(STYLE_KEY, null);
+        return "dissolve".equals(saved) || hinged(saved) ? saved : "replica100";
     }
 
     private static boolean hinged(String style) {
-        return "spine".equals(style) || "replica180".equals(style) || "replica90".equals(style)
-                || "replica100".equals(style);
+        return "replica180".equals(style) || "replica100".equals(style);
     }
 
     public static ActivityOptions transition(Activity activity, View cover) {
-        String style = style();
-        if (BuildConfig.DEBUG && !"original".equals(style)) {
-            sourceShelf = new WeakReference<>(activity.getWindow().getDecorView());
-            liftedCover = hinged(style) ? new WeakReference<>(cover) : null;
-            return ActivityOptions.makeCustomAnimation(activity, 0, 0);
-        }
-        return ActivityOptions.makeScaleUpAnimation(cover, 0, 0, cover.getWidth(), cover.getHeight());
+        sourceShelf = new WeakReference<>(activity.getWindow().getDecorView());
+        liftedCover = hinged(style()) ? new WeakReference<>(cover) : null;
+        return ActivityOptions.makeCustomAnimation(activity, 0, 0);
     }
 
     public static void show(Activity activity, Book book) {
@@ -54,9 +51,9 @@ public final class BookOpening {
         String style = style();
         View decor = activity.getWindow().getDecorView();
         Drawable originalBackground = decor.getBackground();
-        BitmapDrawable shelf = BuildConfig.DEBUG && !"original".equals(style) ? shelfBackground(activity) : null;
+        BitmapDrawable shelf = shelfBackground(activity);
         if (shelf != null) activity.getWindow().setBackgroundDrawable(shelf);
-        if (BuildConfig.DEBUG && hinged(style)) {
+        if (hinged(style)) {
             HingedOpening opening = new HingedOpening(activity, root.getChildAt(0), book, source, style, () -> {
                 if (shelf != null) activity.getWindow().setBackgroundDrawable(originalBackground);
             });
@@ -76,9 +73,8 @@ public final class BookOpening {
                 int w = root.getWidth(), h = root.getHeight();
                 cover.setPivotX(0);
                 cover.setPivotY(0);
-                cover.setCameraDistance(12f * Math.max(w, h));
                 ValueAnimator turn = ValueAnimator.ofFloat(0f, 1f);
-                turn.setDuration("original".equals(style) ? 320 : 340);
+                turn.setDuration(340);
                 Rect clip = new Rect();
                 turn.addUpdateListener(a -> {
                     float t = (float) a.getAnimatedValue();
@@ -87,15 +83,7 @@ public final class BookOpening {
                     int height = Math.round(source[3] + (h - source[3]) * t);
                     clip.set(x, y, x + width, y + height);
                     root.setClipBounds(clip);
-                    if (BuildConfig.DEBUG && !"original".equals(style)) {
-                        drawCandidate(cover, style, t, clip);
-                        return;
-                    }
-                    cover.setTranslationX(x);
-                    cover.setTranslationY(y);
-                    cover.setScaleX((float) width / source[2]);
-                    cover.setScaleY((float) height / source[3]);
-                    cover.setRotationY(-90 * t);
+                    drawDissolve(cover, t, clip);
                 });
                 turn.addListener(new AnimatorListenerAdapter() {
                     @Override public void onAnimationEnd(Animator a) {
@@ -134,17 +122,14 @@ public final class BookOpening {
         }
     }
 
-    private static void drawCandidate(ImageView cover, String style, float t, Rect clip) {
+    private static void drawDissolve(ImageView cover, float t, Rect clip) {
         // Keep the jacket's proportions as the shelf rectangle grows into the reader window.
         float scale = Math.max((float) clip.width() / cover.getWidth(), (float) clip.height() / cover.getHeight());
         float left = clip.exactCenterX() - cover.getWidth() * scale / 2;
         float top = clip.exactCenterY() - cover.getHeight() * scale / 2;
         cover.setScaleX(scale);
         cover.setScaleY(scale);
-        if ("lift".equals(style)) {
-            top -= t * t * cover.getHeight() * scale;
-            cover.setAlpha(1f - 0.25f * t);
-        } else cover.setAlpha(1f - t);
+        cover.setAlpha(1f - t);
         cover.setTranslationX(left);
         cover.setTranslationY(top);
     }

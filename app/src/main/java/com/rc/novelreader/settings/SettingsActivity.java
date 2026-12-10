@@ -15,13 +15,13 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import com.rc.novelreader.App;
-import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.AdBlocker;
 import com.rc.novelreader.browser.BrowserActivity;
 import com.rc.novelreader.browser.SearchEngines;
 import com.rc.novelreader.browser.SearchEnginesActivity;
 import com.rc.novelreader.data.RuleStore;
+import com.rc.novelreader.shelf.BookOpening;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,18 +60,16 @@ public class SettingsActivity extends Activity {
             addPreferencesFromResource(R.xml.prefs);
             bindPositiveNumber("reader_distance", "1");
             bindPositiveNumber("reader_interval", "60");
-            if (BuildConfig.DEBUG) {
-                ListPreference opening = new ListPreference(getActivity());
-                opening.setKey("debug_book_opening");
-                opening.setTitle(R.string.book_opening_style);
-                opening.setDialogTitle(R.string.book_opening_style);
-                opening.setEntries(R.array.book_opening_names);
-                opening.setEntryValues(new String[]{"original", "dissolve", "lift", "spine", "replica180", "replica90", "replica100"});
-                opening.setDefaultValue("original");
-                opening.setSummary("%s");
-                ((PreferenceCategory) findPreference("shelf_settings")).addPreference(opening);
-                opening.setDependency("shelf_animation");
-            }
+            ListPreference opening = new ListPreference(getActivity());
+            opening.setKey(BookOpening.STYLE_KEY);
+            opening.setTitle(R.string.book_opening_style);
+            opening.setDialogTitle(R.string.book_opening_style);
+            opening.setEntries(R.array.book_opening_names);
+            opening.setEntryValues(new String[]{"dissolve", "replica180", "replica100"});
+            opening.setSummary("%s");
+            ((PreferenceCategory) findPreference("shelf_settings")).addPreference(opening);
+            opening.setValue(BookOpening.style());
+            opening.setDependency("shelf_animation");
             findPreference("shelf_remember").setOnPreferenceChangeListener((p, value) -> {
                 if (Boolean.FALSE.equals(value)) App.prefs().edit().remove("shelf_folder")
                         .remove("shelf_status").remove("shelf_rating").apply();

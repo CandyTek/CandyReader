@@ -47,6 +47,8 @@ public final class MiniSite implements Closeable {
     public volatile int chapters = 12;
     public volatile int longChapter;
     public volatile int soloChapters = 4;
+    public volatile boolean nextLoopsBack;
+    public volatile boolean nextButtonStalls;
     public final Set<Integer> broken = Collections.synchronizedSet(new HashSet<Integer>());
     public final Set<Integer> soft = Collections.synchronizedSet(new HashSet<Integer>());
     private final Map<String, Integer> hits = new ConcurrentHashMap<>();
@@ -222,6 +224,22 @@ public final class MiniSite implements Closeable {
         }
         if (path.startsWith("/solo/") && n >= 1 && n <= soloChapters) {
             return html(chapterPage("/solo/", "长安行", n, soloChapters, paragraphs(100 + n, 14), "utf-8", false));
+        }
+        if (path.startsWith("/turn/") && n >= 1 && n <= 4) {
+            String page = chapterPage("/turn/", "江岸", n, n == 1 ? 4 : n, paragraphs(300 + n, 14), "utf-8", false);
+            if (n == 2 && nextLoopsBack)
+                return html(page.replace("</body>", "<a href='1.html'>下一章</a></body>"));
+            if (n == 2 && nextButtonStalls)
+                return html(page.replace("</body>", "<button onclick='void(0)'>下一章</button></body>"));
+            if (n == 2 || n == 3) {
+                String control = n == 2 ? "var el=document.createElement('button');"
+                        + "el.onclick=function(){history.pushState(null,'','3.html')};"
+                        : "var el=document.createElement('a');el.href='4.html';";
+                page = page.replace("</body>", "<script>window.addEventListener('scroll',function(){"
+                        + control + "el.textContent='下一章';document.body.appendChild(el)},{once:true});</script></body>");
+            }
+            if (n == 4) page = page.replace("</body>", "<div><button disabled>下一章</button></div><span>下一章</span></body>");
+            return html(page);
         }
         if (path.equals("/pull/37.html")) {
             String page = chapterPage("/pull/", "潮声", 1, 1, paragraphs(41, 20), "utf-8", false);

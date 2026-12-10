@@ -24,7 +24,6 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
     private final int[] source;
     private final int[] location = new int[2];
     private final int openingDegrees;
-    private final boolean delayedTurn;
     private final Runnable restoreWindow;
     private final Matrix projection = new Matrix();
     private final float[] flat, corners = new float[8];
@@ -40,8 +39,7 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
         this.page = page;
         this.source = source;
         this.restoreWindow = restoreWindow;
-        openingDegrees = "replica180".equals(style) ? 180 : "replica100".equals(style) ? 100 : 90;
-        delayedTurn = "spine".equals(style);
+        openingDegrees = "replica180".equals(style) ? 180 : 100;
         flat = new float[]{0, 0, source[2], 0, source[2], source[3], 0, source[3]};
         jacket = new ImageView(context);
         jacket.setBackgroundColor(0xFFF1E9DB); // artwork may contain transparent pixels
@@ -55,7 +53,7 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
             context.getTheme().resolveAttribute(android.R.attr.colorBackground, color, true);
             page.setBackgroundColor(color.data);
         }
-        turn.setDuration(delayedTurn ? 440 : openingDegrees == 180 ? 760 : 660);
+        turn.setDuration(openingDegrees == 180 ? 760 : 660);
         turn.addUpdateListener(a -> position((float) a.getAnimatedValue()));
         turn.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
@@ -93,8 +91,7 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
         pageClip.set(0, 0, Math.round(width / scale), Math.round(height / scale));
         page.setClipBounds(pageClip);
 
-        float fold = delayedTurn ? Math.max(0, (t - .28f) / .72f) : t;
-        angle = (float) Math.toRadians(openingDegrees * fold);
+        angle = (float) Math.toRadians(openingDegrees * t);
         float depth = (float) Math.sin(angle);
         float perspective = 1f / (1f - .32f * depth);
         edge = spine + width * (float) Math.cos(angle) * perspective;

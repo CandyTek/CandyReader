@@ -1,6 +1,7 @@
 package com.rc.novelreader.net;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.R;
 import com.rc.novelreader.sniff.Challenge;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.util.Urls;
@@ -266,7 +267,19 @@ public final class PageFetcher {
         RequestPace.beforeRequest();
         String[] page = WebFetcher.fetch(url, referer, 25000, !(needNext && wantChapter) ? null : (at, html) -> {
             if (!Urls.sameSite(at == null ? url : at, url)) return false;
-            seen[0] = App.SNIFFER.analyze(at == null ? url : at, html);
+            PageResult snapshot = App.SNIFFER.analyze(at == null ? url : at, html);
+            if (seen[0] != null) {
+                // Keep the requested chapter's text. A button can replace the document in place.
+                if (!good(snapshot, true) && Challenge.looksLike(html))
+                    throw new FetchError(FetchError.CAPTCHA, 0, host);
+                if (!good(snapshot, true) || !seen[0].chapter.title.equals(snapshot.chapter.title))
+                    throw new IOException(App.I.getString(R.string.cache_next_unresolved));
+                seen[0].chapter.nextUrl = snapshot.chapter.nextUrl;
+                seen[0].chapter.nextInChapter = snapshot.chapter.nextInChapter;
+                seen[0].chapter.nextHijacked = snapshot.chapter.nextHijacked;
+                return lacksNext(seen[0]);
+            }
+            seen[0] = snapshot;
             // only a chapter is asked where it goes on: an error page or a human check has no next chapter to find
             if (!lacksNext(seen[0]) || !good(seen[0], true)) return false;
             if (early != null) early.onChapter(seen[0]);

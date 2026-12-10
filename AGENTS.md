@@ -415,7 +415,7 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   the character moves into the middle of a page or a landscape spread. A committed turn or scroll updates it.
 - The reader menu can seek within the current layout by spread, or by viewport in scroll mode.
   The last scroll target aligns the chapter end with the bottom of the viewport. Seeking does not request a neighbour.
-- The debug shelf animation chooser and its overrides in `BookOpening` are gated by `BuildConfig.DEBUG`.
+- The shelf animation chooser offers cover dissolve and 100° or 180° hinged openings in every build.
   `HingedOpening` transforms the live reader and projects the two faces of the cover in a sibling view.
   The expanding page's clip belongs to the reader alone so the cover's corners can extend past the paper.
 - Settings are static fields of `ReaderPrefs`; change one, then call `ReaderActivity.changed()` (save,
@@ -635,9 +635,10 @@ next link, `WebFetcher.scrollForNext` first presses the page's own "next chapter
 control exists but a script computes the address, e.g. `<a href="javascript:void(0)" data-type="next">`) and
 watches the address for 3.5 s; then it scrolls the already loaded page to its end, fires scroll, wheel and
 synthetic touch-drag events (`SCROLL_JS`; scroll events alone are not enough, such pages listen for the finger)
-and returns the address the page moves to. Limits: the address must change and stay on the same site; it
-costs the site one extra content request per chapter, which is unavoidable and therefore not behind a switch;
-the hidden WebView takes up to 9 s when nothing happens (a real last chapter).
+and checks for a next control revealed by scrolling. The probe presses a scripted control at most once and
+reads newly visible links from the loaded document. A click that never yields a successor or a next link back
+to a stored chapter interrupts tail caching. A page with no successor reports the last chapter reached after
+the nine-second probe.
 
 ### Ad blocking
 

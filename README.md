@@ -283,7 +283,7 @@ in that sheet to pick its replacement on the page. The browser marks books alrea
 Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
 the discovered profile, or the current reading chapter when the book has no known profile.
 
-The shelf menu opens reader bookmarks, update checks and the cache queue. Sort sits alongside the three filters. The shelf settings control remembering filters and the cover-opening animation. Debug builds include a dissolve, a lift, and four hinged openings. The 90°, 100° and 180° variants move the spine in a straight line to the left edge while the cover turns. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
+The shelf menu opens reader bookmarks, update checks and the cache queue. Sort sits alongside the three filters. The shelf settings control remembering filters and the cover-opening animation. The cover opens to 100° by default. Readers can also choose a 180° turn or a dissolve. Both hinged animations move the spine in a straight line to the left edge while the cover turns. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
 each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
 Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
 each book closure. Tap a bookmark or a history entry to return to its chapter and text offset.

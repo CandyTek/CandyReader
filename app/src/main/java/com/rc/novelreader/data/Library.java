@@ -4,6 +4,7 @@ import android.content.ContentValues;
 import android.database.sqlite.SQLiteDatabase;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.R;
 import com.rc.novelreader.net.FetchError;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.sniff.ContentCleaner;
@@ -775,9 +776,10 @@ public final class Library {
         // a book without a chapter list learns of the next chapter only from the last one's page
         boolean needNext = verifyTail || b.linked && c.idx == Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(b.id)) - 1;
         final boolean[] told = {false};
-        PageFetcher.Early early = soon == null || !needNext ? null : r -> {
+        PageFetcher.Early early = !needNext || (soon == null && !verifyTail) ? null : r -> {
             ChapterContent e = r.chapter;
             if (told[0] || e == null || e.errorPage || e.nextInChapter || Texts.wlen(e.text) < 2) return;
+            if (soon == null && c.cached && f.isFile()) return;
             String first;
             try {
                 first = GlyphImages.store(b.id, e, r.url);
@@ -795,7 +797,7 @@ public final class Library {
             }
             Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
             c.cached = true;
-            soon.onText(first);
+            if (soon != null) soon.onText(first);
         };
         PageResult r = PageFetcher.fetch(c.url, referer, true, needNext, early, verifyTail || force && needNext);
         ChapterContent cc = r.chapter;
@@ -819,6 +821,8 @@ public final class Library {
         Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
         c.cached = true;
         registerNext(b, c.id, cc, verifyTail);
+        if (verifyTail && cc.nextUrl != null && Db.chapterAt(b.id, c.idx + 1) == null)
+            throw new IOException(App.I.getString(R.string.cache_next_unresolved));
         return body;
     }
 

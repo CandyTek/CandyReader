@@ -185,14 +185,10 @@
     <string name="within_chapter">This chapter</string>
     <string name="go_to_chapter_page">Go to page in chapter</string>
     <string name="chapter_page_range">Enter a page from 1 to %1$d</string>
-    <string name="book_opening_style">Book opening animation (debug)</string>
+    <string name="book_opening_style">Book opening animation</string>
     <string-array name="book_opening_names">
-        <item>Original cover turn</item>
         <item>Cover dissolve</item>
-        <item>Lift the cover</item>
-        <item>Open at the spine</item>
         <item>Replica · 180°</item>
-        <item>Replica · 90°</item>
         <item>Replica · 100°</item>
     </string-array>
 
@@ -756,6 +752,8 @@
     <string name="clear_following_confirm">Remove the cached text and links after “%s”? The reader will follow the next chapter link from here.</string>
     <string name="cache_interrupted">Caching stopped at chapter %1$d. Cached %2$d chapters. %3$s</string>
     <string name="cache_incomplete_list">Could not load the full chapter list.</string>
+    <string name="cache_next_unresolved">The next chapter control did not lead to a new chapter.</string>
+    <string name="cache_reached_end">Cached through chapter %1$d. No further chapter was found.</string>
     <string name="hide_sniff_buttons">Always hide novel detection buttons</string>
     <string name="hide_sniff_help">Hide the address bar and floating reading buttons. Detect novel remains in the tools menu.</string>
     <string name="block_popups">Block all page pop-ups</string>
