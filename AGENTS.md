@@ -336,7 +336,10 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   and regular expressions. Navigation and subresource checks share an immutable compiled snapshot.
 - `WebPaging` uses the visible page height for volume keys, floating controls and blank-area taps.
   Blank-area detection runs in the displayed document. `WebSpeech` uses the same text extraction as
-  `ReadingView` and releases the system speech engine when the document changes or the browser pauses.
+  `ReadingView` for whole pages. Selection speech reads only the selected text. Its foreground toolbar
+  navigates paragraphs, while sentence-sized utterances keep pause/resume useful without word timing.
+  The page uses DOM ranges for following and CSS highlights on supporting WebViews. Both the marks and the
+  system speech engine are released when the document changes, the user closes the toolbar or the browser pauses.
 - The progress line is shown while `Tab.busy()`, i.e. from the moment a page is asked for (`Tab.begin`, or the
   engine reporting progress under 100), not from `onPageStarted`, which only comes once the server has
   answered; the shown value never drops under `FIRST_PROGRESS`. Reload through `Tab.reload()`, stop through
@@ -794,9 +797,10 @@ plain HTTP yields nothing usable. Whole-book caching is user-started and sequent
   typeset in pages) are not supported: a chapter is identified by its address everywhere (`chapters.urlKey`).
   Supporting them means driving the page's own reader in the hidden WebView and storing chapters without an
   address; calling the site's fragment API directly would be a hard-coded site.
-- Reading aloud with the **system** engine has not been run on a device (the test device has none; the
-  passage loop, highlight, pause and chapter hand-over were run there through the online voice against a
-  server that answers every request with a beep). Font import and background pictures (system file picker)
+- The Android 13 test device has eSpeak NG installed for the browser's system-voice tests. The book reader's
+  passage loop, highlight, pause and chapter hand-over were exercised through the online voice against a
+  server that answers every request with a beep. Its system-voice path still needs a device run.
+  Font import and background pictures (system file picker)
   were not exercised; screen-off timer only by reading the code.
 - The AI assistant has never made a real request (no key at hand): only its settings dialog was opened.
   WebDAV upload/download, EPUB import on a device (unit test only), the word-list review cards, the night

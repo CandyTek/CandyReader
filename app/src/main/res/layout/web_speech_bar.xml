@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/speechBar" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:background="@color/surface" android:visibility="gone"
+    android:elevation="2dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
+        android:gravity="center_vertical">
+        <TextView android:id="@+id/speechPosition" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:gravity="center" android:singleLine="true"
+            android:background="?android:attr/selectableItemBackground" android:textColor="@color/brand" />
+        <ImageButton android:id="@+id/speechPrev" style="@style/BarButton"
+            android:src="@android:drawable/ic_media_previous" android:contentDescription="@string/speech_prev" />
+        <ImageButton android:id="@+id/speechPlay" style="@style/BarButton"
+            android:src="@android:drawable/ic_media_play" android:contentDescription="@string/rd_resume" />
+        <ImageButton android:id="@+id/speechNext" style="@style/BarButton"
+            android:src="@android:drawable/ic_media_next" android:contentDescription="@string/speech_next" />
+        <Button android:id="@+id/speechRate" style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content" android:layout_height="match_parent"
+            android:minWidth="48dp" android:paddingStart="4dp" android:paddingEnd="4dp" android:textAllCaps="false" />
+        <ImageButton android:id="@+id/speechVoice" style="@style/BarButton"
+            android:src="@drawable/ic_settings" android:contentDescription="@string/rd_voice" />
+        <ImageButton android:id="@+id/speechClose" style="@style/BarButton"
+            android:src="@drawable/ic_close" android:contentDescription="@string/web_speak_stop" />
+    </LinearLayout>
+    <TextView android:id="@+id/speechCaption" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:maxLines="2"
+        android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingBottom="6dp"
+        android:textColor="@color/text_primary" android:textSize="15sp" />
+</LinearLayout>

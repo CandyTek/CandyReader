@@ -783,6 +783,16 @@
     <string name="web_down">向下翻页</string>
     <string name="web_speak">朗读网页</string>
     <string name="web_speak_stop">停止朗读网页</string>
+    <string name="speech_prev">上一段</string>
+    <string name="speech_next">下一段</string>
+    <string name="speech_jump">选择朗读段落</string>
+    <string name="speech_selection">朗读选中文字</string>
+    <string name="speech_position">%1$d / %2$d</string>
+    <string name="speech_rate_value">%s×</string>
+    <string name="speech_auto_voice">自动选择声音</string>
+    <string name="speech_follow">随朗读滚动网页</string>
+    <string name="speech_replay">重新朗读</string>
+    <string name="speech_finished">本页朗读完毕</string>
     <string name="ad_exact">仅标记此网址</string>
     <string name="ad_authority">仅标记域名&#xFF08;含端口&#xFF09;</string>
     <string name="ad_host">仅标记域名&#xFF08;不限端口&#xFF09;</string>

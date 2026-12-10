@@ -325,6 +325,12 @@ public final class MiniSite implements Closeable {
                     + "<a href='/strict-redirect'>Redirect</a><a href='/links/'>Internal</a>"
                     + "<form method='post' action='" + external + "'><button style='width:100%;height:20vh'>Send</button></form>");
         }
+        if (path.equals("/speech/")) {
+            return html("<html lang='zh-CN'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                    + "<title>Speech</title><article><p>窗外的雨停了。清晨的阳光照在门口的石阶上。"
+                    + "他站起身来慢慢走到窗前看着远处的山林。</p>"
+                    + "<p style='margin-top:160vh'>第二段<em>有不同</em>的文字。</p><p>结束。</p></article></html>");
+        }
         if (path.equals("/links/")) {
             return html("<html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
                     + "<title>Links</title><style>body{margin:0}a{display:block;height:25vh}</style></head><body>"

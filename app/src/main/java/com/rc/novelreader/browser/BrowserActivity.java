@@ -31,6 +31,7 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.ActionMode;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -624,8 +625,12 @@ public class BrowserActivity extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_U && event.isCtrlPressed() && event.isShiftPressed() && canSwipePage()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) webSpeech.toggle(cur);
+            return true;
+        }
         if ((key == KeyEvent.KEYCODE_VOLUME_UP || key == KeyEvent.KEYCODE_VOLUME_DOWN)
-                && canSwipePage() && findBar.getVisibility() != View.VISIBLE
+                && !webSpeech.active() && canSwipePage() && findBar.getVisibility() != View.VISIBLE
                 && App.prefs().getBoolean("web_volume_turn", false)) {
             if (event.getAction() == KeyEvent.ACTION_DOWN)
                 WebPaging.turn(cur, key == KeyEvent.KEYCODE_VOLUME_UP ? -1 : 1);
@@ -1919,8 +1924,8 @@ public class BrowserActivity extends Activity {
         }));
 
         boolean speaking = webSpeech.active();
-        items.add(new Item(R.drawable.ic_book, speaking ? R.string.web_speak_stop : R.string.web_speak,
-                speaking, any, () -> webSpeech.toggle(cur), R.string.web_speak));
+        items.add(new Item(R.drawable.ic_read_aloud, speaking ? R.string.web_speak_stop : R.string.web_speak,
+                speaking, speaking || (any && cur.web != null), () -> webSpeech.toggle(cur), R.string.web_speak));
         items.add(new Item(R.drawable.ic_qr, R.string.scan_qr, false, true, this::scan));
         items.add(new Item(R.drawable.ic_book, R.string.reading_view, false, any, () -> ReadingView.open(this, cur)));
         items.add(new Item(R.drawable.ic_incognito, R.string.incognito_tab, false, true, () -> openTab(null, null, true, false)));
@@ -2149,6 +2154,10 @@ public class BrowserActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ long-press menu
+
+    void readSelection(WebView web, ActionMode mode) {
+        if (cur != null && cur.web == web) webSpeech.selection(cur, mode);
+    }
 
     boolean onLongPress(final Tab t) {
         if (picker != null && picker.valid()) return true;
@@ -2593,6 +2602,7 @@ public class BrowserActivity extends Activity {
         else if (switcher.swiping()) return;
         else if (customView != null) hideCustomView();
         else if (!urlBox.hasFocus() && findBar.getVisibility() == View.VISIBLE) closeFind();
+        else if (webSpeech.active() && !urlBox.hasFocus()) webSpeech.stop();
         else goBack();
     }
 

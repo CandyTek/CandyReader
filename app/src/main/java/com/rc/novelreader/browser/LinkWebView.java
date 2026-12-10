@@ -1,16 +1,22 @@
 package com.rc.novelreader.browser;
 
-import android.content.Context;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.GestureDetector;
+import android.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.View;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
 import android.webkit.WebView;
+import com.rc.novelreader.R;
 
 /** Routes a mouse right-click through WebView's link hit test and long-press menu, even with JS off. */
 final class LinkWebView extends WebView {
+    private final BrowserActivity browser;
     private final GestureDetector taps;
     private final java.util.concurrent.atomic.AtomicLong lastTap = new java.util.concurrent.atomic.AtomicLong(-1);
     private boolean secondary;
@@ -23,8 +29,9 @@ final class LinkWebView extends WebView {
         press = null;
     };
 
-    LinkWebView(Context context) {
+    LinkWebView(BrowserActivity context) {
         super(context);
+        browser = context;
         taps = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onSingleTapUp(MotionEvent e) {
                 lastTap.set(e.getEventTime());
@@ -32,6 +39,42 @@ final class LinkWebView extends WebView {
             }
         });
         taps.setOnDoubleTapListener(null);
+    }
+
+    @Override public ActionMode startActionMode(ActionMode.Callback callback, int type) {
+        if (type != ActionMode.TYPE_FLOATING || !getSettings().getJavaScriptEnabled())
+            return super.startActionMode(callback, type);
+        // Chromium rebuilds the floating menu on prepare. Keep its selection rectangle and
+        // native actions, and reinsert our item after each rebuild.
+        return super.startActionMode(new ActionMode.Callback2() {
+            private void addSpeech(Menu menu) {
+                if (menu.findItem(R.string.speech_selection) == null)
+                    menu.add(Menu.NONE, R.string.speech_selection, Menu.NONE, R.string.speech_selection)
+                            .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            }
+            @Override public boolean onCreateActionMode(ActionMode mode, Menu menu) {
+                if (!callback.onCreateActionMode(mode, menu)) return false;
+                addSpeech(menu);
+                return true;
+            }
+            @Override public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
+                boolean changed = callback.onPrepareActionMode(mode, menu);
+                if (menu.findItem(R.string.speech_selection) != null) return changed;
+                addSpeech(menu);
+                return true;
+            }
+            @Override public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                if (item.getItemId() != R.string.speech_selection) return callback.onActionItemClicked(mode, item);
+                browser.readSelection(LinkWebView.this, mode);
+                return true;
+            }
+            @Override public void onDestroyActionMode(ActionMode mode) { callback.onDestroyActionMode(mode); }
+            @Override public void onGetContentRect(ActionMode mode, View view, Rect rect) {
+                if (callback instanceof ActionMode.Callback2)
+                    ((ActionMode.Callback2) callback).onGetContentRect(mode, view, rect);
+                else super.onGetContentRect(mode, view, rect);
+            }
+        }, type);
     }
 
     // Chromium may flag a touchstart handler or a swipe as a user gesture. Require a completed

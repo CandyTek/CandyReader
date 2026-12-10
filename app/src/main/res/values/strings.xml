@@ -789,6 +789,16 @@
     <string name="web_down">Page down</string>
     <string name="web_speak">Read web page aloud</string>
     <string name="web_speak_stop">Stop reading aloud</string>
+    <string name="speech_prev">Previous paragraph</string>
+    <string name="speech_next">Next paragraph</string>
+    <string name="speech_jump">Choose a paragraph</string>
+    <string name="speech_selection">Read selection aloud</string>
+    <string name="speech_position">%1$d / %2$d</string>
+    <string name="speech_rate_value">%s×</string>
+    <string name="speech_auto_voice">Automatic voice</string>
+    <string name="speech_follow">Scroll with the voice</string>
+    <string name="speech_replay">Read again</string>
+    <string name="speech_finished">Finished reading this page</string>
     <string name="ad_exact">This URL only</string>
     <string name="ad_authority">This host and port</string>
     <string name="ad_host">This host on all ports</string>

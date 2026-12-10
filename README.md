@@ -69,7 +69,11 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
 - **Page controls** - enable faster color matching under the page-color setting. Turn pages with the volume
   keys, draggable up/down buttons, or a tap on blank space in the top or bottom quarter of the page
   (requires JavaScript). Choose the distance as a percentage of the visible height and optionally snap
-  the buttons to the nearest side. “Read web page aloud” speaks the current article with Android speech.
+  the buttons to the nearest side. “Read web page aloud” (Ctrl+Shift+U) reads the article with an installed
+  Android voice. You can also select text and choose “Read selection aloud”. The toolbar pauses, resumes,
+  skips paragraphs and lets you jump by tapping the paragraph count. The page follows the spoken phrase,
+  with word highlighting on engines that supply timing. The toolbar also shows the phrase as a caption.
+  Choose a speed from 0.5× to 3×, an installed offline voice, or turn off scrolling in the voice menu.
 - **Mark as ad page** - block one address, the host at its current port, the host on every port, or URLs
   matching a custom regular expression. Manage saved rules in ad-blocking settings.
 - **Start page** - home favorites, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.

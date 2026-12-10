@@ -186,6 +186,8 @@
                 android:src="@drawable/ic_close" />
         </LinearLayout>
 
+        <include layout="@layout/web_speech_bar" />
+
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"
