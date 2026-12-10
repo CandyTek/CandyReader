@@ -24,7 +24,7 @@
     <string name="sh_rate_book">Rate this book</string>
     <string name="sh_filtered_empty">No books match. Tap to clear filters.</string>
     <string name="sh_clear_filters">Clear filters</string>
-    <string name="app_name">Novel Sniffer</string>
+    <string name="app_name">Candy Reader</string>
     <string name="settings">Settings</string>
     <string name="site_rules">Site rules</string>
     <string name="history">History</string>
@@ -32,7 +32,6 @@
     <!-- shelf -->
     <string name="search_hint">Search novels or enter a URL</string>
     <string name="shelf_empty">Your bookshelf is empty.\n\nSearch for a novel above, open any novel site, and tap the floating “Reading mode” button when it appears.</string>
-    <string name="check_updates">Check for updates</string>
     <string name="checking_updates">Checking for updates…</string>
     <string name="updates_found">%d new chapters found</string>
     <string name="no_updates">No new chapters</string>
@@ -221,9 +220,8 @@
     <string name="pref_cosmetic_sum">Removes banners, floating ads and click-hijacking overlays from pages</string>
     <string name="pref_aggressive">Strict mode on novel sites</string>
     <string name="pref_aggressive_sum">Once a site is recognised as a novel site, third-party scripts, frames, pop-ups and redirects are blocked there</string>
-    <string name="pref_cat_extra">Optional requests to novel sites</string>
     <string name="pref_auto_check">Check the bookshelf for new chapters</string>
-    <string name="pref_auto_check_sum">Re-reads every book’s contents page when the bookshelf opens, at most every 2 hours. Off: only the refresh button checks</string>
+    <string name="pref_auto_check_sum">Checks for new chapters when the bookshelf opens, at most once every 2 hours.</string>
     <string name="pref_check_end">Check for new chapters at the last page</string>
     <string name="pref_check_end_sum">Re-reads the contents page when you reach the end of the last chapter</string>
     <string name="pref_auto_retry">Automatically retry failed chapters</string>
@@ -242,12 +240,11 @@
     <string name="pref_auto_sniff_sum">Analyses every page you open and offers reading mode</string>
     <string name="pref_rules">Site rules</string>
     <string name="pref_rules_sum">%1$d built-in · %2$d learned · %3$d custom</string>
-    <string name="pref_cat_data">Data</string>
     <string name="pref_clear_browsing">Clear browsing data</string>
     <string name="pref_clear_browsing_sum">Choose what to clear</string>
     <string name="pref_clear_learned">Forget learned rules</string>
     <string name="pref_about">About</string>
-    <string name="about_text">Novel Sniffer %s\nA browser with a dual-engine novel detector and a native reader.</string>
+    <string name="about_text">%1$s %2$s\nA browser with a dual-engine novel detector and a native reader.</string>
     <string name="cleared">Cleared</string>
     <string name="rules_help">Custom rules (JSON array). They take priority over learned and built-in rules. Every selector is optional; the heuristic engine fills in whatever a rule leaves out.</string>
     <string name="rules_saved">Rules saved (%d)</string>
@@ -482,7 +479,6 @@
     <string name="rd_tex_none">None</string>
     <string name="rd_keys">Keyboard shortcuts</string>
     <string name="rd_keys_help">Next page: → ↓ PageDown Space Enter\nPrevious page: ← ↑ PageUp Shift+Space\nIn scroll mode ↑ ↓ move a few lines\nPrevious / next chapter: [ ] or Ctrl+← →\nStart of the chapter: Home\nMenu: M or F10\nContents: T\nNight mode: N\nSearch: F or Ctrl+F\nBookmark: B or Ctrl+D\nRead aloud: S\nAuto scroll: A (while it runs, Space pauses it)\nText size: + -\nBack: Esc\nRetry a failed chapter: Enter</string>
-    <string name="pref_cat_reading">Reading</string>
     <string name="pref_resume">Continue reading on start</string>
     <string name="pref_resume_sum">Starting the app opens the book read last instead of the bookshelf</string>
     <string name="rd_picture">Background picture</string>
@@ -640,9 +636,14 @@
     <string name="rt_ai_key">API key</string>
     <string name="rt_ai_model">Model name</string>
     <string name="rt_ai_note">Off until a key is entered. Nothing is sent by itself: each summary, question or explanation you ask for sends the text involved (chapter text, your selection) to this service, at your cost. The key is stored on this device only and is not put in backups.</string>
-    <string name="sh_import">Import a book (TXT / EPUB / DOCX / PDF)</string>
+    <string name="sh_import">Import local books</string>
     <string name="sh_importing">Importing…</string>
     <string name="sh_import_failed">Import failed: %s</string>
+    <string name="sh_file_unreadable">Could not read this file.</string>
+    <string name="sh_file_too_large">The file exceeds the 200 MB import limit.</string>
+    <string name="sh_invalid_archive">Could not read this EPUB or DOCX archive.</string>
+    <string name="sh_no_readable_text">This file contains no readable text.</string>
+    <string name="sh_pdf_save_failed">Could not save the original PDF.</string>
     <string name="sh_backup">Backup and restore</string>
     <string name="sh_backup_save">Save a backup file</string>
     <string name="sh_backup_save_text">Save a backup with the cached text</string>
@@ -798,4 +799,30 @@
     <string name="reader_distance">Chapters to preload in each direction</string>
     <string name="reader_interval">Preload and automatic retry interval (seconds)</string>
     <string name="toc_chapter_countdown">%1$s (%2$ds)</string>
+    <string name="place_search_hint">Search book titles, chapters or excerpts</string>
+    <string name="place_no_matches">No entries match your filters</string>
+    <string name="range_all">All time</string>
+    <string name="range_week">Last 7 days</string>
+    <string name="range_month">Last 30 days</string>
+    <string name="range_custom">Date range</string>
+    <string name="range_start">Choose a start date</string>
+    <string name="range_end">Choose an end date</string>
+    <string name="sh_import_progress">Importing %1$d of %2$d</string>
+    <string name="sh_import_summary">Imported %1$d · Failed %2$d · Skipped %3$d</string>
+    <string name="sh_batch_pdf_mode">Reading mode for PDFs in this batch</string>
+    <string name="sh_skip_file">Skip this file</string>
+    <string name="pref_page_shelf">Bookshelf and startup</string>
+    <string name="pref_page_loading">Chapter loading</string>
+    <string name="pref_page_controls">Browser controls</string>
+    <string name="pref_page_tabs">Search and tabs</string>
+    <string name="pref_page_about">About and updates</string>
+    <string name="pref_page_shelf_hint">Start page, shelf filters and opening animations</string>
+    <string name="pref_page_loading_hint">Chapter preloading, retries and update checks</string>
+    <string name="pref_page_controls_hint">Tools menu, gestures and page turns</string>
+    <string name="pref_page_tabs_hint">Search engines, suggestions and tab restoration</string>
+    <string name="pref_page_content_hint">Images, page colors and user scripts</string>
+    <string name="pref_page_privacy_hint">Cookies, site permissions and browsing data</string>
+    <string name="pref_page_ad_hint">Blocking rules, pop-ups and site exceptions</string>
+    <string name="pref_page_sniff_hint">Reading mode buttons and site rules</string>
+    <string name="pref_page_about_hint">App version and software updates</string>
 </resources>

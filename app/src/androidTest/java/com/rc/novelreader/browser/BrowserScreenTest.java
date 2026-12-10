@@ -212,9 +212,8 @@ public class BrowserScreenTest {
     private void toggleLinkSetting(boolean enable) {
         SettingsActivity settings = Ui.launch(SettingsActivity.class);
         try {
+            SettingsActivity.Prefs prefs = Ui.openSettingsPage(settings, "tabs_settings");
             Ui.get(() -> {
-                SettingsActivity.Prefs prefs = (SettingsActivity.Prefs) settings.getFragmentManager()
-                        .findFragmentById(android.R.id.content);
                 SwitchPreference all = (SwitchPreference) prefs.findPreference("links_new_tab");
                 SwitchPreference same = (SwitchPreference) prefs.findPreference("new_window_same_tab");
                 assertEquals(!enable, all.isChecked());

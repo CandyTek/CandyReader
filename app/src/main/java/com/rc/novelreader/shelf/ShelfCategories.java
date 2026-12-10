@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.ContentValues;
 import android.content.SharedPreferences;
 import android.text.TextUtils;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -43,6 +44,7 @@ final class ShelfCategories {
         a.findViewById(R.id.filterFolder).setOnClickListener(v -> chooseFolder(null));
         a.findViewById(R.id.filterStatus).setOnClickListener(v -> chooseStatus());
         a.findViewById(R.id.filterRating).setOnClickListener(v -> chooseRating(null));
+        a.findViewById(R.id.clearFilters).setOnClickListener(v -> clear());
     }
 
     void saveInstance(android.os.Bundle out) {
@@ -61,6 +63,9 @@ final class ShelfCategories {
         button(R.id.filterFolder, folderName, folder != ALL);
         button(R.id.filterStatus, a.getString(status == ALL ? R.string.sh_read_status : statusLabel(status)), status != ALL);
         button(R.id.filterRating, rating == ALL ? a.getString(R.string.sh_rating) : ratingLabel(rating), rating != ALL);
+        View clear = a.findViewById(R.id.clearFilters);
+        clear.setEnabled(active());
+        clear.setAlpha(clear.isEnabled() ? 1f : 0.32f);
     }
 
     private void button(int id, String text, boolean active) {
@@ -176,7 +181,7 @@ final class ShelfCategories {
                 }).setNegativeButton(R.string.cancel, null).show();
     }
 
-    void manageFolders() {
+    private void manageFolders() {
         List<Long> ids = new ArrayList<>(folders.keySet());
         AlertDialog.Builder dialog = new AlertDialog.Builder(a).setTitle(R.string.sh_manage_folders)
                 .setPositiveButton(R.string.sh_new_folder, (d, w) -> editFolder(0, null))

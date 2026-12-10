@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.os.SystemClock;
+import android.preference.PreferenceScreen;
+import android.widget.ListAdapter;
+
+import com.rc.novelreader.settings.SettingsActivity;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
@@ -29,8 +33,42 @@ public final class Ui {
         return launch(new Intent(SuiteRunner.I.getTargetContext(), c));
     }
 
+    public static SettingsActivity.Prefs openSettingsPage(SettingsActivity settings, String key) {
+        return get(() -> {
+            SettingsActivity.Prefs root = (SettingsActivity.Prefs) settings.getFragmentManager().findFragmentById(android.R.id.content);
+            PreferenceScreen index = root.getPreferenceScreen();
+            ListAdapter rows = index.getRootAdapter();
+            for (int i = 0; i < rows.getCount(); i++) {
+                PreferenceScreen section = (PreferenceScreen) rows.getItem(i);
+                if (key.equals(section.getKey())) {
+                    index.onItemClick(settings.findViewById(android.R.id.list), null, i, i);
+                    settings.getFragmentManager().executePendingTransactions();
+                    SettingsActivity.Prefs page = (SettingsActivity.Prefs) settings.getFragmentManager().findFragmentById(android.R.id.content);
+                    org.junit.Assert.assertEquals(key, page.getPreferenceScreen().getKey());
+                    return page;
+                }
+            }
+            throw new AssertionError("Missing settings page " + key);
+        });
+    }
+
     public static void main(Runnable r) {
         SuiteRunner.I.runOnMainSync(r);
+    }
+
+    public static void tapText(String label) throws Exception {
+        android.app.UiAutomation ui = SuiteRunner.I.getUiAutomation();
+        ui.waitForIdle(400, 5000);
+        android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        org.junit.Assert.assertNotNull(root);
+        java.util.List<android.view.accessibility.AccessibilityNodeInfo> items = root.findAccessibilityNodeInfosByText(label);
+        org.junit.Assert.assertFalse("Missing on screen: " + label, items.isEmpty());
+        android.graphics.Rect bounds = new android.graphics.Rect();
+        items.get(0).getBoundsInScreen(bounds);
+        try (java.io.InputStream done = new android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                ui.executeShellCommand("input tap " + bounds.centerX() + " " + bounds.centerY()))) {
+            while (done.read() >= 0) { }
+        }
     }
 
     public static <V> V get(final Callable<V> c) {

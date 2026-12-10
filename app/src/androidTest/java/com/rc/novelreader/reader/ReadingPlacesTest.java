@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import android.app.Instrumentation.ActivityMonitor;
 import android.database.Cursor;
 import android.widget.ListView;
+import android.widget.SearchView;
 
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Book;
@@ -62,6 +63,35 @@ public class ReadingPlacesTest {
         try (Cursor c = ReadingPlaces.list(false, 0)) { return c.getCount(); }
     }
 
+    @Test public void historyCombinesLiteralTitleSearchWithLocalDays() {
+        Book book = new Book();
+        book.title = "Before rename";
+        book.urlKey = "local:time-filter";
+        Db.insert(book);
+        Db.get().execSQL("UPDATE books SET pickedTitle=? WHERE id=?", new Object[]{"River 5%_Blue", book.id});
+        Chapter chapter = Db.chapter(Db.insertChapter(book.id, 0, "Harbor", "", "local:harbor"));
+        for (int i = 0; i < 3; i++) ReadingPlaces.add(chapter, i, ReadingPlaces.CLOSED, null);
+        Db.get().execSQL("UPDATE reader_places SET time=time-8*86400000 WHERE offset=1 AND bookId=?", new Object[]{book.id});
+        Db.get().execSQL("UPDATE reader_places SET time=time-40*86400000 WHERE offset=2 AND bookId=?", new Object[]{book.id});
+        ReadingHistoryActivity screen = Ui.launch(ReadingHistoryActivity.class);
+        try {
+            ListView list = screen.findViewById(android.R.id.list);
+            SearchView search = screen.findViewById(R.id.placeSearch);
+            assertTrue(Ui.waitFor(3000, () -> list.getCount() == 3));
+            Ui.main(() -> search.setQuery("5%_blue", false));
+            Ui.main(() -> screen.findViewById(R.id.rangeMonth).performClick());
+            assertTrue(Ui.waitFor(3000, () -> list.getCount() == 2));
+            Ui.main(() -> screen.findViewById(R.id.rangeWeek).performClick());
+            assertTrue(Ui.waitFor(3000, () -> list.getCount() == 1));
+            Ui.main(() -> search.setQuery("5%blue", false));
+            assertTrue(Ui.waitFor(3000, () -> list.getCount() == 0));
+            Ui.main(() -> search.setQuery("harbor", false));
+            assertTrue(Ui.waitFor(3000, () -> list.getCount() == 1));
+        } finally {
+            Ui.finish(screen);
+        }
+    }
+
     @Test public void shelfBookmarkOpensExactOffsetAndFinishingAddsOneHistoryEntry() throws Exception {
         try (MiniSite site = new MiniSite()) {
             long id = Library.openFromDetail(PageFetcher.fetch(site.url("/b/"), null, false));
@@ -75,24 +105,18 @@ public class ReadingPlacesTest {
             ReaderActivity reader = null;
             ReadingHistoryActivity history = null;
             try {
-                android.app.UiAutomation ui = SuiteRunner.I.getUiAutomation();
                 Ui.main(() -> shelf.findViewById(R.id.btnMenu).performClick());
-                ui.waitForIdle(400, 5000);
-                android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-                assertNotNull(root);
-                java.util.List<android.view.accessibility.AccessibilityNodeInfo> items =
-                        root.findAccessibilityNodeInfosByText(shelf.getString(R.string.reader_bookmarks));
-                assertFalse("Reading bookmarks missing from the shelf menu", items.isEmpty());
-                android.graphics.Rect bounds = new android.graphics.Rect();
-                items.get(0).getBoundsInScreen(bounds);
-                try (android.os.ParcelFileDescriptor command = ui.executeShellCommand(
-                        "input tap " + bounds.centerX() + " " + bounds.centerY());
-                     java.io.InputStream done = new android.os.ParcelFileDescriptor.AutoCloseInputStream(command)) {
-                    while (done.read() >= 0) { }
-                }
+                Ui.tapText(shelf.getString(R.string.reader_bookmarks));
                 marks = (ReaderBookmarksActivity) marksMonitor.waitForActivityWithTimeout(5000);
                 assertNotNull(marks);
                 final ReaderBookmarksActivity listScreen = marks;
+                SearchView search = marks.findViewById(R.id.placeSearch);
+                ListView bookmarks = marks.findViewById(android.R.id.list);
+                assertTrue(Ui.waitFor(3000, () -> bookmarks.getCount() == 1));
+                Ui.main(() -> search.setQuery("no such excerpt", false));
+                assertTrue(Ui.waitFor(3000, () -> bookmarks.getCount() == 0));
+                Ui.main(() -> search.setQuery("PASSAGE", false));
+                assertTrue(Ui.waitFor(3000, () -> bookmarks.getCount() == 1));
                 Ui.main(() -> {
                     ListView list = listScreen.findViewById(android.R.id.list);
                     list.performItemClick(null, 0, list.getItemIdAtPosition(0));
@@ -115,7 +139,7 @@ public class ReadingPlacesTest {
                 assertEquals(1, count(id, ReadingPlaces.AUTO));
                 history = Ui.launch(ReadingHistoryActivity.class);
                 final ReadingHistoryActivity records = history;
-                assertEquals(1, (int) Ui.get(() -> ((ListView) records.findViewById(android.R.id.list)).getCount()));
+                assertTrue(Ui.waitFor(3000, () -> ((ListView) records.findViewById(android.R.id.list)).getCount() == 1));
                 try (Cursor c = ReadingPlaces.list(true, id)) {
                     assertTrue(c.moveToFirst());
                     assertEquals(93, c.getInt(c.getColumnIndexOrThrow("offset")));

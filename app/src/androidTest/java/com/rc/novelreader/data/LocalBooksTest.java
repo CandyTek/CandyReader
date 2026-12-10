@@ -70,6 +70,16 @@ public class LocalBooksTest {
     }
 
     @Test
+    public void replayingOneBatchEntryKeepsItsOriginalBook() throws Exception {
+        String name = "replay.txt";
+        Uri uri = file(name, novel(2, 1).getBytes(StandardCharsets.UTF_8));
+        long id = LocalBooks.importFile(App.I, uri, name, "batch:2", LocalBooks.PdfMode.ASK, null);
+        assertTrue(new File(uri.getPath()).delete());
+        assertEquals(id, LocalBooks.importFile(App.I, uri, name, "batch:2", LocalBooks.PdfMode.ASK, null));
+        assertEquals(1, Db.books(null, null).size());
+    }
+
+    @Test
     public void gbkTextFile() throws Exception {
         long id = LocalBooks.importFile(App.I, file("gbk.txt", novel(5, 8).getBytes(Charset.forName("GBK"))));
         assertEquals(5, Db.chapters(id).size());

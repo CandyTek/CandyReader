@@ -3,11 +3,16 @@ package com.rc.novelreader.shelf;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ImageSpan;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -35,6 +40,8 @@ import com.rc.novelreader.settings.SettingsActivity;
 
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 /** Home screen: the bookshelf, with a search box that leads into the browser. */
@@ -204,26 +211,20 @@ public class ShelfActivity extends Activity implements Events.Listener {
 
     /** A local book handed over by a file manager. */
     private void openFile(Intent intent) {
-        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) importBook(intent.getData());
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null)
+            BookImport.start(this, Collections.singletonList(intent.getData()));
     }
 
-    private void importBook(final Uri uri) {
-        BookImport.start(this, uri);
-    }
-
-    void showImportProgress(boolean visible) {
-        if (visible) busy(R.string.sh_importing);
-        else status.setVisibility(View.GONE);
-    }
-
-    void showImportPage(int page, int total) {
-        status.setText(getString(R.string.pdf_converting_page, page, total));
-        status.setVisibility(View.VISIBLE);
+    void showImportProgress(String message) {
+        status.setText(message);
+        status.setVisibility(message == null ? View.GONE : View.VISIBLE);
     }
 
     private void pick(int request, String type) {
         try {
-            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type), request);
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type);
+            if (request == REQ_IMPORT) picker.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            startActivityForResult(picker, request);
         } catch (RuntimeException e) {
             App.toast(String.valueOf(e.getMessage()));
         }
@@ -411,7 +412,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         super.onResume();
         reload();
         long last = App.prefs().getLong("last_update_check", 0);
-        if (App.prefs().getBoolean("auto_check_updates", false) && hasShelfBooks && System.currentTimeMillis() - last > AUTO_CHECK_INTERVAL) checkUpdates(false);
+        if (App.prefs().getBoolean("auto_check_updates", false) && hasShelfBooks && System.currentTimeMillis() - last > AUTO_CHECK_INTERVAL) checkUpdates();
     }
 
     @Override
@@ -465,12 +466,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
         empty.setVisibility(books.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    private void checkUpdates(final boolean manual) {
+    private void checkUpdates() {
         if (checking) return;
-        if (!hasShelfBooks) {
-            if (manual) App.toast(getString(R.string.no_updates));
-            return;
-        }
         checking = true;
         status.setText(R.string.checking_updates);
         status.setVisibility(View.VISIBLE);
@@ -481,8 +478,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 checking = false;
                 if (isDestroyed()) return;
                 reload();
-                if (n > 0 || manual) {
-                    status.setText(n > 0 ? getString(R.string.updates_found, n) : getString(R.string.no_updates));
+                if (n > 0) {
+                    status.setText(getString(R.string.updates_found, n));
                     status.postDelayed(() -> status.setVisibility(View.GONE), 3000);
                 } else status.setVisibility(View.GONE);
             });
@@ -506,31 +503,33 @@ public class ShelfActivity extends Activity implements Events.Listener {
 
     private void showMenu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
-        m.getMenu().add(0, 7, 1, R.string.sh_manage_folders);
-        m.getMenu().add(0, 9, 1, R.string.reading_history);
-        if (categories.active()) m.getMenu().add(0, 8, 1, R.string.sh_clear_filters);
-        m.getMenu().add(0, 3, 1, R.string.reader_bookmarks);
-        m.getMenu().add(0, 10, 1, R.string.cache_jobs);
-        m.getMenu().add(0, 1, 1, R.string.check_updates);
-        m.getMenu().add(0, 4, 2, R.string.sh_import);
-        m.getMenu().add(0, 6, 2, R.string.rt_stats);
-        m.getMenu().add(0, 5, 2, R.string.sh_backup);
-        m.getMenu().add(0, 2, 3, R.string.settings);
-        m.setOnMenuItemClickListener(item -> {
-            int id = item.getItemId();
-            if (id == 1) checkUpdates(true);
-            else if (id == 3) startActivity(new Intent(this, ReaderBookmarksActivity.class));
-            else if (id == 10) startActivity(new Intent(this, CacheJobsActivity.class));
-            else if (id == 2) startActivity(new Intent(this, SettingsActivity.class));
-            else if (id == 4) pick(REQ_IMPORT, "*/*");
-            else if (id == 5) backupMenu();
-            else if (id == 6) showStats();
-            else if (id == 7) categories.manageFolders();
-            else if (id == 8) categories.clear();
-            else if (id == 9) startActivity(new Intent(this, ReadingHistoryActivity.class));
+        if (Build.VERSION.SDK_INT >= 29) m.setForceShowIcon(true);
+        menuItem(m, R.string.reading_history, R.drawable.ic_history, () -> startActivity(new Intent(this, ReadingHistoryActivity.class)));
+        menuItem(m, R.string.reader_bookmarks, R.drawable.ic_book, () -> startActivity(new Intent(this, ReaderBookmarksActivity.class)));
+        menuItem(m, R.string.cache_jobs, R.drawable.ic_download, () -> startActivity(new Intent(this, CacheJobsActivity.class)));
+        menuItem(m, R.string.sh_import, R.drawable.ic_add, () -> pick(REQ_IMPORT, "*/*"));
+        menuItem(m, R.string.rt_stats, R.drawable.ic_chart, this::showStats);
+        menuItem(m, R.string.sh_backup, R.drawable.ic_save, this::backupMenu);
+        menuItem(m, R.string.settings, R.drawable.ic_settings, () -> startActivity(new Intent(this, SettingsActivity.class)));
+        m.show();
+    }
+
+    private void menuItem(PopupMenu menu, int label, int icon, Runnable action) {
+        Drawable image = getDrawable(icon).mutate();
+        image.setTint(getColor(R.color.brand));
+        android.view.MenuItem item = menu.getMenu().add(label);
+        if (Build.VERSION.SDK_INT >= 29) item.setIcon(image);
+        else {
+            // Earlier framework menus have no public switch to display the icon column.
+            image.setBounds(0, 0, App.dp(24), App.dp(24));
+            SpannableString title = new SpannableString("   " + getString(label));
+            title.setSpan(new ImageSpan(image), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            item.setTitle(title);
+        }
+        item.setOnMenuItemClickListener(v -> {
+            action.run();
             return true;
         });
-        m.show();
     }
 
     private void showBookMenu(final Book b) {
@@ -599,12 +598,20 @@ public class ShelfActivity extends Activity implements Events.Listener {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
-        final Uri uri = data.getData();
+        if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == REQ_IMPORT) {
-            importBook(uri);
+            LinkedHashSet<Uri> files = new LinkedHashSet<>();
+            ClipData clip = data.getClipData();
+            if (clip != null) for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri uri = clip.getItemAt(i).getUri();
+                if (uri != null) files.add(uri);
+            }
+            if (data.getData() != null) files.add(data.getData());
+            if (!files.isEmpty()) BookImport.start(this, new ArrayList<>(files));
             return;
         }
+        final Uri uri = data.getData();
+        if (uri == null) return;
         if (requestCode == REQ_RESTORE) {
             confirmRestore(uri);
             return;

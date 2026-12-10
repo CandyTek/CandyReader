@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="book_opening_values" translatable="false">
+        <item>dissolve</item>
+        <item>replica180</item>
+        <item>replica100</item>
+    </string-array>
     <string-array name="tools_layout_names">
         <item>@string/tools_paged</item>
         <item>@string/tools_expanded</item>

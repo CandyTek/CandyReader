@@ -38,6 +38,7 @@
             <ImageButton
                 android:id="@+id/btnMenu"
                 style="@style/BarButton"
+                android:contentDescription="@string/menu"
                 android:src="@drawable/ic_more" />
         </LinearLayout>
 
@@ -97,10 +98,18 @@
         android:paddingStart="8dp"
         android:paddingEnd="8dp">
 
-        <Button android:id="@+id/filterFolder" style="@style/ShelfFilter" />
-        <Button android:id="@+id/filterStatus" style="@style/ShelfFilter" />
+        <Button android:id="@+id/filterFolder" style="@style/ShelfFilter" android:layout_weight="1.35" />
+        <Button android:id="@+id/filterStatus" style="@style/ShelfFilter" android:layout_weight="1.1" />
         <Button android:id="@+id/filterRating" style="@style/ShelfFilter" />
-        <Button android:id="@+id/shelfSort" style="@style/ShelfFilter" android:text="@string/sort" />
+        <Button android:id="@+id/shelfSort" style="@style/ShelfFilter" android:layout_weight="0.75" android:text="@string/sort" />
+        <ImageButton
+            android:id="@+id/clearFilters"
+            style="@style/BarButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/sh_clear_filters"
+            android:src="@drawable/ic_filter_clear"
+            android:tint="@color/brand" />
     </LinearLayout>
 
     <FrameLayout

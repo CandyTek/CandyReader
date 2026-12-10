@@ -2,8 +2,10 @@ package com.rc.novelreader.shelf;
 
 import android.app.AlertDialog;
 import android.app.Fragment;
+import android.app.FragmentManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.TextUtils;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
@@ -12,37 +14,74 @@ import com.rc.novelreader.data.LocalBooks.PdfMode;
 import com.rc.novelreader.data.PdfText;
 import com.rc.novelreader.reader.ReaderActivity;
 
-/** Keeps the import and its pending mode choice across shelf rotations. */
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** Imports one file at a time and retains the queue and PDF choice across shelf rotations. */
 public final class BookImport extends Fragment {
-    private PdfMode mode;
+    private static final String TAG = "bookImport";
+    private ArrayList<Uri> files;
+    private final ArrayList<String> failures = new ArrayList<>();
+    private int index, skipped;
+    private PdfMode mode = PdfMode.ASK, batchPdfMode = PdfMode.ASK;
+    private String batchId, name = "", error;
     private long result;
-    private String error;
     private boolean running;
     private AlertDialog dialog;
 
-    static void start(ShelfActivity shelf, Uri uri) {
-        BookImport task = new BookImport();
+    static void start(ShelfActivity shelf, List<Uri> selected) {
+        FragmentManager manager = shelf.getFragmentManager();
+        manager.executePendingTransactions();
+        BookImport task = (BookImport) manager.findFragmentByTag(TAG);
+        if (task != null && task.index < task.files.size()) {
+            task.files.addAll(selected);
+            return;
+        }
+        BookImport next = new BookImport();
         Bundle args = new Bundle();
-        args.putParcelable("uri", uri);
-        task.setArguments(args);
-        shelf.getFragmentManager().beginTransaction().add(task, null).commit();
+        args.putParcelableArrayList("files", new ArrayList<>(selected));
+        args.putString("batch", UUID.randomUUID().toString());
+        next.setArguments(args);
+        manager.beginTransaction().add(next, TAG).commit();
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         setRetainInstance(true);
-        mode = state == null ? PdfMode.ASK : PdfMode.valueOf(state.getString("mode"));
+        files = (state != null && state.containsKey("files") ? state : getArguments()).getParcelableArrayList("files");
+        if (files == null) {
+            // A shelf restored after an upgrade may still have the previous single-file arguments.
+            files = new ArrayList<>();
+            files.add(getArguments().getParcelable("uri"));
+        } else files = new ArrayList<>(files);
+        batchId = getArguments().getString("batch");
         if (state != null) {
+            batchId = state.getString("batch", batchId);
+            index = state.getInt("index");
+            skipped = state.getInt("skipped");
+            mode = PdfMode.valueOf(state.getString("mode", "ASK"));
+            batchPdfMode = PdfMode.valueOf(state.getString("batchMode", "ASK"));
             result = state.getLong("result");
+            name = state.getString("name", "");
             error = state.getString("error");
+            if (state.containsKey("failures")) failures.addAll(state.getStringArrayList("failures"));
         }
-        if (result == 0 && error == null) load(mode);
+        if (batchId == null) batchId = UUID.randomUUID().toString();
+        if (index < files.size() && result == 0 && error == null) load(mode);
     }
 
     @Override public void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        out.putParcelableArrayList("files", new ArrayList<>(files));
+        out.putString("batch", batchId);
+        out.putInt("index", index);
+        out.putInt("skipped", skipped);
+        out.putStringArrayList("failures", new ArrayList<>(failures));
         out.putString("mode", mode.name());
+        out.putString("batchMode", batchPdfMode.name());
         out.putLong("result", result);
+        out.putString("name", name);
         out.putString("error", error);
     }
 
@@ -62,20 +101,32 @@ public final class BookImport extends Fragment {
         running = true;
         error = null;
         result = 0;
-        Uri uri = getArguments().getParcelable("uri");
-        if (isResumed()) ((ShelfActivity) getActivity()).showImportProgress(true);
+        Uri uri = files.get(index);
+        String importId = batchId + ":" + index;
+        progress(null);
         App.IO.execute(() -> {
+            String filename = LocalBooks.displayName(App.I, uri);
+            App.MAIN.post(() -> {
+                name = filename;
+                progress(null);
+            });
             try {
-                long id = LocalBooks.importFile(App.I, uri, selected, (page, total) ->
-                        App.MAIN.post(() -> {
-                            if (running && isResumed()) ((ShelfActivity) getActivity()).showImportPage(page, total);
-                        }));
+                long id = LocalBooks.importFile(App.I, uri, filename, importId, selected, (page, total) ->
+                        App.MAIN.post(() -> progress(App.I.getString(R.string.pdf_converting_page, page, total))));
                 App.MAIN.post(() -> complete(id, null));
             } catch (Exception | OutOfMemoryError e) {
                 String message = e.getMessage() == null ? e.toString() : e.getMessage();
                 App.MAIN.post(() -> complete(-1, message));
             }
         });
+    }
+
+    private void progress(String page) {
+        if (!isResumed() || !running) return;
+        String text = files.size() > 1 ? getString(R.string.sh_import_progress, index + 1, files.size())
+                : getString(R.string.sh_importing);
+        if (!name.isEmpty()) text += " · " + name;
+        ((ShelfActivity) getActivity()).showImportProgress(page == null ? text : text + "\n" + page);
     }
 
     private void complete(long id, String message) {
@@ -86,27 +137,68 @@ public final class BookImport extends Fragment {
     }
 
     private void update() {
-        ShelfActivity shelf = (ShelfActivity) getActivity();
-        shelf.showImportProgress(running);
-        if (running) return;
-        if (result == LocalBooks.CHOOSE_PDF_MODE || (error != null && mode == PdfMode.TEXT)) {
-            AlertDialog.Builder choice = new AlertDialog.Builder(shelf).setTitle(R.string.pdf_import_mode)
-                    .setNegativeButton(R.string.cancel, (d, w) -> finish())
-                    .setOnCancelListener(d -> finish());
-            if (error != null || !PdfText.supported()) {
-                choice.setMessage(error != null ? getString(R.string.sh_import_failed, error)
-                        : getString(R.string.pdf_text_unavailable))
-                        .setPositiveButton(R.string.pdf_import_original, (d, w) -> load(PdfMode.ORIGINAL));
-            } else {
-                String[] items = {getString(R.string.pdf_import_original), getString(R.string.pdf_import_text)};
-                choice.setItems(items, (d, w) -> load(w == 0 ? PdfMode.ORIGINAL : PdfMode.TEXT));
-            }
-            dialog = choice.show();
+        if (running) {
+            progress(null);
             return;
         }
-        finish();
-        if (error == null) ReaderActivity.start(shelf, result, -1);
-        else App.toast(getString(R.string.sh_import_failed, error));
+        ShelfActivity shelf = (ShelfActivity) getActivity();
+        shelf.showImportProgress(null);
+        if (index == files.size()) {
+            String summary = getString(R.string.sh_import_summary, index - skipped - failures.size(), failures.size(), skipped);
+            if (failures.isEmpty()) {
+                App.toast(summary);
+                finish();
+            } else {
+                dialog = new AlertDialog.Builder(shelf).setTitle(summary).setMessage(TextUtils.join("\n\n", failures))
+                        .setPositiveButton(R.string.ok, (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
+            }
+        } else if (result == LocalBooks.CHOOSE_PDF_MODE && batchPdfMode != PdfMode.ASK) {
+            load(batchPdfMode);
+        } else if (result == LocalBooks.CHOOSE_PDF_MODE || (error != null && mode == PdfMode.TEXT)) {
+            choosePdfMode(shelf);
+        } else if (files.size() == 1) {
+            finish();
+            if (error == null) ReaderActivity.start(shelf, result, -1);
+            else App.toast(getString(R.string.sh_import_failed, error));
+        } else advance();
+    }
+
+    private void choosePdfMode(ShelfActivity shelf) {
+        boolean batch = files.size() > 1;
+        AlertDialog.Builder choice = new AlertDialog.Builder(shelf)
+                .setTitle(error == null && batch ? R.string.sh_batch_pdf_mode : R.string.pdf_import_mode)
+                .setNegativeButton(batch ? R.string.sh_skip_file : R.string.cancel, (d, w) -> skip())
+                .setOnCancelListener(d -> skip());
+        if (error != null || !PdfText.supported()) {
+            String reason = error == null ? getString(R.string.pdf_text_unavailable) : getString(R.string.sh_import_failed, error);
+            choice.setMessage(name + "\n" + reason)
+                    .setPositiveButton(R.string.pdf_import_original, (d, w) -> choose(PdfMode.ORIGINAL));
+        } else {
+            String[] items = {getString(R.string.pdf_import_original), getString(R.string.pdf_import_text)};
+            choice.setItems(items, (d, w) -> choose(w == 0 ? PdfMode.ORIGINAL : PdfMode.TEXT));
+        }
+        dialog = choice.show();
+    }
+
+    private void choose(PdfMode choice) {
+        if (files.size() > 1 && error == null) batchPdfMode = choice;
+        load(choice);
+    }
+
+    private void skip() {
+        if (files.size() == 1) finish();
+        else {
+            if (error == null) skipped++;
+            advance();
+        }
+    }
+
+    private void advance() {
+        if (error != null) failures.add(name + "\n" + error);
+        index++;
+        name = "";
+        if (index < files.size()) load(PdfMode.ASK);
+        else update();
     }
 
     private void finish() {

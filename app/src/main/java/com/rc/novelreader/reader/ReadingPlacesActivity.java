@@ -5,13 +5,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.os.Bundle;
-import android.view.Gravity;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CursorAdapter;
-import android.widget.FrameLayout;
 import android.widget.ListView;
+import android.widget.SearchView;
 import android.widget.TextView;
 
 import com.rc.novelreader.App;
@@ -27,6 +26,10 @@ abstract class ReadingPlacesActivity extends Activity {
     private CursorAdapter adapter;
     private final DateFormat date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM);
     private long book;
+    private SearchView search;
+    private TextView empty;
+    private int queryVersion;
+    private final Runnable runQuery = this::reload;
 
     abstract boolean history();
 
@@ -34,14 +37,9 @@ abstract class ReadingPlacesActivity extends Activity {
         super.onCreate(state);
         book = getIntent().getLongExtra("book", 0);
         if (getActionBar() != null) getActionBar().setDisplayHomeAsUpEnabled(true);
-        FrameLayout root = new FrameLayout(this);
-        TextView empty = new TextView(this);
-        empty.setGravity(Gravity.CENTER);
-        empty.setText(history() ? R.string.reading_history_empty : R.string.bookmarks_empty);
-        ListView list = new ListView(this);
-        list.setId(android.R.id.list);
-        root.addView(list);
-        root.addView(empty);
+        setContentView(R.layout.activity_reading_places);
+        empty = findViewById(android.R.id.empty);
+        ListView list = findViewById(android.R.id.list);
         list.setEmptyView(empty);
         adapter = new CursorAdapter(this, null, 0) {
             @Override public View newView(Context context, Cursor c, ViewGroup parent) {
@@ -73,7 +71,21 @@ abstract class ReadingPlacesActivity extends Activity {
             }
             return true;
         });
-        setContentView(root);
+        search = findViewById(R.id.placeSearch);
+        if (state != null) search.setQuery(state.getString("query", ""), false);
+        search.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
+            @Override public boolean onQueryTextChange(String text) {
+                queryVersion++;
+                App.MAIN.removeCallbacks(runQuery);
+                App.MAIN.postDelayed(runQuery, 150);
+                return true;
+            }
+            @Override public boolean onQueryTextSubmit(String text) {
+                reload();
+                search.clearFocus();
+                return true;
+            }
+        });
     }
 
     private void open(Cursor c) {
@@ -93,11 +105,39 @@ abstract class ReadingPlacesActivity extends Activity {
         }
     }
 
-    private void reload() {
-        adapter.changeCursor(ReadingPlaces.list(history(), book));
+    long[] timeRange() { return null; }
+
+    final void reload() {
+        App.MAIN.removeCallbacks(runQuery);
+        final int version = ++queryVersion;
+        String query = search.getQuery().toString().trim();
+        long[] range = timeRange();
+        App.IO.execute(() -> {
+            Cursor cursor = ReadingPlaces.list(history(), book, query, range == null ? 0 : range[0], range == null ? 0 : range[1]);
+            cursor.getCount(); // Fill the cursor window before giving the list to the UI.
+            App.MAIN.post(() -> {
+                if (version != queryVersion || isDestroyed() || isFinishing()) {
+                    cursor.close();
+                    return;
+                }
+                empty.setText(!query.isEmpty() || range != null ? R.string.place_no_matches
+                        : history() ? R.string.reading_history_empty : R.string.bookmarks_empty);
+                adapter.changeCursor(cursor);
+            });
+        });
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("query", search.getQuery().toString());
     }
 
     @Override protected void onResume() { super.onResume(); reload(); }
+    @Override protected void onPause() {
+        App.MAIN.removeCallbacks(runQuery);
+        queryVersion++;
+        super.onPause();
+    }
     @Override protected void onDestroy() { adapter.changeCursor(null); super.onDestroy(); }
     @Override public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() != android.R.id.home) return super.onOptionsItemSelected(item);

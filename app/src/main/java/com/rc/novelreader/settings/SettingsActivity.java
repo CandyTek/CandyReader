@@ -6,8 +6,8 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.preference.ListPreference;
 import android.preference.Preference;
-import android.preference.PreferenceCategory;
 import android.preference.PreferenceFragment;
+import android.preference.PreferenceScreen;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.MenuItem;
@@ -27,7 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @SuppressWarnings("deprecation")
-public class SettingsActivity extends Activity {
+public class SettingsActivity extends Activity implements PreferenceFragment.OnPreferenceStartFragmentCallback {
     public static final String DEFAULT_AD_LIST = "https://anti-ad.net/domains.txt";
 
     @Override
@@ -41,7 +41,18 @@ public class SettingsActivity extends Activity {
 
     @Override
     public boolean onOptionsItemSelected(MenuItem item) {
-        if (item.getItemId() == android.R.id.home) finish();
+        if (item.getItemId() != android.R.id.home) return super.onOptionsItemSelected(item);
+        onBackPressed();
+        return true;
+    }
+
+    @Override
+    public boolean onPreferenceStartFragment(PreferenceFragment caller, Preference section) {
+        Prefs page = new Prefs();
+        Bundle args = new Bundle();
+        args.putString("section", section.getKey());
+        page.setArguments(args);
+        getFragmentManager().beginTransaction().replace(android.R.id.content, page).addToBackStack(null).commit();
         return true;
     }
 
@@ -58,88 +69,67 @@ public class SettingsActivity extends Activity {
             if (!App.prefs().contains("image_mode")) App.prefs().edit().putString("image_mode",
                     App.prefs().getBoolean("block_images", false) ? "none" : "all").apply();
             addPreferencesFromResource(R.xml.prefs);
-            bindPositiveNumber("reader_distance", "1");
-            bindPositiveNumber("reader_interval", "60");
-            ListPreference opening = new ListPreference(getActivity());
-            opening.setKey(BookOpening.STYLE_KEY);
-            opening.setTitle(R.string.book_opening_style);
-            opening.setDialogTitle(R.string.book_opening_style);
-            opening.setEntries(R.array.book_opening_names);
-            opening.setEntryValues(new String[]{"dissolve", "replica180", "replica100"});
-            opening.setSummary("%s");
-            ((PreferenceCategory) findPreference("shelf_settings")).addPreference(opening);
-            opening.setValue(BookOpening.style());
-            opening.setDependency("shelf_animation");
-            findPreference("shelf_remember").setOnPreferenceChangeListener((p, value) -> {
-                if (Boolean.FALSE.equals(value)) App.prefs().edit().remove("shelf_folder")
-                        .remove("shelf_status").remove("shelf_rating").apply();
-                return true;
-            });
-            findPreference("manage_engines").setOnPreferenceClickListener(p -> {
-                startActivity(new Intent(getActivity(), SearchEnginesActivity.class));
-                return true;
-            });
-            findPreference("rules").setOnPreferenceClickListener(p -> {
-                startActivity(new Intent(getActivity(), RulesActivity.class));
-                return true;
-            });
-            findPreference("user_scripts").setOnPreferenceClickListener(p -> {
-                startActivity(new Intent(getActivity(), ScriptsActivity.class));
-                return true;
-            });
-            findPreference("clear_learned").setOnPreferenceClickListener(p -> {
-                RuleStore.clearLearned();
-                bind();
-                App.toast(getString(R.string.cleared));
-                return true;
-            });
-            findPreference("clear_browsing").setOnPreferenceClickListener(p -> {
-                BrowserActivity.clearDataDialog(getActivity(), null);
-                return true;
-            });
-            findPreference("long_press").setOnPreferenceClickListener(p -> {
-                com.rc.novelreader.browser.BarActions.configure(getActivity());
-                return true;
-            });
-            findPreference("default_browser").setOnPreferenceClickListener(p -> {
-                try {
-                    startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
-                } catch (Exception e) {
-                    App.toast(getString(R.string.no_app_found));
+            if (getArguments() == null) {
+                PreferenceScreen index = getPreferenceScreen();
+                for (int i = 0; i < index.getPreferenceCount(); i++) {
+                    Preference section = index.getPreference(i);
+                    section.setFragment(Prefs.class.getName());
+                    section.getIcon().mutate().setTint(getActivity().getColor(R.color.brand));
                 }
-                return true;
-            });
-            findPreference("ad_list").setOnPreferenceClickListener(p -> {
-                adListDialog();
-                return true;
-            });
-            findPreference("ad_sites_off").setOnPreferenceClickListener(p -> {
-                adRulesDialog(false);
-                return true;
-            });
-            findPreference("marked_ad_pages").setOnPreferenceClickListener(p -> {
-                adRulesDialog(true);
-                return true;
-            });
-            findPreference("check_update").setOnPreferenceClickListener(p -> {
-                com.rc.novelreader.shelf.Updater.check(getActivity(), true);
-                return true;
-            });
-            findPreference("about").setOnPreferenceClickListener(p -> {
-                String version = "";
-                try {
-                    version = getActivity().getPackageManager().getPackageInfo(getActivity().getPackageName(), 0).versionName;
-                } catch (Exception ignored) {
-                }
-                new AlertDialog.Builder(getActivity()).setMessage(getString(R.string.about_text, version))
-                        .setPositiveButton(R.string.ok, null).show();
-                return true;
-            });
+                return;
+            }
+            String key = getArguments().getString("section");
+            setPreferenceScreen((PreferenceScreen) findPreference(key));
+            if ("loading_settings".equals(key)) {
+                bindPositiveNumber("reader_distance", "1");
+                bindPositiveNumber("reader_interval", "60");
+            } else if ("shelf_settings".equals(key)) {
+                ((ListPreference) findPreference(BookOpening.STYLE_KEY)).setValue(BookOpening.style());
+                findPreference("shelf_remember").setOnPreferenceChangeListener((p, value) -> {
+                    if (Boolean.FALSE.equals(value)) App.prefs().edit().remove("shelf_folder")
+                            .remove("shelf_status").remove("shelf_rating").apply();
+                    return true;
+                });
+            }
+        }
+
+        @Override public boolean onPreferenceTreeClick(PreferenceScreen screen, Preference preference) {
+            switch (preference.getKey()) {
+                case "manage_engines": startActivity(new Intent(getActivity(), SearchEnginesActivity.class)); break;
+                case "rules": startActivity(new Intent(getActivity(), RulesActivity.class)); break;
+                case "user_scripts": startActivity(new Intent(getActivity(), ScriptsActivity.class)); break;
+                case "clear_learned":
+                    RuleStore.clearLearned();
+                    bind();
+                    App.toast(getString(R.string.cleared));
+                    break;
+                case "clear_browsing": BrowserActivity.clearDataDialog(getActivity(), null); break;
+                case "long_press": com.rc.novelreader.browser.BarActions.configure(getActivity()); break;
+                case "default_browser":
+                    try {
+                        startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+                    } catch (Exception e) {
+                        App.toast(getString(R.string.no_app_found));
+                    }
+                    break;
+                case "ad_list": adListDialog(); break;
+                case "ad_sites_off": adRulesDialog(false); break;
+                case "marked_ad_pages": adRulesDialog(true); break;
+                case "check_update": com.rc.novelreader.shelf.Updater.check(getActivity(), true); break;
+                case "about":
+                    new AlertDialog.Builder(getActivity()).setMessage(getString(R.string.about_text,
+                            getString(R.string.app_name), com.rc.novelreader.BuildConfig.VERSION_NAME))
+                            .setPositiveButton(R.string.ok, null).show();
+                    break;
+                default: return super.onPreferenceTreeClick(screen, preference);
+            }
+            return true;
         }
 
         @Override
         public void onResume() {
             super.onResume();
+            getActivity().setTitle(getArguments() == null ? getString(R.string.settings) : getPreferenceScreen().getTitle());
             bind();
         }
 
@@ -160,15 +150,26 @@ public class SettingsActivity extends Activity {
         }
 
         private void bind() {
-            findPreference("manage_engines").setSummary(SearchEngines.name(getActivity()));
-            int[] c = RuleStore.counts();
-            findPreference("rules").setSummary(getString(R.string.pref_rules_sum, c[0], c[1], c[2]));
-            int[] a = AdBlocker.counts();
-            findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, a[0], a[1]));
-            findPreference("ad_sites_off").setSummary(String.valueOf(AdBlocker.sitesOff().size()));
-            findPreference("marked_ad_pages").setSummary(String.valueOf(AdBlocker.markedPages().size()));
-            String ua = App.prefs().getString("ua_custom", "");
-            findPreference("ua_custom").setSummary(ua.isEmpty() ? getString(R.string.none) : ua);
+            if (getArguments() == null) return;
+            switch (getPreferenceScreen().getKey()) {
+                case "tabs_settings":
+                    findPreference("manage_engines").setSummary(SearchEngines.name(getActivity()));
+                    break;
+                case "sniff_settings":
+                    int[] c = RuleStore.counts();
+                    findPreference("rules").setSummary(getString(R.string.pref_rules_sum, c[0], c[1], c[2]));
+                    break;
+                case "ad_settings":
+                    int[] a = AdBlocker.counts();
+                    findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, a[0], a[1]));
+                    findPreference("ad_sites_off").setSummary(String.valueOf(AdBlocker.sitesOff().size()));
+                    findPreference("marked_ad_pages").setSummary(String.valueOf(AdBlocker.markedPages().size()));
+                    break;
+                case "content_settings":
+                    String ua = App.prefs().getString("ua_custom", "");
+                    findPreference("ua_custom").setSummary(ua.isEmpty() ? getString(R.string.none) : ua);
+                    break;
+            }
         }
 
         /** Subscribes to a hosts / domain block list, downloaded on demand. */

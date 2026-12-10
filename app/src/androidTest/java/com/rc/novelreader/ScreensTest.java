@@ -6,7 +6,10 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Instrumentation;
+import android.content.ClipData;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.net.Uri;
 import android.preference.EditTextPreference;
 import android.preference.PreferenceScreen;
@@ -22,6 +25,7 @@ import com.rc.novelreader.settings.ScriptsActivity;
 import com.rc.novelreader.settings.SettingsActivity;
 import com.rc.novelreader.shelf.ShelfActivity;
 import com.rc.novelreader.testing.MiniSite;
+import com.rc.novelreader.testing.SuiteRunner;
 import com.rc.novelreader.testing.Ui;
 
 import org.junit.After;
@@ -34,13 +38,46 @@ import java.nio.charset.StandardCharsets;
 
 /** Every other screen: opens with nothing in the app and with a lot in it, and survives being turned. */
 public class ScreensTest {
+    @Test public void shelfImportsClipOnlySelectionOncePerFileAndContinuesPastErrors() throws Exception {
+        Intent selection = new Intent();
+        ClipData clip = null;
+        for (String name : new String[]{"first.txt", "damaged.epub", "first.txt", "second.txt"}) {
+            File f = new File(App.I.getCacheDir(), name);
+            try (OutputStream out = new FileOutputStream(f)) {
+                out.write(MiniSite.paragraph(1).getBytes(StandardCharsets.UTF_8));
+            }
+            Uri uri = Uri.fromFile(f);
+            if (clip == null) clip = ClipData.newRawUri("", uri);
+            else clip.addItem(new ClipData.Item(uri));
+        }
+        selection.setClipData(clip);
+        IntentFilter pick = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.addDataType("*/*");
+        ShelfActivity shelf = Ui.launch(ShelfActivity.class);
+        Instrumentation.ActivityMonitor picker = SuiteRunner.I.addMonitor(pick,
+                new Instrumentation.ActivityResult(Activity.RESULT_OK, selection), true);
+        try {
+            Ui.main(() -> shelf.findViewById(R.id.btnMenu).performClick());
+            Ui.tapText(shelf.getString(R.string.sh_import));
+            assertTrue(Ui.waitFor(5000, () -> Db.count("SELECT COUNT(*) FROM books WHERE inShelf=1") == 2));
+            Ui.tapText(shelf.getString(R.string.ok));
+            assertTrue(Ui.waitFor(3000, shelf::hasWindowFocus));
+            assertEquals(1, picker.getHits());
+        } finally {
+            SuiteRunner.I.removeMonitor(picker);
+            Ui.finish(shelf);
+            for (String name : new String[]{"first.txt", "damaged.epub", "second.txt"})
+                new File(App.I.getCacheDir(), name).delete();
+        }
+    }
+
     @Test public void preloadDistanceCanBeTypedBeyondTen() {
         App.prefs().edit().putBoolean("preload_chapters", true).commit();
         SettingsActivity settings = Ui.launch(SettingsActivity.class);
         try {
+            SettingsActivity.Prefs prefs = Ui.openSettingsPage(settings, "loading_settings");
             Ui.get(() -> {
-                SettingsActivity.Prefs prefs = (SettingsActivity.Prefs) settings.getFragmentManager()
-                        .findFragmentById(android.R.id.content);
                 EditTextPreference distance = (EditTextPreference) prefs.findPreference("reader_distance");
                 PreferenceScreen screen = prefs.getPreferenceScreen();
                 android.widget.ListAdapter items = screen.getRootAdapter();
@@ -54,6 +91,8 @@ public class ScreensTest {
                 return null;
             });
             assertTrue(Ui.waitFor(2000, () -> "25".equals(App.prefs().getString("reader_distance", ""))));
+            Ui.main(settings::onBackPressed);
+            assertTrue(Ui.waitFor(2000, () -> settings.getTitle().equals(settings.getString(R.string.settings))));
         } finally {
             Ui.finish(settings);
             App.prefs().edit().remove("reader_distance").remove("preload_chapters").commit();
@@ -119,10 +158,12 @@ public class ScreensTest {
             App.prefs().edit().putInt("shelf_rating", 1).commit();
             shelf = Ui.launch(ShelfActivity.class);
             android.widget.GridView emptyGrid = shelf.findViewById(R.id.grid);
-            android.view.View empty = shelf.findViewById(R.id.empty);
+            android.view.View clear = shelf.findViewById(R.id.clearFilters);
             assertEquals(0, (int) Ui.get(emptyGrid::getCount));
-            Ui.main(empty::performClick);
+            assertTrue(Ui.get(clear::isEnabled));
+            Ui.main(clear::performClick);
             assertEquals(4, (int) Ui.get(emptyGrid::getCount));
+            assertFalse(Ui.get(clear::isEnabled));
         } finally {
             Ui.finish(shelf);
             Db.deleteFolder(folder);

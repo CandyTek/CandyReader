@@ -9,6 +9,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /** Positions in the displayed chapter text. Only automatic bookmarks have a launch identifier. */
@@ -107,11 +109,36 @@ public final class ReadingPlaces {
 
     /** A zero book id includes all reader books, including books opened directly in the browser. */
     public static Cursor list(boolean history, long book) {
-        String where = history ? "p.kind=" + CLOSED : "p.kind IN (" + MANUAL + "," + AUTO + ")";
+        return list(history, book, "", 0, 0);
+    }
+
+    /** The upper date bound is exclusive. Zero leaves that end of the time range open. */
+    public static Cursor list(boolean history, long book, String query, long from, long until) {
+        StringBuilder where = new StringBuilder(history ? "p.kind=" + CLOSED : "p.kind IN (" + MANUAL + "," + AUTO + ")");
+        List<String> args = new ArrayList<>();
+        if (book != 0) {
+            where.append(" AND p.bookId=?");
+            args.add(String.valueOf(book));
+        }
+        if (from != 0) {
+            where.append(" AND p.time>=?");
+            args.add(String.valueOf(from));
+        }
+        if (until != 0) {
+            where.append(" AND p.time<?");
+            args.add(String.valueOf(until));
+        }
+        if (!query.isEmpty()) {
+            where.append(" AND (instr(lower(COALESCE(b.pickedTitle,b.title)),lower(?))>0"
+                    + " OR instr(lower(p.chapterTitle),lower(?))>0 OR instr(lower(p.excerpt),lower(?))>0)");
+            args.add(query);
+            args.add(query);
+            args.add(query);
+        }
         return Db.get().rawQuery("SELECT p.id AS _id,COALESCE(b.pickedTitle,b.title) AS bookTitle,COALESCE(c.idx,p.idx) AS idx,"
                 + "p.bookId,p.chapterId,p.chapterTitle,p.offset,p.kind,p.time,p.excerpt,p.session,p.id FROM reader_places p"
-                + " JOIN books b ON b.id=p.bookId LEFT JOIN chapters c ON c.id=p.chapterId AND c.bookId=p.bookId WHERE " + where + (book == 0 ? "" : " AND p.bookId=?")
-                + " ORDER BY p.time DESC,p.id DESC", book == 0 ? null : new String[]{String.valueOf(book)});
+                + " JOIN books b ON b.id=p.bookId LEFT JOIN chapters c ON c.id=p.chapterId AND c.bookId=p.bookId WHERE " + where
+                + " ORDER BY p.time DESC,p.id DESC", args.toArray(new String[0]));
     }
 
     public static void removeManual(long id) {

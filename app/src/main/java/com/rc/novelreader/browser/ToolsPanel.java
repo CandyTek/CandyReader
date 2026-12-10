@@ -88,12 +88,12 @@ final class ToolsPanel {
         divider.setBackgroundColor(activity.getColor(R.color.divider));
         panel.addView(divider, new LinearLayout.LayoutParams(-1, App.dp(1)));
         LinearLayout footer = new LinearLayout(activity);
-        footer.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        footer.addView(button(R.string.exit, () -> {
+        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        footer.addView(iconButton(R.drawable.ic_power, R.string.exit, () -> {
             dialog.dismiss();
             activity.finish();
         }));
-        footer.addView(button(R.string.tools_collapse, dialog::dismiss));
+        footer.addView(iconButton(R.drawable.ic_collapse, R.string.tools_collapse, dialog::dismiss));
         panel.addView(footer);
     }
 
@@ -209,15 +209,23 @@ final class ToolsPanel {
         return t;
     }
 
-    private void arrow(int delta) {
+    private ImageButton iconButton(int icon, int label, Runnable action) {
         ImageButton b = new ImageButton(activity);
-        b.setImageResource(delta < 0 ? R.drawable.ic_back : R.drawable.ic_forward);
-        b.setContentDescription(activity.getString(delta < 0 ? R.string.rd_zone_prev : R.string.rd_zone_next));
+        b.setLayoutParams(new LinearLayout.LayoutParams(App.dp(48), App.dp(48)));
+        b.setImageResource(icon);
+        b.setContentDescription(activity.getString(label));
+        if (android.os.Build.VERSION.SDK_INT >= 26) b.setTooltipText(b.getContentDescription());
         b.setBackgroundResource(activity.selectable());
         b.setImageTintList(ColorStateList.valueOf(activity.getColor(R.color.text_primary)));
-        b.setOnClickListener(v -> turn(delta));
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private void arrow(int delta) {
+        ImageButton b = iconButton(delta < 0 ? R.drawable.ic_back : R.drawable.ic_forward,
+                delta < 0 ? R.string.rd_zone_prev : R.string.rd_zone_next, () -> turn(delta));
         b.setEnabled(page + delta >= 0 && page + delta < pages());
         b.setAlpha(b.isEnabled() ? 1f : 0.3f);
-        header.addView(b, new LinearLayout.LayoutParams(App.dp(48), App.dp(48)));
+        header.addView(b);
     }
 }

@@ -1,11 +1,11 @@
-# OnlineNovelReader · 小说嗅探阅读器
+# 糖果阅读
 
 | | | |
 |:---:|:---:|:---:|
 | ![reader](img/reader.webp) | ![reading-settings](img/reading-settings.webp) | ![night-mode](img/night-mode.webp) |
 | ![bookshelf](img/bookshelf.webp) | ![browser](img/browser.webp) | ![browser-tools](img/browser-tools.webp) |
 
-An Android browser that recognises novel pages on any site, strips the ads and clutter, and turns
+Candy Reader is an Android browser that recognises novel pages on any site, strips the ads and clutter, and turns
 them into a native reading experience with a bookshelf and whole-book caching.
 
 - Package `com.rc.novelreader`, min SDK 23, target SDK 34, plain Java + framework views.
@@ -84,12 +84,12 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
 - **Library** (`LibraryActivity`) - bookmarks (edit, import/export as a standard bookmarks HTML file), history,
   downloads (system download manager: progress, open, delete) and saved offline pages, all searchable.
 - **Long-press actions** - holding any of the five bottom buttons or the reload button runs an action of your
-  choice (Settings > "Long-press actions of the buttons"): tabs, navigation, lists, page switches, and the
+  choice (Settings > Browser controls > "Long-press actions of the buttons"): tabs, navigation, lists, page switches, and the
   novel actions (bookshelf, reading mode, detect novel, continue the book read last). Defaults: Back closes
   the tab, Forward opens the history, Home opens the bookshelf, Tabs opens a new tab.
 - **Tools panel** - swipe or use the arrows to browse pages of five columns and two rows. Settings also offers
   a single scrollable five-column grid. Choose **Customize panel**, tap two icons to swap positions, then
-  save. Both layouts use this order. Exit and Collapse sit below the tools. Closing all tabs in the tab
+  save. Both layouts use this order. The power icon exits the browser and the down chevron collapses the panel. Closing all tabs in the tab
   switcher asks for confirmation.
 - The menu shows a phone or a monitor for the current tab's user agent. The address bar marks a saved offline
   archive with a disk and a local HTML document with a file icon. A file manager can open an HTML document
@@ -100,13 +100,14 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
 - **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
   resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
-- **Settings** - default search engine and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
+- **Settings** opens a category index. Each category has its own page. Browser options include the
+  default search engine and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
   user scripts (`UserScripts`: Greasemonkey-style header, `@match` patterns, no `GM_*` API).
 
 `AdBlocker` works in three layers:
 
 1. **Network** - requests to hosts in `assets/adhosts.txt` (suffix match), to hosts of an optional subscribed
-   list (hosts file, domain list or the domain rules of an Adblock list; Settings > Block list subscription)
+   list (hosts file, domain list or the domain rules of an Adblock list; Settings > Ad blocking > Block list subscription)
    and ad-looking third-party URLs are answered with an empty response.
 2. **Strict mode on novel sites** - once the sniffer has recognised a host as a novel site,
    third-party scripts and frames are blocked there too, script-initiated cross-site redirects are
@@ -248,9 +249,11 @@ Behind "More" in the reading menu:
   endpoint): chapter summary, "the story so far", questions answered only from what you have read, explaining
   and translating a selection.
 
-On the shelf menu: **import a book** from a TXT (UTF-8, UTF-16, GBK) or EPUB, DOCX or PDF file, and **backup and restore**
-(one zip with the shelf, progress, settings, notes, statistics and word list, optionally the cached text; to a
-file or to a WebDAV folder when you press the button).
+Choose **Import local books** in the shelf menu to select one or more TXT (UTF-8, UTF-16, GBK), EPUB, DOCX or PDF files.
+A single imported book opens immediately. A batch stays on the shelf and reports any skipped or failed files.
+The first PDF in a batch lets you choose the reading mode for the remaining PDFs.
+**Backup and restore** saves the shelf, progress, settings, notes, statistics and word list in one zip.
+You can include cached text and save to a file or a WebDAV folder.
 
 When importing a PDF, choose its original pages or convert it into a text book for the native reader.
 Text mode uses the system PDF text layer where available. On older Android versions and for pages
@@ -270,7 +273,8 @@ bookmarked. Browser history can group consecutive visits to a site, with a tap t
 
 Long-press a book to mark it as finished, rate it from one to five stars, clear its rating, or move it to a
 folder. The three controls above the covers filter by folder, reading status and rating together. The shelf
-remembers these choices. Manage folders from the shelf menu to create, rename or delete them. Deleting a
+remembers these choices. The small icon beside Sort clears the active filters. Open the folder filter
+and choose **Manage folders** to create, rename or delete them. Deleting a
 folder returns its books to Unfiled and preserves their reading progress.
 
 When you visit a novel’s profile in a regular browser tab, the browser can correct the title, author,
@@ -283,22 +287,23 @@ in that sheet to pick its replacement on the page. The browser marks books alrea
 Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
 the discovered profile, or the current reading chapter when the book has no known profile.
 
-The shelf menu opens reader bookmarks, update checks and the cache queue. Sort sits alongside the three filters. The shelf settings control remembering filters and the cover-opening animation. The cover opens to 100° by default. Readers can also choose a 180° turn or a dissolve. Both hinged animations move the spine in a straight line to the left edge while the cover turns. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
+The shelf menu opens reader bookmarks, reading history and the cache queue. The shelf settings control remembering filters and the cover-opening animation. The cover opens to 100° by default. Readers can also choose a 180° turn or a dissolve. Both hinged animations move the spine in a straight line to the left edge while the cover turns. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
 each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
 Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
-each book closure. Tap a bookmark or a history entry to return to its chapter and text offset.
+each book closure. Both lists support searching book titles, chapter titles and saved excerpts.
+Filter history to today, the last 7 or 30 days, or an inclusive date range. Tap an entry to return to its chapter and text offset.
 
 `ShelfActivity` is the home screen: cover grid (as many columns as the width holds, three on a phone), search box into the browser, sort orders, pinning,
-update checks (manual; automatic every 2 hours only if switched on) with "N new" badges, per-book cache /
+optional automatic update checks at most once every 2 hours with "N new" badges, per-book cache /
 clear cache / TXT export / remove. `DownloadService` caches chapters in a foreground service
 in reading order, following next-chapter links beyond the cached tail. Slow mode spaces requests by a user-selected interval. The cache queue shows progress and supports cancellation. PDFs imported in original-page mode retain scans and reopen at the saved page. Chapter text is stored as files,
 everything else in SQLite (`data/Db`).
-With Settings > Reading > "Continue reading on start" (off by default) starting the app opens the book read
+With Settings > Bookshelf and startup > "Continue reading on start" (off by default) starting the app opens the book read
 last instead of the shelf; Back from it leads to the shelf as usual. Leaving a book that is not on the shelf asks whether to add it; "Do not ask again" keeps the answer given, and the setting next to it changes it back.
 
 ## Custom site rules
 
-Settings > Site rules takes a JSON array. Selector syntax is jsoup CSS, optionally followed by
+Settings > Novel sniffing > Site rules takes a JSON array. Selector syntax is jsoup CSS, optionally followed by
 `@attr` to read an attribute:
 
 ```json
@@ -377,7 +382,9 @@ Choose a build with `./gradlew.bat :app:assembleRelease` and one of these option
 
 `gradle.properties` currently selects Tesseract. The Chinese switch takes precedence. Each OCR
 build bundles one engine and its model for first use offline. Both display the original image
-when recognition is uncertain. The Chinese build includes the model and prebuilt CPU library
+when recognition is uncertain. For a fresh checkout, generate the Git-ignored
+`app/src/chineseOcr/assets/chinese-ocr/recognizer.bin` from the model and conversion command
+in `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt`. The Chinese build includes the model and prebuilt CPU library
 for all four Android ABIs. To rebuild the JNI library from source, unpack the ncnn 20261020
 archive identified in `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt` and pass
 `-PncnnSourceDir=<folder>` with Android NDK 27.0.12077973 and CMake 3.22.1 installed.
@@ -410,7 +417,7 @@ No site is special-cased: built-in rules match page templates by structure only,
 
 Novel sites often count requests per IP, so by default the app only requests what you ask for: the page you
 browse, the chapter you turn to, a contents page you refresh. Everything else is a switch under
-Settings > "Optional requests to novel sites", off by default: automatic shelf update checks, the check for
+Settings > Chapter loading, off by default: automatic shelf update checks, the check for
 new chapters at the last page, and preloading neighbouring chapters. On book pages the browser recognises
 the Start reading button and saves its first chapter address. The reader discovers further chapters as
 it follows the book. A manual contents refresh remains available. Covers reuse images already displayed

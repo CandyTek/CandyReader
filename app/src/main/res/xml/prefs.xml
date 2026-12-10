@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
-    <PreferenceCategory android:key="shelf_settings" android:title="@string/bookshelf">
+    <PreferenceScreen android:key="shelf_settings" android:title="@string/pref_page_shelf"
+        android:summary="@string/pref_page_shelf_hint" android:icon="@drawable/ic_book">
         <SwitchPreference android:key="shelf_remember" android:title="@string/shelf_remember" android:defaultValue="true" />
         <SwitchPreference android:key="shelf_animation" android:title="@string/shelf_animation" android:defaultValue="true" />
-    </PreferenceCategory>
-    <PreferenceCategory android:title="@string/pref_cat_reading">
+        <ListPreference android:key="debug_book_opening" android:dependency="shelf_animation"
+            android:title="@string/book_opening_style" android:defaultValue="replica100" android:summary="%s"
+            android:entries="@array/book_opening_names" android:entryValues="@array/book_opening_values" />
         <SwitchPreference android:key="launch_browser" android:defaultValue="false"
             android:disableDependentsState="true" android:title="@string/launch_browser"
             android:summaryOff="@string/bookshelf" android:summaryOn="@string/pref_cat_browser" />
@@ -21,27 +23,52 @@
             android:key="leave_unshelved"
             android:summary="%s"
             android:title="@string/pref_leave_unshelved" />
-    </PreferenceCategory>
-    <PreferenceCategory android:title="@string/pref_cat_browser">
+    </PreferenceScreen>
+    <PreferenceScreen android:key="loading_settings" android:title="@string/pref_page_loading"
+        android:summary="@string/pref_page_loading_hint" android:icon="@drawable/ic_download">
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="auto_check_updates"
+            android:summary="@string/pref_auto_check_sum"
+            android:title="@string/pref_auto_check" />
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="check_at_end"
+            android:summary="@string/pref_check_end_sum"
+            android:title="@string/pref_check_end" />
+        <SwitchPreference
+            android:defaultValue="true"
+            android:key="auto_retry"
+            android:summary="@string/pref_auto_retry_sum"
+            android:title="@string/pref_auto_retry" />
+        <SwitchPreference
+            android:defaultValue="false"
+            android:key="preload_chapters"
+            android:summary="@string/pref_preload_sum"
+            android:title="@string/pref_preload" />
+        <EditTextPreference android:key="reader_distance" android:defaultValue="1" android:dependency="preload_chapters"
+            android:title="@string/reader_distance" android:inputType="number" android:singleLine="true" />
+        <EditTextPreference android:key="reader_interval" android:defaultValue="60"
+            android:title="@string/reader_interval" android:inputType="number" android:singleLine="true" />
+    </PreferenceScreen>
+    <PreferenceScreen android:key="controls_settings" android:title="@string/pref_page_controls"
+        android:summary="@string/pref_page_controls_hint" android:icon="@drawable/ic_globe">
         <ListPreference android:key="tools_layout" android:title="@string/tools_layout"
             android:defaultValue="paged" android:summary="%s"
             android:entries="@array/tools_layout_names" android:entryValues="@array/tools_layout_values" />
         <SwitchPreference android:key="edge_back" android:title="@string/edge_back" android:defaultValue="false" />
-        <SwitchPreference android:key="strict_navigation" android:title="@string/strict_navigation" android:defaultValue="false" />
-        <SwitchPreference android:key="strict_click" android:title="@string/strict_click" android:summary="@string/strict_click_summary" android:defaultValue="false" />
-        <SwitchPreference android:key="mute_ad_toasts" android:title="@string/mute_ad_toasts" android:defaultValue="false" />
         <SwitchPreference android:key="pull_refresh" android:title="@string/pull_refresh" android:defaultValue="false" />
-        <SwitchPreference android:key="last_tab_to_shelf" android:title="@string/last_tab_to_shelf" android:defaultValue="false" />
-        <SwitchPreference android:key="page_colors" android:title="@string/page_colors" android:defaultValue="false" />
-        <SwitchPreference android:key="frequent_page_colors" android:title="@string/frequent_page_colors" android:defaultValue="false" android:dependency="page_colors" />
         <SwitchPreference android:key="web_blank_turn" android:title="@string/web_blank_turn" android:defaultValue="false" />
         <SwitchPreference android:key="web_volume_turn" android:title="@string/web_volume_turn" android:defaultValue="false" />
         <SwitchPreference android:key="web_float_turn" android:title="@string/web_float_turn" android:defaultValue="false" />
         <SwitchPreference android:key="web_float_snap" android:title="@string/web_float_snap" android:defaultValue="true" android:dependency="web_float_turn" />
         <ListPreference android:key="web_turn_percent" android:title="@string/web_turn_percent" android:defaultValue="90"
             android:summary="%s" android:entries="@array/web_turn_names" android:entryValues="@array/web_turn_values" />
-        <SwitchPreference android:key="hide_sniff_buttons" android:title="@string/hide_sniff_buttons"
-            android:summary="@string/hide_sniff_help" android:defaultValue="false" />
+        <Preference android:key="long_press" android:summary="@string/pref_long_press_sum" android:title="@string/pref_long_press" />
+        <Preference android:key="default_browser" android:title="@string/pref_default_browser" />
+    </PreferenceScreen>
+    <PreferenceScreen android:key="tabs_settings" android:title="@string/pref_page_tabs"
+        android:summary="@string/pref_page_tabs_hint" android:icon="@drawable/ic_search">
         <Preference
             android:key="manage_engines"
             android:title="@string/pref_search_engine" />
@@ -73,15 +100,12 @@
             android:key="new_window_same_tab"
             android:summary="@string/pref_same_tab_sum"
             android:title="@string/pref_same_tab" />
-        <Preference
-            android:key="long_press"
-            android:summary="@string/pref_long_press_sum"
-            android:title="@string/pref_long_press" />
-        <Preference
-            android:key="default_browser"
-            android:title="@string/pref_default_browser" />
-    </PreferenceCategory>
-    <PreferenceCategory android:title="@string/pref_cat_content">
+        <SwitchPreference android:key="last_tab_to_shelf" android:title="@string/last_tab_to_shelf" android:defaultValue="false" />
+    </PreferenceScreen>
+    <PreferenceScreen android:key="content_settings" android:title="@string/pref_cat_content"
+        android:summary="@string/pref_page_content_hint" android:icon="@drawable/ic_image">
+        <SwitchPreference android:key="page_colors" android:title="@string/page_colors" android:defaultValue="false" />
+        <SwitchPreference android:key="frequent_page_colors" android:title="@string/frequent_page_colors" android:defaultValue="false" android:dependency="page_colors" />
         <ListPreference
             android:defaultValue="default"
             android:entries="@array/ua_names"
@@ -109,8 +133,9 @@
             android:key="user_scripts"
             android:summary="@string/pref_scripts_sum"
             android:title="@string/user_scripts" />
-    </PreferenceCategory>
-    <PreferenceCategory android:title="@string/pref_cat_privacy">
+    </PreferenceScreen>
+    <PreferenceScreen android:key="privacy_settings" android:title="@string/pref_cat_privacy"
+        android:summary="@string/pref_page_privacy_hint" android:icon="@drawable/ic_lock">
         <SwitchPreference
             android:defaultValue="true"
             android:key="cookies"
@@ -144,8 +169,9 @@
             android:key="clear_browsing"
             android:summary="@string/pref_clear_browsing_sum"
             android:title="@string/pref_clear_browsing" />
-    </PreferenceCategory>
-    <PreferenceCategory android:title="@string/pref_cat_adblock">
+    </PreferenceScreen>
+    <PreferenceScreen android:key="ad_settings" android:title="@string/pref_cat_adblock"
+        android:summary="@string/pref_page_ad_hint" android:icon="@drawable/ic_shield">
         <SwitchPreference
             android:defaultValue="true"
             android:key="adblock"
@@ -173,48 +199,28 @@
         <SwitchPreference android:key="block_popups" android:title="@string/block_popups" android:defaultValue="false"
             android:dependency="adblock" android:summary="@string/block_popups_help" />
         <Preference android:key="marked_ad_pages" android:title="@string/marked_ad_pages" />
-    </PreferenceCategory>
-    <PreferenceCategory android:title="@string/pref_cat_sniff">
+        <SwitchPreference android:key="strict_navigation" android:title="@string/strict_navigation" android:defaultValue="false" />
+        <SwitchPreference android:key="strict_click" android:title="@string/strict_click" android:summary="@string/strict_click_summary" android:defaultValue="false" />
+        <SwitchPreference android:key="mute_ad_toasts" android:title="@string/mute_ad_toasts" android:defaultValue="false" />
+    </PreferenceScreen>
+    <PreferenceScreen android:key="sniff_settings" android:title="@string/pref_cat_sniff"
+        android:summary="@string/pref_page_sniff_hint" android:icon="@drawable/ic_book_checked">
         <SwitchPreference
             android:defaultValue="true"
             android:key="auto_sniff"
             android:summary="@string/pref_auto_sniff_sum"
             android:title="@string/pref_auto_sniff" />
+        <SwitchPreference android:key="hide_sniff_buttons" android:title="@string/hide_sniff_buttons"
+            android:summary="@string/hide_sniff_help" android:defaultValue="false" />
         <Preference
             android:key="rules"
             android:title="@string/pref_rules" />
         <Preference
             android:key="clear_learned"
             android:title="@string/pref_clear_learned" />
-    </PreferenceCategory>
-    <!-- Requests the reader could do without. Every switch here must default to off (see AGENTS.md). -->
-    <PreferenceCategory android:title="@string/pref_cat_extra">
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="auto_check_updates"
-            android:summary="@string/pref_auto_check_sum"
-            android:title="@string/pref_auto_check" />
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="check_at_end"
-            android:summary="@string/pref_check_end_sum"
-            android:title="@string/pref_check_end" />
-        <SwitchPreference
-            android:defaultValue="true"
-            android:key="auto_retry"
-            android:summary="@string/pref_auto_retry_sum"
-            android:title="@string/pref_auto_retry" />
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="preload_chapters"
-            android:summary="@string/pref_preload_sum"
-            android:title="@string/pref_preload" />
-        <EditTextPreference android:key="reader_distance" android:defaultValue="1" android:dependency="preload_chapters"
-            android:title="@string/reader_distance" android:inputType="number" android:singleLine="true" />
-        <EditTextPreference android:key="reader_interval" android:defaultValue="60"
-            android:title="@string/reader_interval" android:inputType="number" android:singleLine="true" />
-    </PreferenceCategory>
-    <PreferenceCategory android:title="@string/pref_cat_data">
+    </PreferenceScreen>
+    <PreferenceScreen android:key="about_settings" android:title="@string/pref_page_about"
+        android:summary="@string/pref_page_about_hint" android:icon="@drawable/ic_info">
         <SwitchPreference
             android:defaultValue="true"
             android:key="app_update"
@@ -226,5 +232,5 @@
         <Preference
             android:key="about"
             android:title="@string/pref_about" />
-    </PreferenceCategory>
+    </PreferenceScreen>
 </PreferenceScreen>

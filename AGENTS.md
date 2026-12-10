@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Working notes for coding agents on **Novel Sniffer** (小说嗅探阅读器): an Android browser that recognises novel
+Working notes for coding agents on **Candy Reader** (糖果阅读), an Android browser that recognises novel
 pages on arbitrary sites, strips ads, and reads them in a native reader with a bookshelf and whole-book caching.
 `README.md` describes the product and architecture for humans; this file is about how to change it safely.
 
@@ -663,7 +663,7 @@ not block the domain (covered by `BrowserLogicTest`).
 
 | Key | What it gates | Without it |
 |---|---|---|
-| `auto_check_updates` | shelf re-reads every contents page on resume (2 h interval) | refresh button on the shelf |
+| `auto_check_updates` | shelf re-reads contents pages on resume (2 h interval) | manual contents refresh in the reader |
 | `check_at_end` | reader re-reads the contents page at the last page | Refresh chip in the contents drawer |
 | `preload_chapters` | Fetch one chapter per interval within `reader_distance` on each side | Fetch on a page turn. Cached neighbours still load locally. |
 | `search_suggest` | completions from the search engine | local history/bookmark suggestions |
