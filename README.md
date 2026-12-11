@@ -105,7 +105,13 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
 - **Settings** opens a category index. Each category has its own page. Browser options include the
   default search engine and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
-  user scripts (`UserScripts`: Greasemonkey-style header, `@match` patterns, no `GM_*` API).
+  and user scripts. In **User scripts**, paste JavaScript or import a UTF-8 script file up to 1 MiB.
+  Review its name, included and excluded pages, and automatic-run switch before saving.
+- **Run JavaScript** in the tools menu opens matching saved scripts or a temporary editor for the current
+  HTTP(S) page. Use `return document.title;` to display a synchronous result. Edits in this runner last
+  until the dialog closes. Automatic scripts run individually after page load. The manager reads
+  `@name`, `@match`, `@include`, `@exclude` and `@exclude-match` from userscript headers. Scripts use
+  the page's JavaScript environment and require JavaScript to be enabled for the site.
 
 `AdBlocker` works in three layers:
 

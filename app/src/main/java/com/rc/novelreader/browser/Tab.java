@@ -134,6 +134,23 @@ final class Tab {
     int sniffSeq;
     /** Counts page loads: what was started for an earlier page gives up. */
     int pageSeq;
+    private int scriptsDocument = -1;
+
+    boolean scriptPage(String address, int document) {
+        return web != null && documentVisible && document == pageSeq && address != null
+                && (address.startsWith("http://") || address.startsWith("https://"))
+                && address.equals(web.getUrl()) && web.getSettings().getJavaScriptEnabled();
+    }
+
+    void runScript(String address, int document, String code, ValueCallback<String> callback) {
+        if (!scriptPage(address, document)) return;
+        String body = "(function(){\n" + code + "\n}).call(window)";
+        String action = callback == null ? body + ";" :
+                "var v=" + body + ";if(v===undefined)return ['ok'];"
+                + "var s=typeof v==='object'?JSON.stringify(v,null,2):String(v);return ['ok',String(s).slice(0,16000)];";
+        web.evaluateJavascript("(function(){if(location.href!==" + org.json.JSONObject.quote(address)
+                + ")return;try{" + action + "}catch(e){console.error('userscript',e);return ['error',String(e).slice(0,16000)]}})()", callback);
+    }
     /** The reading-mode button asked for this look: a novel found by it is opened at once. */
     private boolean readAfterSniff;
     PageResult sniffed;
@@ -711,8 +728,12 @@ final class Tab {
                 return;
             }
             inject();
-            String scripts = UserScripts.forUrl(u);
-            if (scripts != null) view.evaluateJavascript(scripts, null);
+            if (web == view && scriptsDocument != pageSeq && scriptPage(u, pageSeq)) {
+                scriptsDocument = pageSeq;
+                for (UserScripts.Script script : UserScripts.all()) {
+                    if (script.on && script.applies(u)) runScript(u, pageSeq, script.code, null);
+                }
+            }
             final String pageTitle = title;
             if (!incognito) App.IO.execute(() -> Db.addHistory(u, pageTitle));
             if (readingDestination != null && a.current() == Tab.this && Urls.sameSite(u, readingDestination)) {

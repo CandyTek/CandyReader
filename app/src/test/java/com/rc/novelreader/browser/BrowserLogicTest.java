@@ -68,11 +68,22 @@ public class BrowserLogicTest {
 
     @Test
     public void userScriptHeaderIsRead() {
-        UserScripts.Script s = new UserScripts.Script();
-        s.code = "// ==UserScript==\n// @name   Hide footer\n// @match  https://*.example.com/*\n"
-                + "// @include https://example.org/*\n// ==/UserScript==\ndocument.title = 'x';";
-        UserScripts.readHeader(s);
+        UserScripts.Script s = UserScripts.metadata("// ==UserScript==\n// @name   Hide footer\n// @match  https://*.example.com/*\n"
+                + "// @include https://example.org/*\n// ==/UserScript==\ndocument.title = 'x';");
         assertEquals("Hide footer", s.name);
         assertEquals("https://*.example.com/*\nhttps://example.org/*", s.match);
+    }
+
+    @Test public void scriptScopeHonorsHostBoundariesAndHeaderExclusions() {
+        UserScripts.Script s = UserScripts.metadata("// ==UserScript==\r\n// @match *://*.example.org/Book/*\r\n"
+                + "// @exclude-match *://*.example.org/Book/private/*\r\n// ==/UserScript==\r\n// @include *");
+        assertTrue(s.applies("https://EXAMPLE.ORG:8080/Book/1?q=1#here"));
+        assertTrue(s.applies("http://books.example.org/Book/2"));
+        assertFalse(s.applies("https://badexample.org/Book/1"));
+        assertFalse(s.applies("https://example.org@other.test/Book/1"));
+        assertFalse(s.applies("https://example.org/Book/private/1"));
+        assertFalse(s.applies("https://example.org/book/1"));
+        assertFalse(UserScripts.matches("example.org", "https://badexample.org/path"));
+        assertFalse(UserScripts.matches("*", "file:///local.html"));
     }
 }

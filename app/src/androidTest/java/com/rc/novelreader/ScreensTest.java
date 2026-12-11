@@ -15,6 +15,7 @@ import android.preference.EditTextPreference;
 import android.preference.PreferenceScreen;
 
 import com.rc.novelreader.browser.LibraryActivity;
+import com.rc.novelreader.browser.UserScripts;
 import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
@@ -38,6 +39,42 @@ import java.nio.charset.StandardCharsets;
 
 /** Every other screen: opens with nothing in the app and with a lot in it, and survives being turned. */
 public class ScreensTest {
+    @Test public void importedScriptIsReviewedBeforeSaving() throws Exception {
+        String source = "// ==UserScript==\n// @name Import sample\n// @match https://books.example/*\n"
+                + "// @exclude https://books.example/archive/*\n// ==/UserScript==\nreturn document.title;";
+        File file = File.createTempFile("sample", ".user.js", App.I.getCacheDir());
+        try (OutputStream out = new FileOutputStream(file)) {
+            out.write(source.getBytes(StandardCharsets.UTF_8));
+        }
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        ScriptsActivity manager = Ui.launch(ScriptsActivity.class);
+        int before = Ui.get(() -> UserScripts.all().size());
+        Instrumentation.ActivityMonitor picker = SuiteRunner.I.addMonitor(filter,
+                new Instrumentation.ActivityResult(Activity.RESULT_OK, new Intent().setData(Uri.fromFile(file))), true);
+        try {
+            assertTrue(SuiteRunner.I.invokeMenuActionSync(manager, 2, 0));
+            assertTrue(Ui.waitFor(3000, () -> !manager.hasWindowFocus()));
+            assertEquals(before, (int) Ui.get(() -> UserScripts.all().size()));
+            Ui.tapText(manager.getString(R.string.save));
+            assertTrue(Ui.waitFor(3000, () -> UserScripts.all().size() == before + 1));
+            UserScripts.Script imported = Ui.get(() -> UserScripts.all().get(before));
+            assertEquals("Import sample", imported.name);
+            assertEquals("https://books.example/*", imported.match);
+            assertEquals("https://books.example/archive/*", imported.exclude);
+            assertEquals(source, imported.code);
+        } finally {
+            SuiteRunner.I.removeMonitor(picker);
+            Ui.main(() -> {
+                if (UserScripts.all().size() > before) UserScripts.all().remove(before);
+                UserScripts.save();
+            });
+            Ui.finish(manager);
+            file.delete();
+        }
+    }
+
     @Test public void shelfImportsClipOnlySelectionOncePerFileAndContinuesPastErrors() throws Exception {
         Intent selection = new Intent();
         ClipData clip = null;

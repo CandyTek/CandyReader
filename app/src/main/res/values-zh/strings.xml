@@ -774,7 +774,7 @@
     <string name="no_page_cookies">此地址没有 Cookie。</string>
     <string name="no_page_scripts">没有匹配此页的用户脚本。</string>
     <string name="manage_scripts">管理脚本</string>
-    <string name="script_disabled_name">%s&#xFF08;已停用&#xFF09;</string>
+    <string name="script_disabled_name">%s&#xFF08;仅手动运行&#xFF09;</string>
     <string name="info_unverified">未能验证此 HTTPS 连接</string>
     <string name="strict_navigation">跳转严格模式（网页加载后仅允许手动点击跳转）</string>
     <string name="strict_click">点击严格模式</string>
@@ -844,4 +844,16 @@
     <string name="pick_element_hint">点选广告，调整高亮范围，然后点“隐藏”。</string>
     <string name="pick_element_disabled">请先启用 JavaScript、本站广告拦截和元素隐藏。</string>
     <string name="pick_element_saved">元素已隐藏，可在“我的过滤规则”中删除这条规则。</string>
+    <string name="run_script">运行 JS 脚本</string>
+    <string name="temporary_script">临时脚本</string>
+    <string name="script_return_hint">输入 JavaScript。用 return 返回要显示的值。</string>
+    <string name="script_page_unavailable">请在已启用 JavaScript 的网页加载后重新打开此工具。</string>
+    <string name="script_result">运行结果</string>
+    <string name="script_error">脚本错误</string>
+    <string name="script_done">执行完成。脚本没有返回值。</string>
+    <string name="script_invalid">脚本执行失败。请检查 JavaScript 语法。</string>
+    <string name="script_exclude">排除的网址规则&#xFF08;可选&#xFF09;</string>
+    <string name="script_auto">在匹配网页上自动运行</string>
+    <string name="script_import">导入脚本文件</string>
+    <string name="script_file_limit">请选择 1 MB 以内的 UTF-8 脚本。</string>
 </resources>

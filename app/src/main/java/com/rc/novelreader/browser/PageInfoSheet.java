@@ -80,7 +80,7 @@ final class PageInfoSheet {
                 details(a, R.string.clear_cookies, TextUtils.isEmpty(cookies) ? a.getString(R.string.no_page_cookies)
                         : TextUtils.join("\n", cookies.split(";\\s*")));
             }));
-            actions.addView(a.sheetButton(R.drawable.ic_code, R.string.user_scripts, () -> scripts(a, url)));
+            actions.addView(a.sheetButton(R.drawable.ic_code, R.string.user_scripts, () -> scripts(a, tab)));
             actions.addView(a.sheetButton(R.drawable.ic_qr, R.string.page_qr, () -> QrDialog.show(a, R.string.page_qr, url)));
             body.addView(actions);
 
@@ -126,21 +126,53 @@ final class PageInfoSheet {
         return date == null ? a.getString(R.string.none) : DateFormat.getDateTimeInstance().format(date);
     }
 
-    private static void scripts(BrowserActivity a, String url) {
+    static void scripts(BrowserActivity a, Tab tab) {
+        String url = tab.address();
+        int document = tab.pageSeq;
         List<UserScripts.Script> matches = new ArrayList<>();
         List<String> names = new ArrayList<>();
         for (UserScripts.Script s : UserScripts.all()) {
-            if (!UserScripts.matches(s.match, url)) continue;
+            if (!s.applies(url)) continue;
             matches.add(s);
             String name = s.name.isEmpty() ? a.getString(R.string.script_unnamed) : s.name;
             names.add(s.on ? name : a.getString(R.string.script_disabled_name, name));
         }
-        AlertDialog.Builder dialog = new AlertDialog.Builder(a).setTitle(R.string.user_scripts)
-                .setPositiveButton(R.string.ok, null)
+        AlertDialog.Builder dialog = new AlertDialog.Builder(a).setTitle(R.string.run_script)
+                .setPositiveButton(R.string.temporary_script, (d, w) -> scriptEditor(a, tab, url, document, null))
                 .setNeutralButton(R.string.manage_scripts, (d, w) -> a.startActivity(new Intent(a, ScriptsActivity.class)));
         if (matches.isEmpty()) dialog.setMessage(R.string.no_page_scripts);
-        else dialog.setItems(names.toArray(new String[0]), (d, index) -> details(a, R.string.script_code, matches.get(index).code));
+        else dialog.setItems(names.toArray(new String[0]), (d, index) -> scriptEditor(a, tab, url, document, matches.get(index)));
         dialog.show();
+    }
+
+    private static void scriptEditor(BrowserActivity a, Tab tab, String url, int document, UserScripts.Script script) {
+        android.widget.EditText code = new android.widget.EditText(a);
+        code.setTypeface(Typeface.MONOSPACE);
+        code.setTextSize(14);
+        code.setMinLines(4);
+        code.setMaxLines(10);
+        code.setHint(R.string.script_return_hint);
+        if (script != null) code.setText(script.code);
+        AlertDialog editor = new AlertDialog.Builder(a)
+                .setTitle(script == null || script.name.isEmpty() ? a.getString(R.string.script_code) : script.name)
+                .setView(code).setPositiveButton(R.string.run_script, null)
+                .setNegativeButton(R.string.cancel, null).show();
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (a.current() != tab || !tab.scriptPage(url, document)) {
+                App.toast(a.getString(R.string.script_page_unavailable));
+                return;
+            }
+            if (code.getText().toString().trim().isEmpty()) { code.setError(a.getString(R.string.script_code)); return; }
+            tab.runScript(url, document, code.getText().toString(), value -> {
+                if (!editor.isShowing() || a.isFinishing() || a.isDestroyed() || a.current() != tab
+                        || !tab.scriptPage(url, document)) return;
+                try {
+                    org.json.JSONArray result = new org.json.JSONArray(value);
+                    details(a, "ok".equals(result.getString(0)) ? R.string.script_result : R.string.script_error,
+                            result.optString(1, a.getString(R.string.script_done)));
+                } catch (Exception e) { details(a, R.string.script_error, a.getString(R.string.script_invalid)); }
+            });
+        });
     }
 
     private static void details(BrowserActivity a, int title, String message) {

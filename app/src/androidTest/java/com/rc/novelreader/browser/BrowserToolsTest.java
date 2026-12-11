@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.EditText;
 import android.widget.ListView;
 import android.widget.Switch;
@@ -17,11 +18,88 @@ import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.testing.MiniSite;
 import com.rc.novelreader.testing.Ui;
+import com.rc.novelreader.testing.SuiteRunner;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
 
 public class BrowserToolsTest {
+    @Test public void scriptsRunIndependentlyAndReturnPageResults() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            UserScripts.Script invalid = new UserScripts.Script(), valid = new UserScripts.Script();
+            String address = site.url("/links/");
+            valid.match = invalid.match = address;
+            invalid.code = "var = ;";
+            valid.code = "document.title='Script '+(window.count=(window.count || 0)+1);";
+            UserScripts.Script manual = new UserScripts.Script();
+            manual.name = "Read page title";
+            manual.match = address;
+            manual.on = false;
+            manual.code = "return document.title + ' manual';";
+            Ui.main(() -> {
+                UserScripts.all().add(invalid);
+                UserScripts.all().add(valid);
+                UserScripts.all().add(manual);
+            });
+            BrowserActivity a = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, address));
+            try {
+                Tab tab = Ui.get(a::current);
+                assertTrue(Ui.waitFor(8000, () -> "Script 1".equals(tab.web.getTitle())));
+                int document = Ui.get(() -> tab.pageSeq);
+                java.util.concurrent.atomic.AtomicReference<String> result = new java.util.concurrent.atomic.AtomicReference<>();
+                Ui.main(() -> tab.runScript(address, document, "return document.title", result::set));
+                assertTrue(Ui.waitFor(3000, () -> result.get() != null));
+                assertEquals("Script 1", new org.json.JSONArray(result.get()).getString(1));
+                result.set(null);
+                Ui.main(() -> tab.runScript(address, document, "throw Error('test')", result::set));
+                assertTrue(Ui.waitFor(3000, () -> result.get() != null));
+                assertEquals("error", new org.json.JSONArray(result.get()).getString(0));
+                assertFalse(Ui.get(() -> tab.scriptPage(address, document - 1)));
+                Ui.main(() -> PageInfoSheet.scripts(a, tab));
+                Ui.tapText(a.getString(R.string.script_disabled_name, manual.name));
+                scriptDialogNode(manual.code);
+                AccessibilityNodeInfo run = scriptDialogNode(a.getString(R.string.run_script));
+                assertTrue(run.performAction(AccessibilityNodeInfo.ACTION_CLICK));
+                scriptDialogNode("Script 1 manual");
+                assertTrue(scriptDialogNode(a.getString(R.string.ok)).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+                assertTrue(scriptDialogNode(a.getString(R.string.cancel)).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+                Ui.main(() -> tab.web.getSettings().setJavaScriptEnabled(false));
+                assertFalse(Ui.get(() -> tab.scriptPage(address, document)));
+            } finally {
+                Ui.main(() -> {
+                    UserScripts.all().remove(valid);
+                    UserScripts.all().remove(invalid);
+                    UserScripts.all().remove(manual);
+                });
+                Ui.finish(a);
+            }
+        }
+    }
+
+    private static AccessibilityNodeInfo scriptDialogNode(String text) {
+        long end = SystemClock.uptimeMillis() + 5000;
+        AccessibilityNodeInfo root = null;
+        while (SystemClock.uptimeMillis() < end) {
+            root = SuiteRunner.I.getUiAutomation().getRootInActiveWindow();
+            if (root != null) {
+                for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText(text)) {
+                    if (text.contentEquals(node.getText() == null ? "" : node.getText())) return node;
+                }
+            }
+            Ui.sleep(100);
+        }
+        StringBuilder labels = new StringBuilder();
+        collectText(root, labels);
+        throw new AssertionError("Expected " + text + " in " + labels);
+    }
+
+    private static void collectText(AccessibilityNodeInfo node, StringBuilder labels) {
+        if (node == null) return;
+        if (node.getText() != null) labels.append(" [").append(node.getText()).append(']');
+        for (int i = 0; i < node.getChildCount(); i++) collectText(node.getChild(i), labels);
+    }
+
     @Test public void homeBackReturnsToLastViewedTabAndEditingConsumesNavigation() throws Exception {
         try (MiniSite site = new MiniSite()) {
             BrowserActivity a = Ui.launch(BrowserActivity.class);

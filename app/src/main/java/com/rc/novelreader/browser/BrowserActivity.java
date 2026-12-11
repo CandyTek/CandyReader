@@ -1963,6 +1963,7 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page,
                 marked, page, () -> AdPageDialog.show(this, pageUrl), R.string.mark_ad_page));
         items.add(new Item(R.drawable.ic_info, R.string.page_info, false, any, this::showPageInfo));
+        items.add(new Item(R.drawable.ic_code, R.string.run_script, false, page, () -> PageInfoSheet.scripts(this, cur)));
         items.add(new Item(R.drawable.ic_code, R.string.view_source, false, page, this::viewSource));
 
         items.add(new Item(R.drawable.ic_print, R.string.print_or_pdf, false, any, this::printPage));

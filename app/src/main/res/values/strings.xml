@@ -780,7 +780,7 @@
     <string name="no_page_cookies">No cookies for this address.</string>
     <string name="no_page_scripts">No user scripts match this page.</string>
     <string name="manage_scripts">Manage scripts</string>
-    <string name="script_disabled_name">%s (disabled)</string>
+    <string name="script_disabled_name">%s (manual only)</string>
     <string name="info_unverified">HTTPS connection could not be verified</string>
     <string name="strict_navigation">Block automatic navigation after page load</string>
     <string name="strict_click">Strict click mode</string>
@@ -850,4 +850,16 @@
     <string name="pick_element_hint">Tap an element, adjust the highlighted area, then tap Hide.</string>
     <string name="pick_element_disabled">Enable JavaScript, ad blocking for this site, and element hiding to pick an element.</string>
     <string name="pick_element_saved">Element hidden. You can remove the rule in My filters.</string>
+    <string name="run_script">Run JavaScript</string>
+    <string name="temporary_script">Temporary script</string>
+    <string name="script_return_hint">Enter JavaScript. Use return to display a value.</string>
+    <string name="script_page_unavailable">Open this tool again on a loaded page with JavaScript enabled.</string>
+    <string name="script_result">Script result</string>
+    <string name="script_error">Script error</string>
+    <string name="script_done">Finished without a return value.</string>
+    <string name="script_invalid">Could not execute the script. Check the JavaScript syntax.</string>
+    <string name="script_exclude">Excluded pages (optional)</string>
+    <string name="script_auto">Run automatically on matching pages</string>
+    <string name="script_import">Import script file</string>
+    <string name="script_file_limit">Choose a UTF-8 script up to 1 MB.</string>
 </resources>

@@ -256,7 +256,8 @@ browser/
   Downloads.java         DownloadManager enqueue, data: URLs, file names
   LibraryActivity.java   bookmarks / history / downloads / offline pages, bookmark import-export
   BarActions.java        what a long press on each bar button does: action ids, names, the settings dialog
-  UserScripts.java       user scripts: storage, header parsing, URL matching
+  UserScripts.java       saved scripts, userscript headers and include/exclude matching. Tab runs each matching
+                         automatic script separately after load. PageInfoSheet also runs scripts on demand.
   SiteTests.java         debug builds only: the owner's hand-test verdict per primary domain (prefs file "site_tests")
   Favicons.java          one site icon per host (files/favicons/<host>.png + memory cache), fed only by
                          WebView's onReceivedIcon; used by bookmarks, history, start tiles, suggestions, tab list
