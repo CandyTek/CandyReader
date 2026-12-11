@@ -217,7 +217,7 @@
     <string name="pref_adblock">Block ads and trackers</string>
     <string name="pref_adblock_sum">Filter ad and tracking requests using EasyList and your rules</string>
     <string name="pref_cosmetic">Hide ad elements</string>
-    <string name="pref_cosmetic_sum">Removes banners, floating ads and click-hijacking overlays from pages</string>
+    <string name="pref_cosmetic_sum">Automatically hide banners, floating ads and overlays. Elements you mark stay hidden with this switch off.</string>
     <string name="pref_aggressive">Strict mode on novel sites</string>
     <string name="pref_aggressive_sum">Once a site is recognised as a novel site, third-party scripts, frames, pop-ups and redirects are blocked there</string>
     <string name="pref_auto_check">Check the bookshelf for new chapters</string>

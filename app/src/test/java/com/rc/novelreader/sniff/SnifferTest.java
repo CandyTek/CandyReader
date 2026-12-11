@@ -14,6 +14,108 @@ import org.junit.Test;
 import java.util.List;
 
 public class SnifferTest {
+    @Test public void bareProseBetweenChapterControlsExcludesTheSurroundingPage() {
+        String url = "https://harbor.example/novel/jetty/11.html";
+        String nav = "<div><a href='10.html'>上一章</a>"
+                + "<a href='./'>目录</a><a href='12.html'>下一章</a></div>";
+        String heading = "<h1><a href='./'>潮声</a> 第十一章 渡船</h1>";
+        String text = "渡船靠岸时天才刚亮。雾里传来第二条船的桨声。\n岸边的人都在等着潮水退去。"
+                + "有人把行李从石阶上提起来。有人还在船舷边张望。\n船夫解开绳结\uFF0C向远处挥了挥手。";
+        String prose = "<br>" + text.replace("\n", "<br><br>").replace("向远处", "<em>向远处</em>");
+        String top = "<title>第十一章 渡船 - 潮声</title><div>阅读设置</div>";
+        String bottom = nav.replace("上一章", "<small>Left</small>上一章")
+                .replace("下一章", "下一章<small>Right</small>") + "<div>本站声明</div>";
+        for (String html : new String[]{top + heading + nav + prose + bottom,
+                top + "<div id='content'>" + heading + nav + prose + "</div>" + bottom}) {
+            PageResult r = new Sniffer().analyze(url, html);
+            assertEquals(PageResult.Type.CHAPTER, r.type);
+            assertEquals(text, r.chapter.text);
+            assertEquals("https://harbor.example/novel/jetty/12.html", r.chapter.nextUrl);
+        }
+    }
+
+    @Test public void wrappedParagraphsKeepTheWholeChapterAndItsBookSubtitle() {
+        String url = "https://pages.example/book/c1.html";
+        String title = "1、夜航 (1/2)", book = "星图\uFF08增订\uFF09";
+        String body = "<article><div><p>请勿开启浏览器阅读模式。</p></div>"
+                + paras(6, "", "<div><p>", "<br></p></div>") + "</article>";
+        String doc = "<title>" + title + "_" + book + " - 书城</title><meta name=description content='在线阅读《"
+                + book + "》'><h1>" + title + "</h1>" + body + "<a href='c1_2.html'>下一页</a>";
+        PageResult r = new Sniffer().analyzeReadingPage(url, doc);
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals(book, r.chapter.bookTitle);
+        assertEquals(6, r.chapter.text.split("\n").length);
+        assertFalse(r.chapter.text.contains("浏览器"));
+    }
+
+    @Test public void labelledHandlerAndPageOrdinalIdentifyTheActualForwardStep() {
+        String url = "https://pages.example/item-79321";
+        String html = "<title>第三章 桥(星图)连载_书城</title><meta name=description content='星图最新章节第三章 桥'>"
+                + "<h1>第三章 桥\uFF08第1页\uFF09</h1><article>" + paras(5, "", "<p>", "</p>") + "</article>"
+                + "<span onclick='turn()'>下一章</span><script>function turn(){location.href = target;}</script>"
+                + "<script>const target='/pages/79321_1.html';</script>";
+        Sniffer sniffer = new Sniffer();
+        PageResult r = sniffer.analyzeReadingPage(url, html);
+        assertEquals("星图", r.chapter.bookTitle);
+        assertEquals("https://pages.example/pages/79321_1.html", r.chapter.nextUrl);
+        assertTrue(r.chapter.nextInChapter);
+        assertFalse(sniffer.analyzeReadingPage(url, html.replace("79321_1", "79322_1")).chapter.nextInChapter);
+        assertTrue(sniffer.analyzeReadingPage(url, html.replace("/pages/79321_1", "https://other.invalid/79321_1")).chapter.nextHijacked);
+        assertNull(sniffer.analyzeReadingPage(url, html + "<script>var target='/unrelated';</script>").chapter.nextUrl);
+    }
+
+    @Test public void lateBoundIconRequiresAnUnambiguousSiblingPageInTheSource() {
+        String url = "https://river.example/book/dawn.html";
+        String html = "<h1>第一章 风\uFF08第1页\uFF09</h1><article>" + paras(4, "", "<p>", "</p>")
+                + "</article><a rel=next></a><script>var pointer='/book/dawn_1.html';</script>";
+        PageResult r = new Sniffer().analyzeReadingPage(url, html);
+        assertEquals("https://river.example/book/dawn_1.html", r.chapter.nextUrl);
+        assertTrue(r.chapter.nextInChapter);
+        assertNull(new Sniffer().analyzeReadingPage(url, html.replace("dawn_1", "dusk_1")).chapter.nextUrl);
+        assertEquals("山路", ContentCleaner.stripPageMark("山路 第(1/11)页"));
+        assertTrue(new Sniffer().analyzeReadingPage(url, html.replace("\uFF08第1页\uFF09", " 第(1/11)页")
+                .replace("<a rel=next></a>", "<a href='other.html'>下一页</a>")).chapter.nextInChapter);
+    }
+
+    @Test public void opaqueChapterSlugsKeepTheFullListPastAMissingNumber() {
+        String url = "https://tide.example/contents/river/";
+        String html = "<meta property='og:novel:book_name' content='渡口'>"
+                + "<meta property='og:novel:read_url' content='/story/ash'><h1>渡口目录</h1><ul>"
+                + "<li><a href='/story/ice'>第19章 冬</a><li><a href='/story/sand'>第18章 秋</a>";
+        String[] slugs = {"ash", "birch", "cove", "dock", "east", "fog"};
+        for (int i = 0; i < slugs.length; i++)
+            html += "<li><a href='/story/" + slugs[i] + "'>第" + (i < 3 ? i + 1 : i + 2) + "章 风</a>";
+        Sniffer s = new Sniffer();
+        PageResult directory = s.analyze(url, html);
+        assertEquals(PageResult.Type.DETAIL, directory.type);
+        assertEquals(slugs.length, directory.toc.size());
+        assertEquals("https://tide.example/story/fog", directory.toc.get(slugs.length - 1).url);
+        PageResult browser = s.analyzeReadingPage(url, html);
+        assertTrue(browser.toc.isEmpty());
+        assertEquals(java.util.Collections.singletonList("https://tide.example/story/ash"), browser.bookEntryUrls);
+    }
+
+    @Test public void cataloguePagerAndLongFooterDoNotOutweighTheChapterList() {
+        StringBuilder html = new StringBuilder("<title>星图最新章节</title><h1>星图最新章节</h1><ul>");
+        for (int i = 1; i <= 20; i++) html.append("<li><a href='").append(i).append(".html'>第").append(i).append("章 海岸</a>");
+        html.append("</ul><a href='part2'>下一章</a><div class=footer>").append(PARA).append(PARA).append(PARA).append(PARA).append("</div>");
+        PageResult r = new Sniffer().analyze("https://catalogue.example/book/", html.toString());
+        assertEquals(PageResult.Type.DETAIL, r.type);
+        assertEquals(20, r.toc.size());
+    }
+
+    @Test public void scriptedGlyphRowsNeedLayoutBeforeTheyCanBecomeAChapter() {
+        String url = "https://ink.example/story/one";
+        String row = "<div><p>" + PARA + "<img class=letter src='/tiles/a.png'><br></p></div>";
+        String html = "<html><style>img.letter{height:20px;vertical-align:middle}</style><h1>第一章 夜航</h1>"
+                + "<section><div>" + row + row + row + "</div><script src='/layout.js'></script></section><a href='two'>下一章</a>";
+        assertNull(new Sniffer().analyze(url, html).chapter);
+        PageResult r = new Sniffer().analyzeReadingPage(url, html.replace("<html>", "<html data-reader-layout>"));
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals(java.util.Collections.singletonList("https://ink.example/tiles/a.png"), r.chapter.glyphs);
+        assertEquals(3, r.chapter.text.chars().filter(c -> c == '\uFFFC').count());
+    }
+
     @Test public void explicitPageAndChapterLinksChooseTheContinuationEvenWithUnrelatedUrls() {
         PageResult r = new Sniffer().analyzeReadingPage("https://leaves.example/work/part-a",
                 "<h1>第一章 夜航</h1><article>" + paras(6, "", "<p>", "</p>")

@@ -17,7 +17,8 @@ public final class ContentCleaner {
                     + "|手机(版|用户|端)?(阅读|请|访问|看书|浏览)|本章未完|点击(下一页|下一章|继续)|继续阅读(下一页|后面)?[!\\uFF01。]?$"
                     + "|加入书签|章节(报错|错误)|举报本章|无弹窗|最快更新|更新最快|首发(网址|域名)|笔趣阁|全文免费阅读|免费阅读全文"
                     + "|下载[本该]?(app|APP|客户端)|看最新章节|小说网.{0,6}(首发|更新)|请到.{0,12}(阅读|观看)|喜欢.{1,20}请大家收藏"
-                    + "|最新章节(全文)?阅读|txt下载|TXT下载|温馨提示|安卓.{0,4}苹果|转码(页面|阅读)|退出(转码|阅读模式)|畅读模式");
+                    + "|最新章节(全文)?阅读|txt下载|TXT下载|温馨提示|安卓.{0,4}苹果|转码(页面|阅读)|退出(转码|阅读模式)|畅读模式"
+                    + "|(?:请退出|请勿开启)浏览器阅读模式|^内容未完[\\s,\\uFF0C]*下一页继续阅读$");
     private static final Pattern AD_EN = Pattern.compile(
             "^(advertisement|sponsored( content)?|report( this)? chapter|read (the )?(latest|more|next) chapters? (at|on)"
                     + "|visit .{0,40}for (the )?(latest|best|more)|if you find any errors|tip: you can use|please (bookmark|support)"
@@ -39,7 +40,7 @@ public final class ContentCleaner {
                     + "[\\p{IsLatin}\\uFF21-\\uFF5A\\d]{2,20}[.\\uFF0E][\\p{L}]{2,5}(?=[”」』])"
                     + "|(?<=[。\\uFF01\\uFF1F])\\?{4,}\\.[A-Za-z](?=[A-Za-z?\\uFF40.]{3,40}\\?\\?)"
                     + "[A-Za-z?\\uFF40.]{3,40}(?=[\\u4e00-\\u9fff])");
-    private static final Pattern PAGE_MARK = Pattern.compile("\\s*[(\\uFF08]?第?\\s*\\d+\\s*/\\s*\\d+\\s*页?[)\\uFF09]?\\s*$|\\s*[(\\uFF08]第\\d+页[)\\uFF09]\\s*$");
+    private static final Pattern PAGE_MARK = Pattern.compile("\\s*(?:第\\s*)?[(\\uFF08]?第?\\s*\\d+\\s*/\\s*\\d+\\s*页?[)\\uFF09]?\\s*页?\\s*$|\\s*[(\\uFF08]第\\d+页[)\\uFF09]\\s*$");
 
     /** @param raw text with '\n' between blocks; @param title chapter title (removed if repeated at the top). */
     public static String clean(String raw, String title, List<Pattern> purify) {

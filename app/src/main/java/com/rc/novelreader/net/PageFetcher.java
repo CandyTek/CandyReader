@@ -332,7 +332,8 @@ public final class PageFetcher {
         if (best == null) throw error != null ? error : new IOException("Empty page");
         if (page != null && page[2] != null && lacksNext(best)) {
             best.chapter.nextUrl = page[2];
-            best.chapter.nextInChapter = Urls.sameChapter(best.url, page[2]);
+            best.chapter.nextInChapter = Urls.sameChapter(best.url, page[2])
+                    || Urls.zeroBasedContinuation(best.url, page[2], best.chapter.title);
             // the plain page will never name the next chapter here: ask the rendering engine straight away
             note("r", host);
         }

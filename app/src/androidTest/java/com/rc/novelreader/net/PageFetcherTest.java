@@ -69,6 +69,22 @@ public class PageFetcherTest {
     }
 
     @Test
+    public void usesRenderedParagraphOrderAndReadsTheNextControlWithoutFollowingIt() throws Exception {
+        String url = site.url("/layout/41801");
+        String next = site.url("/layout/41801_1.html");
+        site.resetHits();
+        PageResult r = PageFetcher.fetch(url, null, true, true);
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        String glyph = "\uFFFC\uE000";
+        assertEquals(MiniSite.paragraph(8301) + glyph + "\n" + MiniSite.paragraph(8302) + glyph + "\n"
+                + MiniSite.paragraph(8303) + glyph, r.chapter.text);
+        assertEquals(java.util.Collections.singletonList(site.url("/covers/jacket.png")), r.chapter.glyphs);
+        assertEquals(next, r.chapter.nextUrl);
+        assertTrue(r.chapter.nextInChapter);
+        assertEquals(0, site.hits("/layout/41801_1.html"));
+    }
+
+    @Test
     public void chapterCostsOneRequest() throws Exception {
         site.resetHits();
         PageResult r = PageFetcher.fetch(site.url("/b/3.html"), site.url("/b/"), true);

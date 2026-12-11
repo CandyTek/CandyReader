@@ -137,7 +137,7 @@ final class Tab {
     private volatile String committedPage;
     boolean loading, cosmeticInjected;
     private int filterDocument = -1, filterGeneration = -1;
-    private boolean filterStrict;
+    private boolean filterStrict, filterAutomatic;
     Boolean desktopOverride;
     private boolean desktopScale;
     int pageColor;
@@ -536,20 +536,24 @@ final class Tab {
     void injectFilters() {
         final String page = url;
         if (web == null || !documentVisible || !web.getSettings().getJavaScriptEnabled()
-                || !AdBlocker.http(page) || !AdBlocker.cosmeticsOn(page)) return;
+                || !AdBlocker.http(page) || !AdBlocker.isOn(Urls.host(page))) return;
         int generation = AdFilterLists.generation();
         final boolean strict = AdBlocker.isStrict(pageHost);
+        final boolean automatic = AdBlocker.automaticHiding();
         final int seq = pageSeq;
-        if (filterDocument == seq && filterGeneration == generation && filterStrict == strict) return;
+        boolean updateDocument = filterDocument == seq;
+        if (updateDocument && filterGeneration == generation && filterStrict == strict && filterAutomatic == automatic) return;
         filterDocument = seq;
         filterGeneration = generation;
         filterStrict = strict;
+        filterAutomatic = automatic;
         final WebView target = web;
         App.IO.execute(() -> {
             try {
-                String js = AdBlocker.cosmeticScript(page, strict);
+                String js = AdBlocker.cosmeticScript(page, strict, automatic, updateDocument);
                 if (js != null) App.MAIN.post(() -> {
-                    if (web == target && seq == pageSeq && filterStrict == strict && AdBlocker.cosmeticsOn(page))
+                    if (web == target && seq == pageSeq && filterGeneration == generation && filterStrict == strict
+                            && AdBlocker.automaticHiding() == automatic && AdBlocker.isOn(Urls.host(page)))
                         target.evaluateJavascript(js, null);
                 });
             } catch (org.json.JSONException e) { android.util.Log.w("AdBlocker", "Cosmetic rules", e); }

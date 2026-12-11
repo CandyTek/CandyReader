@@ -63,6 +63,48 @@ public class FilterListTest {
     }
 
     @Test(timeout = 120000)
+    public void manualMarksWorkWithAutomaticHidingOff() throws Exception {
+        AdFilterLists.awaitReady();
+        String previous = AdFilterLists.custom();
+        boolean automatic = App.prefs().getBoolean("cosmetic", true);
+        try (MiniSite site = new MiniSite()) {
+            App.prefs().edit().putBoolean("cosmetic", false).apply();
+            AdBlocker.reload();
+            AdFilterLists.setCustom("###here\nother.invalid##a");
+            BrowserActivity browser = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, site.url("/links/")));
+            try {
+                assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title)));
+                Ui.main(browser::pickAdElement);
+                tapBanner(browser);
+                tapButton(browser, com.rc.novelreader.R.string.pick_hide);
+                String onlyMarked = "document.querySelectorAll('a').length===3 && "
+                        + "getComputedStyle(document.querySelector('a')).display==='none' && "
+                        + "getComputedStyle(document.querySelectorAll('a')[1]).display!=='none' && "
+                        + "getComputedStyle(document.getElementById('here')).display!=='none'";
+                assertTrue(visibleResult(browser, onlyMarked));
+                assertEquals(1, site.hits("/links/"));
+                assertEquals(0, site.hits("/redir"));
+                AdFilterLists.init();
+                Ui.main(() -> browser.current().reload());
+                assertTrue(Ui.waitFor(8000, () -> site.hits("/links/") == 2 && !browser.current().busy()));
+                assertTrue(visibleResult(browser, onlyMarked));
+                AdFilterLists.setCustom("###here");
+                Ui.main(() -> browser.current().injectFilters());
+                assertTrue(visibleResult(browser, "getComputedStyle(document.querySelector('a')).display!=='none'"));
+                assertFalse(App.prefs().getBoolean("cosmetic", true));
+            } finally {
+                Ui.finish(browser);
+                Db.clearHistory();
+            }
+        } finally {
+            App.prefs().edit().putBoolean("cosmetic", automatic).apply();
+            AdBlocker.reload();
+            AdFilterLists.setCustom(previous);
+        }
+    }
+
+    @Test(timeout = 120000)
     public void subscriptionFiltersRealRequestsAndDynamicElements() throws Exception {
         AdFilterLists.awaitReady();
         assertTrue("Bundled EasyList compiles offline", AdFilterLists.counts().get(AdFilterLists.EASYLIST) > 50000);

@@ -13,8 +13,14 @@
         try {
             var img = imgs[j], u = img.src;
             if (!img.complete || !img.naturalWidth || img.naturalWidth > 256 || img.naturalHeight > 256 ||
-                seen.has(u) || !(/\/(?:fonts?|glyphs?|characters?|chars?)\//i.test(u) ||
-                img.style.width === '1em' || img.style.height === '1em')) continue;
+                seen.has(u)) continue;
+            if (!(/\/(?:fonts?|glyphs?|characters?|chars?)\//i.test(u) ||
+                img.style.width === '1em' || img.style.height === '1em')) {
+                if (!img.className || !img.parentElement || img.parentElement.tagName !== 'P') continue;
+                var box = img.getBoundingClientRect(), em = parseFloat(getComputedStyle(img.parentElement).fontSize);
+                if (!(box.width >= em * 0.6 && box.width <= em * 1.5 &&
+                      box.height >= em * 0.6 && box.height <= em * 1.5)) continue;
+            }
             var cv = document.createElement('canvas');
             cv.width = img.naturalWidth;
             cv.height = img.naturalHeight;
@@ -27,6 +33,18 @@
             sum += png.length;
         } catch (e) {}
     }
+
+    // Stylesheet rules can hide duplicate paragraphs while leaving them in outerHTML.
+    // Preserve the displayed rows in the snapshot taken for either reading entry point.
+    var rows = root.querySelectorAll('div[class] > p'), copies;
+    for (var r = 0; r < rows.length && r < 5000; r++) {
+        var row = rows[r].parentElement;
+        if (row.parentElement.childElementCount < 3 || row.getClientRects().length ||
+                getComputedStyle(row).display !== 'none') continue;
+        if (!copies) copies = clone().querySelectorAll('div[class] > p');
+        copies[r].parentElement.hidden = true;
+    }
+    if (root.querySelector('div > div > p img[class]')) clone().setAttribute('data-reader-layout', '');
 
     var frames = root.querySelectorAll('iframe'), slots;
     for (var i = 0; i < frames.length && i < 32; i++) {

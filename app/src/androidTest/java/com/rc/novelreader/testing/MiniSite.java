@@ -279,6 +279,23 @@ public final class MiniSite implements Closeable {
                     + paragraph(8400) + "</p><p>" + paragraph(8401) + "</p></div>'></iframe>"
                     + "<a href='/frame/2.html'>下一章</a></body></html>");
         }
+        if (path.equals("/layout/41801")) {
+            String glyph = "<img class='tile' src='/covers/jacket.png'>";
+            return html(head("第一章 海岸_潮声", "utf-8") + "<style>img.tile{height:20px;vertical-align:middle}"
+                    + ".discard{display:none}</style><h1>第一章 海岸\uFF08第1页\uFF09</h1><section><div id='rows'>"
+                    + "<div class='line'><p>" + paragraph(8302) + glyph + "</p></div>"
+                    + "<div class='discard'><p>隐藏的副本" + glyph + "</p></div>"
+                    + "<div class='line'><p>" + paragraph(8303) + glyph + "</p></div>"
+                    + "<div class='line'><p>" + paragraph(8301) + glyph + "</p></div>"
+                    + "</div><script src='/layout/order.js'></script></section>"
+                    + "<span onclick='turn()'>下一章</span><script>var destination='/layout/41801_1.html';"
+                    + "function turn(){location=destination;}</script></body></html>");
+        }
+        if (path.equals("/layout/order.js")) {
+            Answer script = html("var rows=document.getElementById('rows');rows.insertBefore(rows.lastElementChild,rows.firstElementChild);");
+            script.type = "application/javascript";
+            return script;
+        }
         if (path.equals("/inline/1.html")) {
             String glyph = "<img src='/glyphs/cloud.png'>";
             return html(head("第一章 山门_云游", "utf-8") + "<h1>第一章 山门</h1><article><p>东"

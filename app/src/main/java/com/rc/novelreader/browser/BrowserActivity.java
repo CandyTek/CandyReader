@@ -2564,8 +2564,7 @@ public class BrowserActivity extends Activity {
         if (cur == null || cur.web == null || !AdBlocker.http(cur.url)) return;
         int disabled = !cur.web.getSettings().getJavaScriptEnabled() ? R.string.javascript
                 : !App.prefs().getBoolean("adblock", true) ? R.string.pref_adblock
-                : AdBlocker.isSiteOff(Urls.host(cur.url)) ? R.string.adblock_site
-                : !AdBlocker.cosmeticsOn(cur.url) ? R.string.pref_cosmetic : 0;
+                : AdBlocker.isSiteOff(Urls.host(cur.url)) ? R.string.adblock_site : 0;
         if (disabled != 0) {
             App.toast(getString(R.string.pick_element_disabled, getString(disabled)));
             return;

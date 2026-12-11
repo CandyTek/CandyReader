@@ -20,10 +20,14 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -39,6 +43,7 @@ public final class AdFilterLists {
     private static final java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean();
     private static volatile Map<String, Integer> counts = Collections.emptyMap();
     private static volatile String custom = "";
+    private static volatile Map<String, Set<String>> elementSelectors = Collections.emptyMap();
     private static volatile int generation;
     private static volatile int totalCount;
     private static volatile String procedureJs = "";
@@ -102,6 +107,58 @@ public final class AdFilterLists {
     public static int totalCount() { return totalCount; }
     public static String custom() { return custom; }
     public static Map<String, Integer> counts() { return counts; }
+
+    // Picker rules live in the editable list. Rebuild the index from that same text so
+    // existing marks, edits and deletions all work when automatic element hiding is off.
+    private static Map<String, Set<String>> indexElements(String rules) {
+        Map<String, Set<String>> index = new HashMap<>();
+        for (String line : rules.split("\n")) {
+            line = line.trim();
+            int split = line.indexOf("##");
+            if (split <= 0) continue;
+            String selector = line.substring(split + 2);
+            if (!AdElementPicker.safeSelector(selector)) continue;
+            String host = line.substring(0, split).toLowerCase(Locale.ROOT);
+            Set<String> selectors = index.get(host);
+            if (selectors == null) {
+                selectors = new HashSet<>();
+                index.put(host, selectors);
+            }
+            selectors.add(selector);
+        }
+        return index;
+    }
+
+    private static Set<String> elementSelectors(String host) {
+        Map<String, Set<String>> index = elementSelectors;
+        if (index.isEmpty()) return Collections.emptySet();
+        Set<String> selected = new HashSet<>();
+        while (!host.isEmpty()) {
+            Set<String> matches = index.get(host);
+            if (matches != null) selected.addAll(matches);
+            int dot = host.indexOf('.');
+            if (dot < 0) break;
+            host = host.substring(dot + 1);
+        }
+        return selected;
+    }
+
+    static synchronized JSONObject manualElementRules(String host, String url, boolean updateDocument) throws JSONException {
+        Set<String> selected = elementSelectors(host);
+        // On a live document an empty stylesheet removes a previous selection after an edit.
+        if (selected.isEmpty() && !updateDocument) return null;
+        StringBuilder css = new StringBuilder();
+        if (!selected.isEmpty()) {
+            // Intersect with the engine's resolved CSS so filter exceptions still apply.
+            String data = FilterEngine.pageRules(url);
+            if (data == null) return null;
+            for (String rule : new JSONObject(data).optString("css").split("\n")) {
+                int brace = rule.indexOf('{');
+                if (brace > 0 && selected.contains(rule.substring(0, brace))) css.append(rule).append('\n');
+            }
+        }
+        return new JSONObject().put("css", css.toString()).put("actions", new org.json.JSONArray());
+    }
 
     public static int update(String url) throws Exception {
         if (!(url.startsWith("https://") || url.startsWith("http://"))) throw new IOException("HTTP(S) URL required");
@@ -199,6 +256,7 @@ public final class AdFilterLists {
             for (int value : totals) total += value;
             totalCount = total;
             custom = state.optString(CUSTOM);
+            elementSelectors = indexElements(custom);
             counts = Collections.unmodifiableMap(active);
             generation++;
             return count;

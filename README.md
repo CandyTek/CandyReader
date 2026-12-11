@@ -9,11 +9,6 @@ Candy Reader is an Android browser that recognises novel pages on any site, stri
 them into a native reading experience with a bookshelf and whole-book caching.
 
 - Package `com.rc.novelreader`, min SDK 23, target SDK 34, plain Java + framework views.
-- **Updates** - on start the app asks GitHub (at most once a day, can be switched off) whether a newer release
-  exists and offers it: update (downloads and installs the release's package), cancel, or skip this version.
-- **Tests** - JVM unit tests for the engine, on-device tests against a novel site served inside the test
-  (`sh tools/devtest.sh`), and a smoke run under hard conditions with leak detection (`python tools/smoke.py`).
-  Debug builds carry [LeakCanary](https://square.github.io/leakcanary/); release builds do not.
 - The sniffer uses jsoup, QR decoding uses ZXing core and WebView ad filtering uses Brave's native engine. [jsoup](https://jsoup.org), [ZXing](https://github.com/zxing/zxing), [adblock-rust](https://github.com/brave/adblock-rust)
 - UI languages: English and Simplified Chinese.
 
@@ -25,12 +20,9 @@ gradlew.bat :app:testDebugUnitTest        # sniffing-engine tests (run on the JV
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
-Debug builds use the public test key in `signing/novel-sniffer-test.p12`.
-Debug builds from different computers can update each other with `adb install -r`.
-Anyone with a copy of the repository can sign a compatible update, so install APKs only from sources you trust.
-A device using a previous signing key needs a backup and a one-time migration.
-
-`:app:assembleRelease` produces an unsigned `NovelSniffer-release.apk` for the owner to sign with their release key.
+**Tests** - JVM unit tests for the engine, on-device tests against a novel site served inside the test
+(`sh tools/devtest.sh`), and a smoke run under hard conditions with leak detection (`python tools/smoke.py`).
+Debug builds carry [LeakCanary](https://square.github.io/leakcanary/).
 
 ## How it works
 
@@ -137,10 +129,10 @@ To rebuild on Windows, install Rust with the four targets listed in `tools/build
 The Cargo lockfile pins the engine and its dependencies. The filter snapshot, resource provenance and notices
 are in `app/src/main/assets/adblock/`.
 
-With JavaScript, ad blocking for the site and **Hide ad elements** enabled, choose **Block ad element**
+With JavaScript and ad blocking enabled for the site, choose **Block ad element**
 in the tools menu and tap a banner or frame. Adjust the highlighted area
 with **Larger** or **Smaller**, then tap **Hide**. The browser saves a site-specific cosmetic rule
-in **My filters**, where you can remove it to restore the element.
+in **My filters**, where you can remove it to restore the element. Manual marks also work with **Hide ad elements** switched off.
 
 Use **Mark as ad page** in the tools menu to filter links, pop-ups and embedded requests to that
 address. Query parameters are part of the rule. You can remove marks in the ad blocking settings
@@ -374,6 +366,9 @@ Settings > Novel sniffing > Site rules takes a JSON array. Selector syntax is js
   has its source URL, expected chapter title, HTML input files, and a UTF-8 text file containing
   the expected prose. Review the text against the displayed page, including paragraph order and
   image-rendered characters. Text comparisons ignore whitespace and retain punctuation.
+  When a chapter requires JavaScript, `requiresRendering` names the initial HTTP capture and
+  `inputs` holds the rendered chapter. If the same URL also returned an error page,
+  `rejectedResponse` records its HTTP status and saved HTML so the test checks that the engine rejects it.
 - Record the forward control's actual destination in `nextPage` for a chapter continuation or
   `nextChapter` for a different chapter. Store JSON null for an absent destination. Use the
   destination's chapter heading or the site's contents list to distinguish the two. Consecutive

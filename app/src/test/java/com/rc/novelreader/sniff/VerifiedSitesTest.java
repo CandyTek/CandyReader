@@ -66,7 +66,7 @@ public class VerifiedSitesTest {
             String title = book.getString("bookTitle");
             assertFalse(site, title.trim().isEmpty());
             JSONArray pages = book.getJSONArray("pages");
-            assertTrue("No chapter captures for " + site, pages.length() > 0);
+            assertTrue("No captures for " + site, pages.length() > 0);
             for (int j = 0; j < pages.length(); j++) {
                 JSONObject page = pages.getJSONObject(j);
                 String forward = page.isNull("nextPage") ? page.optString("nextChapter", null) : page.getString("nextPage");
@@ -100,10 +100,14 @@ public class VerifiedSitesTest {
         return cases;
     }
 
-    private PageResult analyze(String url, String file) throws Exception {
+    private Sniffer sniffer() throws Exception {
         Sniffer sniffer = new Sniffer();
         sniffer.rules.setBuiltin(SiteRule.parseList(read(Paths.get("src/main/assets/rules.json")), SiteRule.BUILTIN));
-        return sniffer.analyze(url, read(folder.resolve(file)));
+        return sniffer;
+    }
+
+    private PageResult analyze(String url, String file) throws Exception {
+        return sniffer().analyze(url, read(folder.resolve(file)));
     }
 
     @Before
@@ -113,9 +117,18 @@ public class VerifiedSitesTest {
     }
 
     @Test
-    public void recognizesChapter() {
+    public void recognizesExpectedPage() throws Exception {
         assertEquals(result.url, PageResult.Type.CHAPTER, result.type);
         assertFalse(chapter().errorPage);
+        if (page.has("rejectedResponse")) {
+            JSONObject blocked = page.getJSONObject("rejectedResponse");
+            assertEquals("HTTP " + blocked.getInt("httpStatus") + " at " + result.url, PageResult.Type.NONE,
+                    analyze(result.url, blocked.getString("input")).type);
+        }
+        if (page.has("requiresRendering")) {
+            assertNotEquals("The initial HTML has no readable chapter", PageResult.Type.CHAPTER,
+                    analyze(result.url, page.getString("requiresRendering")).type);
+        }
     }
 
     private PageResult.ChapterContent chapter() {
@@ -179,6 +192,13 @@ public class VerifiedSitesTest {
         PageResult detail = analyze(contents.getString("url"), contents.getString("input"));
         errors.checkThat("contents page", detail.type, equalTo(PageResult.Type.DETAIL));
         errors.checkThat("book title in contents", compact(detail.book.title), equalTo(compact(bookTitle)));
+        if (contents.has("entryUrl")) {
+            PageResult browser = sniffer().analyzeReadingPage(detail.url, read(folder.resolve(contents.getString("input"))));
+            errors.checkThat("browser reading entry", browser.bookEntryUrls,
+                    equalTo(Collections.singletonList(contents.getString("entryUrl"))));
+        }
+        if (contents.has("count"))
+            errors.checkThat("number of chapters in contents", detail.toc.size(), equalTo(contents.getInt("count")));
         for (int i = 0; i + 1 < detail.toc.size(); i++) {
             PageResult.ChapterRef current = detail.toc.get(i);
             if (!current.url.equals(contents.getString("currentUrl"))) continue;

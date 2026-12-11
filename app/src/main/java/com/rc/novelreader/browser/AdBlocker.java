@@ -207,19 +207,26 @@ public final class AdBlocker {
         return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
     }
 
-    static boolean cosmeticsOn(String url) { return cosmetic && isOn(Urls.host(url)); }
+    static boolean automaticHiding() { return cosmetic; }
 
-    static String cosmeticScript(String url, boolean strictPage) throws org.json.JSONException {
+    static String cosmeticScript(String url, boolean strictPage, boolean automatic, boolean updateDocument)
+            throws org.json.JSONException {
         AdFilterLists.awaitReady();
-        if (!http(url) || !cosmeticsOn(url)) return null;
-        String data = FilterEngine.pageRules(url);
-        if (data == null) return null;
-        org.json.JSONObject rules = new org.json.JSONObject(data);
-        if (!rules.has("css")) return null;
+        int generation = AdFilterLists.generation();
+        int version = automatic ? generation : ~generation;
+        org.json.JSONObject rules;
+        if (automatic) {
+            String data = FilterEngine.pageRules(url);
+            if (data == null) return null;
+            rules = new org.json.JSONObject(data);
+            if (!rules.has("css")) return null;
+        } else {
+            rules = AdFilterLists.manualElementRules(Urls.host(url), url, updateDocument);
+            if (rules == null) return null;
+        }
         String scriptlets = rules.optString("script");
         rules.remove("script");
-        int version = AdFilterLists.generation();
-        String overlays = rules.optBoolean("generic") || strictPage
+        String overlays = automatic && (rules.optBoolean("generic") || strictPage)
                 ? cosmeticJs.replace("__STRICT__", Boolean.toString(strictPage)) : "";
         return "(function(){if(location.href.split('#')[0]!==" + org.json.JSONObject.quote(Urls.stripFragment(url))
                 + ")return;\n" + overlays + "\nif(window.__candyFilterVersion===" + version + ")return;"

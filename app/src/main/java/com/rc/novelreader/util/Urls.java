@@ -16,6 +16,8 @@ public final class Urls {
             "com", "net", "org", "gov", "edu", "co", "ac", "or", "ne"));
     private static final Pattern DIGITS = Pattern.compile("\\d+");
     private static final Pattern PAGE_SUFFIX = Pattern.compile("^(.*?\\d)[_\\-]p?(\\d{1,2})(\\.\\w+)?$");
+    private static final Pattern PAGE_ORDINAL = Pattern.compile("[\uFF08(]第(\\d{1,3})[页頁][\uFF09)]$");
+    private static final Pattern SUFFIXED_PAGE = Pattern.compile("([^/]+?)_(\\d{1,3})(?:\\.\\w+)?$");
     private static final Pattern PAGE_QUERY = Pattern.compile("(?i)(^|&)(page|p|pg|fenye)=(\\d{1,3})(?=&|$)");
 
     /** Resolves href against base; returns null for non-http(s) or non-navigational links. */
@@ -175,6 +177,20 @@ public final class Urls {
         if (cur == null || next == null) return false;
         if (normalize(cur).equals(normalize(next))) return false;
         return chapterKey(cur).equals(chapterKey(next)) && pageNo(next) == pageNo(cur) + 1;
+    }
+
+    /** Some readers label every button "next chapter" and number page suffixes from zero.
+     * Require both the displayed ordinal and the chapter's stem or numeric permalink ID. */
+    public static boolean zeroBasedContinuation(String url, String next, String heading) {
+        if (next == null || heading == null || !sameSite(url, next) || normalize(url).equals(normalize(next))) return false;
+        Matcher page = PAGE_ORDINAL.matcher(heading);
+        Matcher suffix = SUFFIXED_PAGE.matcher(path(next));
+        if (!page.find() || !suffix.find() || !page.group(1).equals(suffix.group(2))) return false;
+        String path = path(url), file = path.substring(path.lastIndexOf('/') + 1);
+        String stem = suffix.group(1);
+        if (file.replaceFirst("(?:_\\d{1,3})?(?:\\.\\w+)?$", "").equals(stem))
+            return dirOf(url).equals(dirOf(next));
+        return stem.matches("\\d{4,18}") && Pattern.compile("(?<!\\d)" + stem + "(?!\\d)").matcher(file).find();
     }
 
     /** Turns user input into a URL, or null when it should be treated as a search query. */

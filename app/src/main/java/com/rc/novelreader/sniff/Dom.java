@@ -30,6 +30,22 @@ final class Dom {
     static void clean(Document doc) {
         restoreIndexedParagraphs(doc);
         expandParagraphStyles(doc);
+        markInlineCharacters(doc);
+        if (doc.selectFirst("html[data-reader-layout]") == null) {
+            // A script alongside a series of wrapped glyph paragraphs can rearrange
+            // them. Only a layout snapshot establishes their order and visibility.
+            Set<Element> checked = new HashSet<>();
+            for (Element img : doc.select("div > div > p > img[data-reader-inline]")) {
+                Element group = img.parent().parent().parent();
+                if (!checked.add(group) || group.childrenSize() < 3 || group.parent() == null) continue;
+                for (Element sibling : group.parent().children()) {
+                    if (sibling.normalName().equals("script") && sibling.hasAttr("src")) {
+                        group.attr("data-reader-pending", "");
+                        break;
+                    }
+                }
+            }
+        }
         // Readers sometimes attach a comment count to every paragraph and to the title.
         // Requiring the same numeric badge in prose avoids stripping ordinary numbers in italics.
         for (Element badge : doc.select("h1 i[class],h2 i[class]")) {
@@ -70,6 +86,28 @@ final class Dom {
     }
 
     private static final int COLLAPSED_LIST = 8;
+
+    // The raw HTML sometimes gives its character images a shared CSS class instead of
+    // inline dimensions. Require baseline alignment and a single-character display size.
+    private static final Pattern IMAGE_STYLE = Pattern.compile("(?:^|\\})\\s*img\\.([\\w-]{1,60})\\s*\\{([^{}]{1,512})(?=\\})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CHARACTER_HEIGHT = Pattern.compile("(?:^|;)\\s*height\\s*:\\s*(?:1em|(?:1[2-9]|2\\d|3[0-2])px)\\s*(?:!important\\s*)?(?:;|$)", Pattern.CASE_INSENSITIVE);
+
+    private static void markInlineCharacters(Document doc) {
+        if (doc.selectFirst("p img[class]") == null) return;
+        for (Element style : doc.select("style")) {
+            Matcher rule = IMAGE_STYLE.matcher(style.data());
+            while (rule.find()) {
+                String css = rule.group(2);
+                if (!css.contains("vertical-align") || !CHARACTER_HEIGHT.matcher(css).find()) continue;
+                Elements images = doc.getElementsByClass(rule.group(1));
+                if (images.size() < 2) continue;
+                for (Element image : images) {
+                    if (image.normalName().equals("img") && image.closest("p") != null)
+                        image.attr("data-reader-inline", "");
+                }
+            }
+        }
+    }
 
     private static final Pattern INDEX_ARRAY = Pattern.compile("\\[\\s*\\d{1,4}(?:\\s*,\\s*\\d{1,4}){3,1000}+\\s*\\]");
 

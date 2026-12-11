@@ -212,7 +212,7 @@
     <string name="pref_adblock">拦截广告与跟踪器</string>
     <string name="pref_adblock_sum">使用 EasyList 和自定义规则拦截广告与跟踪请求</string>
     <string name="pref_cosmetic">隐藏广告元素</string>
-    <string name="pref_cosmetic_sum">移除页面中的横幅、悬浮广告和劫持点击的透明层</string>
+    <string name="pref_cosmetic_sum">自动隐藏横幅、悬浮广告和劫持点击的透明层。关闭后&#xFF0C;手动标记的元素仍会隐藏。</string>
     <string name="pref_aggressive">小说站严格模式</string>
     <string name="pref_aggressive_sum">识别为小说站后&#xFF0C;拦截该站的第三方脚本、框架、弹窗与跳转</string>
     <string name="pref_auto_check">自动检查书架更新</string>
