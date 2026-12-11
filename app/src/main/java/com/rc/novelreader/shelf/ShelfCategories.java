@@ -8,6 +8,7 @@ import android.text.TextUtils;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import com.rc.novelreader.App;
@@ -42,8 +43,8 @@ final class ShelfCategories {
             rating = state.getInt("shelf_rating", rating);
         }
         a.findViewById(R.id.filterFolder).setOnClickListener(v -> chooseFolder(null));
-        a.findViewById(R.id.filterStatus).setOnClickListener(v -> chooseStatus());
-        a.findViewById(R.id.filterRating).setOnClickListener(v -> chooseRating(null));
+        a.findViewById(R.id.filterStatus).setOnClickListener(v -> filterMenu(v, false));
+        a.findViewById(R.id.filterRating).setOnClickListener(v -> filterMenu(v, true));
         a.findViewById(R.id.clearFilters).setOnClickListener(v -> clear());
     }
 
@@ -119,15 +120,22 @@ final class ShelfCategories {
         reload.run();
     }
 
-    private void chooseStatus() {
-        String[] choices = {a.getString(R.string.sh_all_status), a.getString(R.string.sh_unfinished),
-                a.getString(R.string.sh_finished)};
-        new AlertDialog.Builder(a).setTitle(R.string.sh_read_status)
-                .setSingleChoiceItems(choices, status + 1, (d, which) -> {
-                    d.dismiss();
-                    status = which - 1;
-                    apply();
-                }).setNegativeButton(R.string.cancel, null).show();
+    private void filterMenu(View anchor, boolean stars) {
+        PopupMenu menu = new PopupMenu(a, anchor);
+        for (int value = ALL; value <= (stars ? 5 : 1); value++) {
+            String label = value == ALL ? a.getString(stars ? R.string.sh_all_ratings : R.string.sh_all_status)
+                    : stars ? ratingLabel(value) : a.getString(statusLabel(value));
+            menu.getMenu().add(1, value + 2, value + 1, label)
+                    .setCheckable(true).setChecked(value == (stars ? rating : status));
+        }
+        menu.getMenu().setGroupCheckable(1, true, true);
+        menu.setOnMenuItemClickListener(item -> {
+            if (stars) rating = item.getItemId() - 2;
+            else status = item.getItemId() - 2;
+            apply();
+            return true;
+        });
+        menu.show();
     }
 
     void toggleFinished(Book b) {
@@ -137,24 +145,12 @@ final class ShelfCategories {
         reload.run();
     }
 
-    void chooseRating(Book book) {
-        int first = book == null ? ALL : 0;
-        String[] choices = new String[6 - first];
-        for (int n = first; n <= 5; n++) choices[n - first] = n == ALL ? a.getString(R.string.sh_all_ratings) : ratingLabel(n);
-        int current = book == null ? rating : book.rating;
-        new AlertDialog.Builder(a).setTitle(book == null ? R.string.sh_rating : R.string.sh_rate_book)
-                .setSingleChoiceItems(choices, current - first, (d, which) -> {
-                    d.dismiss();
-                    if (book == null) {
-                        rating = which + first;
-                        apply();
-                    } else {
-                        ContentValues values = new ContentValues();
-                        values.put("rating", which + first);
-                        Db.updateBook(book.id, values);
-                        reload.run();
-                    }
-                }).setNegativeButton(R.string.cancel, null).show();
+    void rate(Book book, int stars) {
+        ContentValues values = new ContentValues();
+        values.put("rating", stars);
+        Db.updateBook(book.id, values);
+        book.rating = stars;
+        reload.run();
     }
 
     void chooseFolder(Book book) {

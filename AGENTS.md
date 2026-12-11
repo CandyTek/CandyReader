@@ -259,8 +259,8 @@ browser/
   UserScripts.java       saved scripts, userscript headers and include/exclude matching. Tab runs each matching
                          automatic script separately after load. PageInfoSheet also runs scripts on demand.
   SiteTests.java         debug builds only: the owner's hand-test verdict per primary domain (prefs file "site_tests")
-  Favicons.java          one site icon per host (files/favicons/<host>.png + memory cache), fed only by
-                         WebView's onReceivedIcon; used by bookmarks, history, start tiles, suggestions, tab list
+  Favicons.java          one site icon per host (files/favicons/v2@<host>.png + memory cache), fed by
+                         WebView's history and live icon; used by bookmarks, search engines, history, tiles and tabs
   TabThumbs.java         a half-size picture per tab (Tab.thumb, files/tabthumbs/<tab id>.jpg), drawn from the
                          view on screen
   TabSwitcher.java       the two tab views made of those pictures: the grid and the swipe carousel
@@ -340,6 +340,7 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 - `AdPageRules` keeps existing exact addresses and distinguishes host with effective port, host on all ports,
   and regular expressions. Navigation and subresource checks share an immutable compiled snapshot.
 - `WebPaging` uses the visible page height for volume keys, floating controls and blank-area taps.
+  The optional `web_float_down_only` hides the upper button and its spacing together.
   Blank-area detection runs in the displayed document. `WebSpeech` uses the same text extraction as
   `ReadingView` for whole pages. Selection speech reads only the selected text. Its foreground toolbar
   navigates paragraphs, while sentence-sized utterances keep pause/resume useful without word timing.
@@ -396,7 +397,7 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 - Incognito tabs: no history, not saved, no cache, but **cookies are shared** (WebView limitation). Do not
   describe them as isolated.
 - Browser cover capture uses the loaded image or its visible pixels. `Covers` reads the saved copy for shelf rows and book sheets. Keep cover display free of network requests.
-- Site icons: `Favicons` stores what WebView delivers in `onReceivedIcon` (not for incognito tabs) and never
+- Site icons: `Favicons` stores WebView icons for the displayed history entry (except in incognito tabs) and never
   fetches anything itself, so it costs no request. Any new list of pages should call `Favicons.show(view, url,
   fallbackIcon, tint)` instead of drawing its own placeholder. Clearing history retains icons for bookmarks
   and home favorites.
@@ -715,6 +716,8 @@ plain HTTP yields nothing usable. Whole-book caching is user-started and sequent
   per book and retains the last three launches for that book. Finishing the reader adds a separate history
   entry. Version 4 imports manual reader bookmarks from the previous `reader_marks` preferences.
   Shelf edits own a book's finished flag, rating and folder. Site refreshes must preserve them.
+  `BookActions` is the long-press sheet. Tapping the current star again clears the rating.
+  `BookOpening` positions the shelf snapshot and cover in screen coordinates across cutout insets.
   A schema change needs a version bump and an `onUpgrade` step; `onCreate` must build the same result.
 - Chapter text lives in files, not the database. Books without a contents page are "linked" books chained
   through next links (`Library.appendLinked`); they must not adopt an arbitrary list as contents.

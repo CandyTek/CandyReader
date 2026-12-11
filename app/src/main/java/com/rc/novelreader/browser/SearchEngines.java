@@ -164,8 +164,25 @@ public final class SearchEngines {
         persist(editor);
     }
 
+    static Bitmap cachedIcon(Engine e) {
+        String url = e.url.replace("%s", "query");
+        Bitmap exact = Favicons.get(url);
+        if (exact != null) return exact;
+        // A visit to the mobile home page may never touch the desktop search host.
+        // Keep custom subdomains separate, even if they share a registrable domain.
+        String host = Urls.host(url);
+        String root = Urls.registrable(host);
+        if (!host.equals(root) && !host.equals("www." + root) && !host.equals("m." + root)) return null;
+        for (String prefix : new String[]{"www.", "", "m."}) {
+            if ((prefix + root).equals(host)) continue;
+            Bitmap other = Favicons.get("https://" + prefix + root);
+            if (other != null) return other;
+        }
+        return null;
+    }
+
     static Bitmap icon(Context context, Engine e, int size) {
-        Bitmap have = Favicons.get(e.url);
+        Bitmap have = cachedIcon(e);
         if (have != null) return have;
         String name = e.label(context);
         String letter = name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);

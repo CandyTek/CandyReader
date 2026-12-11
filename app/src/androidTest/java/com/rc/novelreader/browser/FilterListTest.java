@@ -37,8 +37,14 @@ public class FilterListTest {
                 assertEquals(previous, AdFilterLists.custom());
                 assertTrue(visibleResult(browser, "document.getAnimations().length===0"));
 
+                // A site can shadow the animation API. Selection must still work through
+                // a boxless layout wrapper and a link with a duplicate class.
+                assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').innerHTML="
+                        + "'<span style=\"display:contents\"><a href=/portal/>Banner</a><a>Keep</a></span>';"
+                        + "Element.prototype.animate=undefined;true"));
                 Ui.main(browser::pickAdElement);
                 tapBanner(browser);
+                assertTrue(visibleResult(browser, "document.querySelector('a').style.outlineStyle==='solid'"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_larger);
                 tapButton(browser, com.rc.novelreader.R.string.pick_hide);
                 assertTrue(visibleResult(browser, "getComputedStyle(document.getElementById('pickerFixture')).display==='none'"

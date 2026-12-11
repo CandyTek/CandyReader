@@ -188,14 +188,6 @@
 
         <include layout="@layout/web_speech_bar" />
 
-        <ProgressBar
-            android:id="@+id/progress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="2dp"
-            android:max="100"
-            android:progressDrawable="@drawable/progress_line" />
-
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -223,6 +215,16 @@
                     android:paddingEnd="16dp"
                     android:paddingBottom="24dp" />
             </ScrollView>
+
+            <ProgressBar
+                android:id="@+id/progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:layout_gravity="top"
+                android:max="100"
+                android:visibility="invisible"
+                android:progressDrawable="@drawable/progress_line" />
 
             <TextView
                 android:id="@+id/fab"

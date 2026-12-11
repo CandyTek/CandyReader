@@ -533,18 +533,12 @@ public class ShelfActivity extends Activity implements Events.Listener {
     }
 
     private void showBookMenu(final Book b) {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        labels.add(getString(R.string.book_info));
-        acts.add(() -> BookSheet.show(this, b.id));
-        labels.add(getString(b.finished ? R.string.sh_mark_unfinished : R.string.sh_mark_finished));
-        acts.add(() -> categories.toggleFinished(b));
-        labels.add(getString(R.string.sh_rate_book));
-        acts.add(() -> categories.chooseRating(b));
-        labels.add(getString(R.string.sh_move_folder));
-        acts.add(() -> categories.chooseFolder(b));
-        labels.add(getString(b.pinned ? R.string.unpin : R.string.pin));
-        acts.add(() -> {
+        BookActions sheet = new BookActions(this, b, stars -> categories.rate(b, stars));
+        sheet.add(R.drawable.ic_info, R.string.sh_details, () -> BookSheet.show(this, b.id));
+        sheet.add(b.finished ? R.drawable.ic_book : R.drawable.ic_book_checked,
+                b.finished ? R.string.sh_mark_unfinished : R.string.sh_mark_finished, () -> categories.toggleFinished(b));
+        sheet.add(R.drawable.ic_folder, R.string.sh_folder, () -> categories.chooseFolder(b));
+        sheet.add(R.drawable.ic_pin, b.pinned ? R.string.unpin : R.string.pin, () -> {
             b.pinned = !b.pinned;
             android.content.ContentValues v = new android.content.ContentValues();
             v.put("pinned", b.pinned ? 1 : 0);
@@ -553,19 +547,16 @@ public class ShelfActivity extends Activity implements Events.Listener {
         });
         // an imported book is its own cache and has no page on the web
         if (!b.local()) {
-            labels.add(getString(R.string.cache_all));
-            acts.add(() -> {
+            sheet.add(R.drawable.ic_download, R.string.cache_all, () -> {
                 askNotifications();
                 DownloadService.choose(this, b, 0, -1);
             });
-            labels.add(getString(R.string.clear_cache));
-            acts.add(() -> App.IO.execute(() -> {
+            sheet.add(R.drawable.ic_delete, R.string.sh_clear_cache, () -> App.IO.execute(() -> {
                 Library.clearCache(b.id);
                 App.toast(getString(R.string.cache_cleared));
             }));
         }
-        labels.add(getString(b.pdf() ? R.string.save_pdf : R.string.export_txt));
-        acts.add(() -> {
+        sheet.add(R.drawable.ic_save, b.pdf() ? R.string.sh_export_pdf : R.string.sh_export_txt, () -> {
             exportBookId = b.id;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(b.pdf() ? "application/pdf" : "text/plain").putExtra(Intent.EXTRA_TITLE, b.title + (b.pdf() ? ".pdf" : ".txt"));
@@ -576,17 +567,14 @@ public class ShelfActivity extends Activity implements Events.Listener {
             }
         });
         if (!b.local()) {
-            labels.add(getString(R.string.open_source_page));
-            acts.add(() -> BrowserActivity.open(this, Library.originalPage(b.id)));
+            sheet.add(R.drawable.ic_globe, R.string.sh_source, () -> BrowserActivity.open(this, Library.originalPage(b.id)));
         }
-        labels.add(getString(R.string.remove_book));
-        acts.add(() -> new AlertDialog.Builder(this).setMessage(getString(R.string.remove_confirm, b.title))
+        sheet.show(() -> new AlertDialog.Builder(this).setMessage(getString(R.string.remove_confirm, b.title))
                 .setPositiveButton(R.string.ok, (dd, w) -> App.IO.execute(() -> {
                     Library.deleteBook(b.id);
                     App.toast(getString(R.string.removed));
                 }))
                 .setNegativeButton(R.string.cancel, null).show());
-        new AlertDialog.Builder(this).setTitle(b.title).setItems(labels.toArray(new String[0]), (d, which) -> acts.get(which).run()).show();
     }
 
     private void askNotifications() {

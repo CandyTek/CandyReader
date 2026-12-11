@@ -15,8 +15,8 @@
     <string name="sh_all_status">Any reading status</string>
     <string name="sh_finished">Finished</string>
     <string name="sh_unfinished">Unfinished</string>
-    <string name="sh_mark_finished">Mark as finished</string>
-    <string name="sh_mark_unfinished">Mark as unfinished</string>
+    <string name="sh_mark_finished">Mark finished</string>
+    <string name="sh_mark_unfinished">Undo finish</string>
     <string name="sh_rating">Rating</string>
     <string name="sh_all_ratings">Any rating</string>
     <string name="sh_unrated">Unrated</string>
@@ -848,7 +848,7 @@
     <string name="pick_larger">Larger</string>
     <string name="pick_hide">Hide</string>
     <string name="pick_element_hint">Tap an element, adjust the highlighted area, then tap Hide.</string>
-    <string name="pick_element_disabled">Enable JavaScript, ad blocking for this site, and element hiding to pick an element.</string>
+    <string name="pick_element_disabled">To select an ad here, enable “%s” first.</string>
     <string name="pick_element_saved">Element hidden. You can remove the rule in My filters.</string>
     <string name="run_script">Run JavaScript</string>
     <string name="temporary_script">Temporary script</string>
@@ -862,4 +862,12 @@
     <string name="script_auto">Run automatically on matching pages</string>
     <string name="script_import">Import script file</string>
     <string name="script_file_limit">Choose a UTF-8 script up to 1 MB.</string>
+    <string name="web_float_down_only">Only show the page-down button</string>
+    <string name="sh_details">Details</string>
+    <string name="sh_folder">Move</string>
+    <string name="sh_clear_cache">Clear cache</string>
+    <string name="sh_source">Source</string>
+    <string name="sh_clear_rating">Clear rating</string>
+    <string name="sh_export_txt">Export TXT</string>
+    <string name="sh_export_pdf">Save PDF</string>
 </resources>

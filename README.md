@@ -64,11 +64,13 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   add, rename, edit or remove custom engines. While editing, the right-hand button submits the address or search.
   Back, the Home button or tapping below the suggestions dismisses the panel. The manager is also available in Settings.
   On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
-  has the page looked at now. Browser settings can hide both reading buttons while keeping manual detection in the tools menu.
+  has the page looked at now. **Detect novel** in the tools menu analyzes the visible page again and
+  opens the chapter or book details on success, even when the reading buttons are hidden.
 - **Page controls** - enable faster color matching under the page-color setting. Turn pages with the volume
   keys, draggable up/down buttons, or a tap on blank space in the top or bottom quarter of the page
   (requires JavaScript). Choose the distance as a percentage of the visible height and optionally snap
-  the buttons to the nearest side. “Read web page aloud” (Ctrl+Shift+U) reads the article with an installed
+  the buttons to the nearest side. You can also show only the page-down button.
+  “Read web page aloud” (Ctrl+Shift+U) reads the article with an installed
   Android voice. You can also select text and choose “Read selection aloud”. The toolbar pauses, resumes,
   skips paragraphs and lets you jump by tapping the paragraph count. The page follows the spoken phrase,
   with word highlighting on engines that supply timing. The toolbar also shows the phrase as a caption.
@@ -91,7 +93,7 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   novel actions (bookshelf, reading mode, detect novel, continue the book read last). Defaults: Back closes
   the tab, Forward opens the history, Home opens the bookshelf, Tabs opens a new tab.
 - **Tools panel** - swipe or use the arrows to browse pages of five columns and two rows. Settings also offers
-  a single scrollable five-column grid. Choose **Customize panel**, tap two icons to swap positions, then
+  a single scrollable five-column grid. Tap the **Customize panel** tile, tap two icons to swap positions, then
   save. Both layouts use this order. The power icon exits the browser and the down chevron collapses the panel. Closing all tabs in the tab
   switcher asks for confirmation.
 - The menu shows a phone or a monitor for the current tab's user agent. The address bar marks a saved offline
@@ -135,7 +137,8 @@ To rebuild on Windows, install Rust with the four targets listed in `tools/build
 The Cargo lockfile pins the engine and its dependencies. The filter snapshot, resource provenance and notices
 are in `app/src/main/assets/adblock/`.
 
-Use **Block ad element** in the tools menu to tap a banner or frame. Adjust the highlighted area
+With JavaScript, ad blocking for the site and **Hide ad elements** enabled, choose **Block ad element**
+in the tools menu and tap a banner or frame. Adjust the highlighted area
 with **Larger** or **Smaller**, then tap **Hide**. The browser saves a site-specific cosmetic rule
 in **My filters**, where you can remove it to restore the element.
 
@@ -293,8 +296,9 @@ bookmarked. Browser history can group consecutive visits to a site, with a tap t
 
 ### Module 4 - bookshelf (`shelf/`, `data/`)
 
-Long-press a book to mark it as finished, rate it from one to five stars, clear its rating, or move it to a
-folder. The three controls above the covers filter by folder, reading status and rating together. The shelf
+Long-press a book to open its action sheet. Tap a star to rate the book and tap the same star again to
+clear the rating. The icons below the stars include moving the book to a folder and marking it finished.
+The reading status and rating menus above the covers work together with the folder filter. The shelf
 remembers these choices. The small icon beside Sort clears the active filters. Open the folder filter
 and choose **Manage folders** to create, rename or delete them. Deleting a
 folder returns its books to Unfiled and preserves their reading progress.

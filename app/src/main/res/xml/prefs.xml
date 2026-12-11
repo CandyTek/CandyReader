@@ -61,6 +61,7 @@
         <SwitchPreference android:key="web_blank_turn" android:title="@string/web_blank_turn" android:defaultValue="false" />
         <SwitchPreference android:key="web_volume_turn" android:title="@string/web_volume_turn" android:defaultValue="false" />
         <SwitchPreference android:key="web_float_turn" android:title="@string/web_float_turn" android:defaultValue="false" />
+        <SwitchPreference android:key="web_float_down_only" android:title="@string/web_float_down_only" android:defaultValue="false" android:dependency="web_float_turn" />
         <SwitchPreference android:key="web_float_snap" android:title="@string/web_float_snap" android:defaultValue="true" android:dependency="web_float_turn" />
         <ListPreference android:key="web_turn_percent" android:title="@string/web_turn_percent" android:defaultValue="90"
             android:summary="%s" android:entries="@array/web_turn_names" android:entryValues="@array/web_turn_values" />

@@ -57,6 +57,20 @@ public class ShelfScrollTest {
         Db.get().delete("books", "urlKey LIKE 'local:scroll-test-%'", null);
     }
 
+    @Test public void longPressRatesAndClearsWithoutRemovingTheBook() throws Exception {
+        long id = Ui.get(() -> {
+            long first = grid.getItemIdAtPosition(0);
+            grid.getOnItemLongClickListener().onItemLongClick(grid, grid.getChildAt(0), 0, first);
+            return first;
+        });
+        Ui.tapText(shelf.getString(R.string.sh_stars, 4));
+        assertTrue(Ui.waitFor(3000, () -> Db.book(id).rating == 4));
+        Ui.tapText(shelf.getString(R.string.sh_clear_rating));
+        assertTrue(Ui.waitFor(3000, () -> Db.book(id).rating == 0));
+        Ui.tapText(shelf.getString(R.string.pin));
+        assertTrue(Ui.waitFor(3000, () -> Db.book(id).pinned));
+    }
+
     private void touch(long down, int action, float y) {
         touch(down, action, .5f, y);
     }

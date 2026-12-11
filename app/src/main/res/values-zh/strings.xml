@@ -15,8 +15,8 @@
     <string name="sh_all_status">全部阅读状态</string>
     <string name="sh_finished">已看完</string>
     <string name="sh_unfinished">未看完</string>
-    <string name="sh_mark_finished">标记为已看完</string>
-    <string name="sh_mark_unfinished">标记为未看完</string>
+    <string name="sh_mark_finished">标为看完</string>
+    <string name="sh_mark_unfinished">取消看完</string>
     <string name="sh_rating">评分</string>
     <string name="sh_all_ratings">全部评分</string>
     <string name="sh_unrated">未评分</string>
@@ -842,7 +842,7 @@
     <string name="pick_larger">扩大</string>
     <string name="pick_hide">隐藏</string>
     <string name="pick_element_hint">点选广告，调整高亮范围，然后点“隐藏”。</string>
-    <string name="pick_element_disabled">请先启用 JavaScript、本站广告拦截和元素隐藏。</string>
+    <string name="pick_element_disabled">要在此页标记广告&#xFF0C;请先开启“%s”。</string>
     <string name="pick_element_saved">元素已隐藏，可在“我的过滤规则”中删除这条规则。</string>
     <string name="run_script">运行 JS 脚本</string>
     <string name="temporary_script">临时脚本</string>
@@ -856,4 +856,12 @@
     <string name="script_auto">在匹配网页上自动运行</string>
     <string name="script_import">导入脚本文件</string>
     <string name="script_file_limit">请选择 1 MB 以内的 UTF-8 脚本。</string>
+    <string name="web_float_down_only">悬浮面板只显示下翻页</string>
+    <string name="sh_details">详情</string>
+    <string name="sh_folder">移至文件夹</string>
+    <string name="sh_clear_cache">清除缓存</string>
+    <string name="sh_source">来源网页</string>
+    <string name="sh_clear_rating">清除评分</string>
+    <string name="sh_export_txt">导出 TXT</string>
+    <string name="sh_export_pdf">保存 PDF</string>
 </resources>

@@ -10,7 +10,6 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -106,15 +105,29 @@ public final class BookOpening {
         if (shelf == null || shelf.getWidth() < 2 || shelf.getHeight() < 2) return null;
         boolean hide = cover != null && cover.getRootView() == shelf && cover.getVisibility() == View.VISIBLE;
         try {
-            Bitmap bitmap = Bitmap.createBitmap(shelf.getWidth() / 2, shelf.getHeight() / 2, Bitmap.Config.RGB_565);
+            int[] origin = new int[2];
+            shelf.getLocationOnScreen(origin);
+            int width = shelf.getWidth(), height = shelf.getHeight();
+            Bitmap bitmap = Bitmap.createBitmap((width + 1) / 2, (height + 1) / 2, Bitmap.Config.RGB_565);
             Canvas canvas = new Canvas(bitmap);
-            canvas.scale(.5f, .5f);
+            canvas.scale((float) bitmap.getWidth() / width, (float) bitmap.getHeight() / height);
             // Once the spine moves, the space the book occupied on the shelf becomes visible again.
             if (hide) cover.setVisibility(View.INVISIBLE);
             shelf.draw(canvas);
-            BitmapDrawable drawable = new BitmapDrawable(activity.getResources(), bitmap);
-            drawable.setGravity(Gravity.FILL);
-            return drawable;
+            // The immersive reader can extend into a cutout that the shelf window avoided.
+            // Keep the captured rectangle in screen coordinates, just like the lifted cover.
+            View decor = activity.getWindow().getDecorView();
+            return new BitmapDrawable(activity.getResources(), bitmap) {
+                private final int[] location = new int[2];
+                private final Rect target = new Rect(0, 0, width, height);
+
+                @Override public void draw(Canvas c) {
+                    decor.getLocationOnScreen(location);
+                    target.offsetTo(origin[0] - location[0], origin[1] - location[1]);
+                    c.drawColor(android.graphics.Color.BLACK);
+                    c.drawBitmap(getBitmap(), null, target, getPaint());
+                }
+            };
         } catch (OutOfMemoryError | RuntimeException ignored) {
             return null;
         } finally {

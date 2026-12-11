@@ -17,7 +17,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
@@ -794,6 +793,12 @@ public class BrowserActivity extends Activity {
         else switchTo(next != null && tabs.contains(next) ? next : tabs.get(Math.min(idx, tabs.size() - 1)));
     }
 
+    void onIconChanged() {
+        homeDirty = true;
+        siteIconKey = null;
+        if (!isDestroyed() && cur != null && (cur.isHome() || urlBox.hasFocus())) refreshUi();
+    }
+
     void onTabChanged(Tab t) {
         if (t == cur && !isDestroyed()) {
             if (swipeTab == t && t.pageSeq != swipeDocument) cancelPageSwipe();
@@ -1050,7 +1055,7 @@ public class BrowserActivity extends Activity {
             case "detect_novel":
                 if (page) {
                     App.toast(getString(R.string.sniffing));
-                    cur.sniffNow();
+                    cur.sniffThenRead();
                 }
                 break;
             case "continue_reading":
@@ -1193,7 +1198,7 @@ public class BrowserActivity extends Activity {
         btnStar.setImageTintList(ColorStateList.valueOf(getColor(starOn ? R.color.brand : R.color.text_secondary)));
 
         PageResult r = cur.sniffed;
-        if (hideSniff || r == null || cur.hideDiscovery) fab.setVisibility(View.GONE);
+        if (hideSniff || r == null || cur.hideDiscovery || picker instanceof AdElementPicker) fab.setVisibility(View.GONE);
         else {
             fab.setText(r.type == PageResult.Type.CHAPTER ? R.string.reading_mode : cur.onShelf ? R.string.checked_discovery : R.string.book_detected);
             if (fab.getVisibility() != View.VISIBLE) {
@@ -1674,20 +1679,7 @@ public class BrowserActivity extends Activity {
     // ------------------------------------------------------------------ sheets
 
     Dialog sheet(View content) {
-        Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        content.setBackgroundResource(R.drawable.sheet_bg);
-        d.setContentView(content);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            // full width on phones, a centred panel on wide screens
-            int screen = getResources().getDisplayMetrics().widthPixels;
-            w.setLayout(Math.min(screen, App.dp(520)), WindowManager.LayoutParams.WRAP_CONTENT);
-            w.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            w.getAttributes().windowAnimations = android.R.style.Animation_InputMethod;
-        }
-        return d;
+        return com.rc.novelreader.BottomSheet.create(this, content);
     }
 
     static final class Item {
@@ -1924,7 +1916,7 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_search, R.string.find_in_page, false, any, this::openFind));
         items.add(new Item(R.drawable.ic_book, R.string.detect_novel, false, page, () -> {
             App.toast(getString(R.string.sniffing));
-            cur.sniffNow();
+            cur.sniffThenRead();
         }));
 
         boolean speaking = webSpeech.active();
@@ -2570,8 +2562,12 @@ public class BrowserActivity extends Activity {
 
     void pickAdElement() {
         if (cur == null || cur.web == null || !AdBlocker.http(cur.url)) return;
-        if (!cur.web.getSettings().getJavaScriptEnabled() || !AdBlocker.cosmeticsOn(cur.url)) {
-            App.toast(getString(R.string.pick_element_disabled));
+        int disabled = !cur.web.getSettings().getJavaScriptEnabled() ? R.string.javascript
+                : !App.prefs().getBoolean("adblock", true) ? R.string.pref_adblock
+                : AdBlocker.isSiteOff(Urls.host(cur.url)) ? R.string.adblock_site
+                : !AdBlocker.cosmeticsOn(cur.url) ? R.string.pref_cosmetic : 0;
+        if (disabled != 0) {
+            App.toast(getString(R.string.pick_element_disabled, getString(disabled)));
             return;
         }
         try {
@@ -2579,9 +2575,9 @@ public class BrowserActivity extends Activity {
             if (picker != null) picker.close(false);
             picker = new AdElementPicker(this, cur, (FrameLayout) webHolder.getParent(), script, reopen -> {
                 picker = null;
-                updatePageButtons();
+                refreshUi();
             });
-            updatePageButtons();
+            refreshUi();
         } catch (java.io.IOException e) {
             App.toast(getString(R.string.open_failed, e.getMessage()));
         }

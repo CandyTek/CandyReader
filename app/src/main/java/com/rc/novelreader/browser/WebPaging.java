@@ -37,7 +37,9 @@ final class WebPaging {
             button.setContentDescription(activity.getString(direction < 0 ? R.string.web_up : R.string.web_down));
             button.setOnClickListener(v -> turn(activity.current(), direction));
             button.setOnTouchListener(this::drag);
-            controls.addView(button, App.dp(44), App.dp(44));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(App.dp(44), App.dp(44));
+            if (direction < 0) lp.bottomMargin = App.dp(16);
+            controls.addView(button, lp);
         }
         frame.addView(controls, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT));
         frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> position());
@@ -56,6 +58,8 @@ final class WebPaging {
     }
 
     void show(boolean visible) {
+        controls.getChildAt(0).setVisibility(App.prefs().getBoolean("web_float_down_only", false)
+                ? View.GONE : View.VISIBLE);
         controls.setVisibility(visible && App.prefs().getBoolean("web_float_turn", false) ? View.VISIBLE : View.GONE);
         if (visible && !dragging && App.prefs().getBoolean("web_float_snap", true) && horizontal > 0 && horizontal < 1) position();
     }

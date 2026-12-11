@@ -1,20 +1,26 @@
 (function (action, x, y) {
     var state = window.__candyElementPicker;
-    if (state && state.mark) state.mark.cancel();
+    if (state && state.mark && typeof state.mark.cancel === 'function') state.mark.cancel();
     if (action === 'close') {
         delete window.__candyElementPicker;
         return;
     }
     function selectable(node) {
-        return node && node.isConnected && node !== document.body && node !== document.documentElement;
+        return node && node !== document.body && node !== document.documentElement
+            && document.documentElement.contains(node);
     }
     if (action === 'pick') {
         var viewport = window.visualViewport;
-        var hit = document.elementFromPoint(x * (viewport ? viewport.width : innerWidth),
-                                            y * (viewport ? viewport.height : innerHeight));
+        // Touch coordinates are relative to the visible portion after pinch zoom and pan.
+        var px = viewport ? viewport.offsetLeft + x * viewport.width : x * innerWidth;
+        var py = viewport ? viewport.offsetTop + y * viewport.height : y * innerHeight;
+        var hit = document.elementFromPoint(px, py);
         state = window.__candyElementPicker = { path: [], index: 0 };
         while (selectable(hit) && state.path.length < 64) {
-            state.path.push(hit);
+            // A display:contents wrapper has no box to highlight. Some XML tags cannot
+            // be expressed in the deliberately restricted selector grammar either.
+            if (hit.getClientRects().length && /^[A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(hit.localName))
+                state.path.push(hit);
             hit = hit.parentElement;
         }
     }
@@ -34,13 +40,14 @@
     for (var node = target; node && parts.length < 64; node = node.parentElement) {
         if (node === document.body) { parts.unshift('body'); break; }
         var tag = node.localName;
-        if (!ident.test(tag)) return null;
+        if (!ident.test(tag)) break;
         if (ident.test(node.id) && unique('#' + node.id, node)) {
             parts.unshift('#' + node.id);
             break;
         }
         var segment = tag;
-        for (var name of Array.from(node.classList).slice(0, 6)) {
+        for (var i = 0; i < node.classList.length && i < 6; i++) {
+            var name = node.classList[i];
             if (!ident.test(name)) continue;
             segment += '.' + name;
             if (unique(segment, node)) break;
@@ -48,16 +55,32 @@
         if (segment !== tag && unique(segment, node)) { parts.unshift(segment); break; }
         var parent = node.parentElement;
         if (!parent) return null;
-        var siblings = Array.from(parent.children);
-        if (siblings.some(function (other) { return other !== node && other.matches(segment); })) {
-            segment += ':nth-of-type(' + (1 + siblings.slice(0, siblings.indexOf(node))
-                .filter(function (other) { return other.localName === tag; }).length) + ')';
+        var position = 1, ambiguous = false;
+        for (var other = parent.firstElementChild; other; other = other.nextElementSibling) {
+            if (other === node || other.localName !== tag) continue;
+            if (other.matches(segment)) ambiguous = true;
+            if (other.compareDocumentPosition(node) & 4) position++;
         }
+        if (ambiguous) segment += ':nth-of-type(' + position + ')';
         parts.unshift(segment);
     }
     var selector = parts.join(' > ');
-    if (!unique(selector, target)) return null;
+    if (!selector || !unique(selector, target)) return null;
     var highlight = { outline: '3px solid #ff6038', outlineOffset: '-3px', backgroundColor: 'rgba(255,112,72,.28)' };
-    state.mark = target.animate([highlight, highlight], {duration: 1000, iterations: Infinity});
+    try {
+        state.mark = target.animate([highlight, highlight], {duration: 1000, iterations: Infinity});
+        if (!state.mark || typeof state.mark.cancel !== 'function') throw Error();
+    } catch (ignored) {
+        // Older WebViews and pages that replace Element.animate still allow picking.
+        var style = target.style;
+        var old = ['outline', 'outline-offset'].map(function (key) {
+            return [key, style.getPropertyValue(key), style.getPropertyPriority(key)];
+        });
+        style.setProperty('outline', highlight.outline, 'important');
+        style.setProperty('outline-offset', highlight.outlineOffset, 'important');
+        state.mark = {cancel: function () {
+            old.forEach(function (v) { style.setProperty(v[0], v[1], v[2]); });
+        }};
+    }
     return [selector, state.index > 0, state.index + 1 < state.path.length];
 })

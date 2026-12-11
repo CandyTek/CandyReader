@@ -40,7 +40,9 @@ final class ToolsPanel {
         this.refresh = refresh;
         // Resource names survive upgrades and locale changes. Append any newly available tools.
         Map<String, Item> available = new LinkedHashMap<>();
+        Item customize = new Item(R.drawable.ic_tune, R.string.tools_customize, false, true, this::toggleEditor);
         for (Item item : defaults) available.put(key(item), item);
+        available.put(key(customize), customize);
         for (String id : App.prefs().getString("tools_order", "").split(",")) {
             Item item = available.remove(id);
             if (item != null) items.add(item);
@@ -88,12 +90,13 @@ final class ToolsPanel {
         divider.setBackgroundColor(activity.getColor(R.color.divider));
         panel.addView(divider, new LinearLayout.LayoutParams(-1, App.dp(1)));
         LinearLayout footer = new LinearLayout(activity);
-        footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        footer.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, COLUMNS - 2));
         footer.addView(iconButton(R.drawable.ic_power, R.string.exit, () -> {
             dialog.dismiss();
             activity.finish();
-        }));
-        footer.addView(iconButton(R.drawable.ic_collapse, R.string.tools_collapse, dialog::dismiss));
+        }), new LinearLayout.LayoutParams(0, App.dp(48), 1));
+        footer.addView(iconButton(R.drawable.ic_collapse, R.string.tools_collapse, dialog::dismiss),
+                new LinearLayout.LayoutParams(0, App.dp(48), 1));
         panel.addView(footer);
     }
 
@@ -118,19 +121,21 @@ final class ToolsPanel {
         render();
     }
 
+    private void toggleEditor() {
+        if (editing) {
+            List<String> order = new ArrayList<>();
+            for (Item item : items) order.add(key(item));
+            App.prefs().edit().putString("tools_order", TextUtils.join(",", order)).apply();
+        }
+        editing = !editing;
+        selected = -1;
+        scroll.scrollTo(0, 0);
+        render();
+    }
+
     private void render() {
         header.removeAllViews();
-        header.addView(button(editing ? R.string.save : R.string.tools_customize, () -> {
-            if (editing) {
-                List<String> order = new ArrayList<>();
-                for (Item item : items) order.add(key(item));
-                App.prefs().edit().putString("tools_order", TextUtils.join(",", order)).apply();
-            }
-            editing = !editing;
-            selected = -1;
-            scroll.scrollTo(0, 0);
-            render();
-        }));
+        if (editing) header.addView(button(R.string.save, this::toggleEditor));
         hint.setVisibility(editing ? View.VISIBLE : View.GONE);
         if (paged && !editing) {
             header.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
@@ -185,6 +190,8 @@ final class ToolsPanel {
                     selected = -1;
                 }
                 renderGrid();
+            } else if (item.label == R.string.tools_customize) {
+                item.action.run();
             } else {
                 dialog.dismiss();
                 item.action.run();

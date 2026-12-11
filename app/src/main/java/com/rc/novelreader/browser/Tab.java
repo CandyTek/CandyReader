@@ -92,7 +92,7 @@ final class Tab {
         return isDocumentFile(u) ? localDocument.toString() + u.substring(localFileUrl.length()) : u;
     }
     Tab parent;
-    private Bitmap icon;
+    private Bitmap icon, pendingIcon;
     private String iconPage;
 
     Bitmap pageIcon() {
@@ -102,14 +102,30 @@ final class Tab {
     }
 
     private void rememberIcon(WebView view) {
-        if (view != web || !url.startsWith("http") || !url.equals(view.getUrl())) return;
+        if (view != web || !documentVisible || !url.startsWith("http") || !url.equals(view.getUrl())) return;
         // The bitmap callback has no URL. Read the URL and bitmap from one history entry
         // so a delayed callback cannot attach the previous page's icon to this page.
         WebHistoryItem entry = view.copyBackForwardList().getCurrentItem();
-        if (entry == null || !url.equals(entry.getUrl()) || entry.getFavicon() == null) return;
+        if (entry == null || !Urls.host(url).equals(Urls.host(entry.getUrl()))) return;
+        Bitmap current = entry.getFavicon();
+        Bitmap received = pendingIcon;
+        pendingIcon = null;
+        // WebView.getFavicon() can retain the previous site's bitmap on an iconless page.
+        // Only accept a live fallback on notification, and reject that stale bitmap even
+        // when a delayed notification agrees with getFavicon(). A history icon has a URL.
+        if (current == null && received != null && received.sameAs(view.getFavicon())
+                && (icon == null || !received.sameAs(icon) || Urls.sameSite(iconPage, url))) current = received;
+        if (current == null || (url.equals(iconPage) && current.sameAs(icon))) return;
         iconPage = url;
-        icon = entry.getFavicon();
-        if (!incognito) Favicons.put(url, icon);
+        icon = current;
+        if (!incognito) {
+            Favicons.put(url, icon);
+            String original = entry.getOriginalUrl();
+            // Search templates often redirect to a mobile or regional host.
+            if (Urls.sameSite(url, original) && !Urls.host(url).equals(Urls.host(original)))
+                Favicons.put(original, icon);
+            a.onIconChanged();
+        }
     }
     long lastActive;
 
@@ -673,7 +689,8 @@ final class Tab {
             else url = u;
             pageHost = Urls.host(url);
             title = "";
-            icon = null;
+            // Keep the last confirmed icon and URL together to recognize stale callbacks.
+            pendingIcon = null;
             blocked = 0;
             progress = Math.max(progress, FIRST_PROGRESS);
             loading = true;
@@ -720,6 +737,7 @@ final class Tab {
             }
             navUrl = null; // reloads and history moves start no tracked navigation, so nothing stale may remain
             if (u != null && !u.startsWith("about:")) url = pageAddress(u);
+            rememberIcon(view);
             String t = view.getTitle();
             title = t == null || t.equals(u) || t.startsWith("http") ? "" : t;
             a.onTabChanged(Tab.this);
@@ -878,6 +896,8 @@ final class Tab {
 
         @Override
         public void onReceivedIcon(WebView view, Bitmap bitmap) {
+            if (view != web || !url.equals(view.getUrl())) return;
+            pendingIcon = bitmap; // A fast icon may arrive before the document commits.
             rememberIcon(view);
         }
 
@@ -1017,11 +1037,6 @@ final class Tab {
         sniff(++sniffSeq, false, loading ? 2 : 1);
     }
 
-    void sniffNow() {
-        readAfterSniff = false;
-        sniff(++sniffSeq, true, 9);
-    }
-
     /** The reading-mode button on a page that was not recognised (yet): look now, and read if it is a novel. */
     void sniffThenRead() {
         if (web == null || web.getUrl() == null || !web.getUrl().startsWith("http")) return;
@@ -1098,16 +1113,11 @@ final class Tab {
             sniffed = r;
             if (a.current() == this) PageCover.capture(this, r.book.cover, 0);
             shelfDetailOffered = false;
-            boolean chapter = r.type == PageResult.Type.CHAPTER;
             offerShelfDetail();
             if (r.confidence() >= 70 && !RuleStore.isNovelHost(pageHost)) {
                 RuleStore.addNovelHost(pageHost);
                 cosmeticInjected = false;
                 inject(); // re-run in strict mode now that the site is known
-            }
-            if (manual && !read) {
-                App.toast(a.getString(R.string.sniff_result, a.getString(chapter ? R.string.type_chapter : R.string.type_detail),
-                        r.engine, r.confidence()));
             }
             a.onTabChanged(this);
             if (readingDestination != null) {

@@ -110,6 +110,24 @@ public class BrowserScreenTest {
     }
 
     @Test(timeout = 30000)
+    public void searchTemplateUsesItsMobileIconWithoutBorrowingFromOtherEngines() {
+        Ui.main(() -> {
+            Bitmap mobile = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
+            mobile.eraseColor(0xFF117755);
+            Favicons.put("https://m.find.invalid/results", mobile);
+            SearchEngines.Engine engine = new SearchEngines.Engine("fixture", "Find",
+                    "https://www.find.invalid/?q=%s", -1);
+            assertTrue(mobile.sameAs(SearchEngines.cachedIcon(engine)));
+            assertTrue(SearchEngines.cachedIcon(new SearchEngines.Engine("other", "Other",
+                    "https://other.find.invalid/?q=%s", -1)) == null);
+            Bitmap exact = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888);
+            exact.eraseColor(0xFFCC3300);
+            Favicons.put("https://www.find.invalid/", exact);
+            assertTrue(exact.sameAs(SearchEngines.cachedIcon(engine)));
+        });
+    }
+
+    @Test(timeout = 30000)
     public void googleSearchBoxIgnoresAMisfiledLegacyBingIcon() throws Exception {
         SearchEngines.Engine previous = Ui.get(SearchEngines::current);
         SearchEngines.Engine google = engine("google"), bing = engine("bing");
@@ -300,9 +318,20 @@ public class BrowserScreenTest {
                 buttons.get(0).performClick();
             });
             assertTrue("floating button", Ui.waitFor(3000, () -> Math.abs(tab.web.getScrollY() - half) < 6));
+            Ui.main(() -> {
+                App.prefs().edit().putBoolean("web_float_down_only", true).apply();
+                browser.onTabChanged(tab);
+                java.util.ArrayList<View> buttons = new java.util.ArrayList<>();
+                browser.getWindow().getDecorView().findViewsWithText(buttons, browser.getString(R.string.web_down),
+                        View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+                assertTrue(buttons.get(0).isShown());
+                assertFalse(((android.view.ViewGroup) buttons.get(0).getParent()).getChildAt(0).isShown());
+                assertSame(browser.findViewById(R.id.webHolder).getParent(),
+                        browser.findViewById(R.id.progress).getParent());
+            });
         } finally {
             App.prefs().edit().remove("web_volume_turn").remove("web_blank_turn")
-                    .remove("web_float_turn").remove("web_turn_percent").commit();
+                    .remove("web_float_turn").remove("web_float_down_only").remove("web_turn_percent").commit();
         }
     }
 
