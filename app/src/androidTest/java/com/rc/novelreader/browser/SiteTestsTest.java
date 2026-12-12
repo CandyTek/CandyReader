@@ -7,9 +7,44 @@ import com.rc.novelreader.App;
 
 import org.junit.Test;
 
+import java.util.EnumSet;
+
 import static org.junit.Assert.*;
 
 public class SiteTestsTest {
+    @Test public void profileIsTiedToTheExactMarkedChapterAndNeverChangesItsVerdict() {
+        String chapter = "https://m.book.example/book/1/5?key=a|b";
+        String profile = "https://www.book.example/intro/1";
+        EnumSet<SiteTests.Check> checks = EnumSet.of(SiteTests.Check.COVER, SiteTests.Check.START);
+        try {
+            assertFalse(SiteTests.bind(chapter, profile, checks));
+            SiteTests.mark(chapter, SiteTests.FAIL);
+            SiteTests.Entry old = SiteTests.entry(chapter);
+            assertFalse(SiteTests.bind(chapter, chapter, checks));
+            assertFalse(SiteTests.bind(chapter, "https://elsewhere.example/book", checks));
+            assertTrue(SiteTests.bind(chapter, profile, checks));
+            SiteTests.Entry bound = entryFor(SiteTests.FAIL, "book.example");
+            assertEquals(chapter, bound.url);
+            assertEquals(old.time, bound.time);
+            assertEquals(profile, bound.profile);
+            assertEquals(checks, bound.checks);
+            SiteTests.mark(chapter, SiteTests.PASS);
+            assertEquals(checks, SiteTests.entry(profile).checks);
+            SiteTests.unbind(chapter);
+            assertNull(SiteTests.entry(chapter).profile);
+            assertTrue(SiteTests.bind(chapter, profile, EnumSet.noneOf(SiteTests.Check.class)));
+            assertEquals(profile, SiteTests.entry(chapter).profile);
+            assertTrue(SiteTests.entry(chapter).checks.isEmpty());
+            SiteTests.mark(chapter + "2", SiteTests.PASS);
+            assertNull(SiteTests.entry(chapter).profile);
+            assertFalse(SiteTests.bind(chapter, profile, checks));
+            SiteTests.mark(chapter, SiteTests.NON_NOVEL);
+            assertFalse(SiteTests.bind(chapter, profile, checks));
+        } finally {
+            SiteTests.mark(chapter, SiteTests.NONE);
+        }
+    }
+
     private static SiteTests.Entry entryFor(int state, String host) {
         for (SiteTests.Entry entry : SiteTests.list(state)) {
             if (host.equals(entry.host)) return entry;

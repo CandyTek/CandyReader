@@ -1,10 +1,5 @@
 (function (action, x, y) {
     var state = window.__candyElementPicker;
-    if (state && state.mark && typeof state.mark.cancel === 'function') state.mark.cancel();
-    if (action === 'close') {
-        delete window.__candyElementPicker;
-        return;
-    }
     function selectable(node) {
         return node && node !== document.body && node !== document.documentElement
             && document.documentElement.contains(node);
@@ -33,9 +28,20 @@
         // Touch coordinates are relative to the visible portion after pinch zoom and pan.
         var px = viewport ? viewport.offsetLeft + x * viewport.width : x * innerWidth;
         var py = viewport ? viewport.offsetTop + y * viewport.height : y * innerHeight;
-        setPath(document.elementFromPoint(px, py));
+        var hit = document.elementFromPoint(px, py);
     }
+    if (action === 'confirm') {
+        if (!state || !state.preview || !unique(state.selector, state.path[state.index])) return null;
+        return [state.selector];
+    }
+    if (state && state.mark && typeof state.mark.cancel === 'function') state.mark.cancel();
+    if (action === 'close') {
+        delete window.__candyElementPicker;
+        return;
+    }
+    if (action === 'pick') setPath(hit);
     if (!state) return null;
+    state.preview = false;
     if (action === 'larger' && state.index + 1 < state.path.length) state.index++;
     if (action === 'smaller') {
         if (state.index > 0) state.index--;
@@ -92,6 +98,21 @@
     }
     var selector = parts.join(' > ');
     if (!selector || !unique(selector, target)) return null;
+    var result = [selector, state.index > 0 || !!firstChild(target), state.index + 1 < state.path.length,
+        !!sibling(target, 'previousElementSibling'), !!sibling(target, 'nextElementSibling')];
+    if (action === 'hide') {
+        if (state.selector !== selector) return null;
+        var inline = target.style;
+        var display = inline.getPropertyValue('display'), priority = inline.getPropertyPriority('display');
+        inline.setProperty('display', 'none', 'important');
+        state.mark = {cancel: function () {
+            if (inline.display === 'none' && inline.getPropertyPriority('display') === 'important')
+                inline.setProperty('display', display, priority);
+        }};
+        state.preview = true;
+        return result;
+    }
+    state.selector = selector;
     var highlight = { outline: '3px solid #ff6038', outlineOffset: '-3px', backgroundColor: 'rgba(255,112,72,.28)' };
     try {
         state.mark = target.animate([highlight, highlight], {duration: 1000, iterations: Infinity});
@@ -108,6 +129,5 @@
             old.forEach(function (v) { style.setProperty(v[0], v[1], v[2]); });
         }};
     }
-    return [selector, state.index > 0 || !!firstChild(target), state.index + 1 < state.path.length,
-        !!sibling(target, 'previousElementSibling'), !!sibling(target, 'nextElementSibling')];
+    return result;
 })

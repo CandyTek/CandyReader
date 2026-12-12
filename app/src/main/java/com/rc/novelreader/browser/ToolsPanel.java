@@ -44,6 +44,12 @@ final class ToolsPanel {
         for (Item item : defaults) available.put(key(item), item);
         available.put(key(customize), customize);
         for (String id : App.prefs().getString("tools_order", "").split(",")) {
+            // Keep the earlier of the two former strict-list positions for the shared action.
+            if ("strict_click_add".equals(id) || "strict_navigation_add".equals(id)) {
+                Item blacklist = available.remove("strict_blacklist_add");
+                if (blacklist != null) items.add(blacklist);
+                id = "strict_click_add".equals(id) ? "strict_click_except" : "strict_navigation_except";
+            }
             Item item = available.remove(id);
             if (item != null) items.add(item);
         }

@@ -63,6 +63,8 @@ public final class PageResult {
     public boolean tocPreview;
     /** Reading entry points explicitly identified by the book profile, not a chapter list. */
     public final List<String> bookEntryUrls = new ArrayList<>();
+    /** Addresses seen on a browser profile. Identity hints only, never a contents import. */
+    public final List<String> profileChapters = new ArrayList<>();
     /** Further pages of a paginated chapter list (from a page selector). */
     public List<String> tocPages = new ArrayList<>();
     /** Position of the displayed page among the selector's distinct addresses. */

@@ -25,16 +25,26 @@ final class ShelfDetails {
         return match(page, null);
     }
 
+    static Book unshelved(PageResult page) {
+        return match(page, null, false);
+    }
+
     private static Book match(PageResult page, List<ChapterRef> complete) {
+        return match(page, complete, true);
+    }
+
+    private static Book match(PageResult page, List<ChapterRef> complete, boolean shelf) {
         if (page.type != PageResult.Type.DETAIL) return null;
         Set<String> links = new HashSet<>();
         if (complete == null) links.addAll(page.bookEntryUrls);
+        if (complete == null) links.addAll(page.profileChapters);
         for (ChapterRef ref : complete == null ? page.toc : complete) links.add(Urls.stripFragment(ref.url));
         Book match = null;
-        for (Book book : Db.books("inShelf=1", "id")) {
+        for (Book book : Db.books(shelf ? "inShelf=1" : "linked=1 AND inShelf=0", "id")) {
             if (book.local() || !Urls.sameSite(book.detailUrl, page.url)) continue;
             Chapter first = Db.firstChapter(book.id);
             boolean anchored = first != null && links.contains(Urls.stripFragment(first.url));
+            if (!shelf && !anchored) continue;
             if (first != null && (complete != null || (!Library.partialContents(page) && !page.tocPreview)) && !anchored) continue;
             boolean profile = first != null && !samePage(book.detailUrl, first.url)
                     && !samePage(book.detailUrl, book.tocUrl) && samePage(page.url, book.detailUrl);

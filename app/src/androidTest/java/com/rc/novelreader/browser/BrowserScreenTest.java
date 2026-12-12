@@ -175,6 +175,7 @@ public class BrowserScreenTest {
             assertTrue(sniffedAs(PageResult.Type.DETAIL, 10000));
             assertTrue(Ui.get(() -> browser.current().incognito));
             assertEquals("临时书名", Db.book(id).title);
+            assertEquals(0, Db.count("SELECT COUNT(*) FROM profile_links WHERE profile=?", site.url("/b/?private")));
             Ui.main(() -> browser.openTab(site.url("/b/?normal"), browser.current(), false, false));
             assertTrue(sniffedAs(PageResult.Type.DETAIL, 10000));
             assertTrue(Ui.waitFor(10000, () -> Db.book(id).title.equals("万古剑神")));
@@ -212,6 +213,29 @@ public class BrowserScreenTest {
         } finally {
             Library.deleteBook(id);
         }
+    }
+
+    @Test(timeout = 20000)
+    public void manualLinkSelectionUsesThePageAndRestoresTheLink() throws Exception {
+        open("/links/");
+        assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title) && !browser.current().busy()));
+        LinkWebView web = Ui.get(() -> (LinkWebView) browser.current().web);
+        Ui.main(() -> {
+            long now = SystemClock.uptimeMillis();
+            MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN,
+                    web.getWidth() / 2f, web.getHeight() / 8f, 0);
+            web.onTouchEvent(down);
+            down.setAction(MotionEvent.ACTION_CANCEL);
+            web.onTouchEvent(down);
+            down.recycle();
+            web.selectAtPress();
+        });
+        Ui.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 900L);
+        ArrayBlockingQueue<String> result = new ArrayBlockingQueue<>(1);
+        Ui.main(() -> web.evaluateJavascript("getSelection().toString().trim().length>0"
+                + "&&document.querySelector('a').getAttribute('href')==='/redir'", result::offer));
+        assertEquals("true", result.poll(4, TimeUnit.SECONDS));
+        assertEquals(0, site.hits("/redir"));
     }
 
     static void tapLink(Tab tab, float heightFraction) {
@@ -514,6 +538,8 @@ public class BrowserScreenTest {
             assertFalse(App.prefs().contains("search_custom"));
             ListView list = manager.findViewById(android.R.id.list);
             int before = Ui.get(list::getCount);
+            assertEquals(16, before); // 15 built-ins and the migrated custom engine
+            for (SearchEngines.Engine e : Ui.get(SearchEngines::all)) assertTrue(SearchEngines.validTemplate(e.url));
             Ui.main(() -> manager.getWindow().performPanelIdentifierAction(0, 1, 0));
             assertTrue(Ui.waitFor(3000, () -> manager.getFragmentManager().findFragmentByTag("editor") != null));
             Ui.main(() -> {

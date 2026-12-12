@@ -38,9 +38,29 @@ public class FilterListTest {
                 assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').getAnimations().length===1"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_smaller);
                 assertTrue(visibleResult(browser, "document.querySelector('#pickerFixture a').getAnimations().length===1"));
+                assertTrue(visibleResult(browser, "document.querySelector('a').style.setProperty('display','flex','important');true"));
+                tapButton(browser, com.rc.novelreader.R.string.pick_hide);
+                assertTrue(visibleResult(browser, "document.querySelector('a').getClientRects().length===0"));
+                assertEquals(previous, AdFilterLists.custom());
+                tapButton(browser, com.rc.novelreader.R.string.pick_undo);
+                String restored = "document.querySelector('a').style.display==='flex' && "
+                        + "document.querySelector('a').style.getPropertyPriority('display')==='important'";
+                assertTrue(visibleResult(browser, restored + " && document.querySelector('a').getAnimations().length===1"));
+                tapButton(browser, com.rc.novelreader.R.string.pick_hide);
+                tapButton(browser, com.rc.novelreader.R.string.pick_larger);
+                assertTrue(visibleResult(browser, restored + " && document.getElementById('pickerFixture').getAnimations().length===1"));
+                tapButton(browser, com.rc.novelreader.R.string.pick_hide);
+                assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').style.display==='none'"));
                 Ui.main(browser::onBackPressed);
                 assertEquals(previous, AdFilterLists.custom());
-                assertTrue(visibleResult(browser, "document.getAnimations().length===0"));
+                assertTrue(visibleResult(browser, "document.getAnimations().length===0 && document.getElementById('pickerFixture').style.display===''"));
+                Ui.main(browser::pickAdElement);
+                tapBanner(browser);
+                tapButton(browser, com.rc.novelreader.R.string.pick_hide);
+                assertTrue(visibleResult(browser, "document.querySelector('a').getClientRects().length===0"));
+                tapButton(browser, com.rc.novelreader.R.string.cancel);
+                assertTrue(visibleResult(browser, restored + " && !window.__candyElementPicker"));
+                assertEquals(previous, AdFilterLists.custom());
 
                 // A site can shadow the animation API. Selection must still work through
                 // a boxless layout wrapper and a link with a duplicate class.
@@ -52,7 +72,8 @@ public class FilterListTest {
                 assertTrue(visibleResult(browser, "document.querySelector('a').style.outlineStyle==='solid'"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_larger);
                 tapButton(browser, com.rc.novelreader.R.string.pick_hide);
-                assertTrue(visibleResult(browser, "getComputedStyle(document.getElementById('pickerFixture')).display==='none'"
+                tapButton(browser, com.rc.novelreader.R.string.ok);
+                assertTrue(visibleResult(browser, "!window.__candyElementPicker && getComputedStyle(document.getElementById('pickerFixture')).display==='none'"
                         + " && getComputedStyle(document.getElementById('keep')).display!=='none'"));
                 assertEquals(1, site.hits("/links/"));
                 assertEquals(0, site.hits("/portal/"));
@@ -83,7 +104,8 @@ public class FilterListTest {
                 Ui.main(browser::pickAdElement);
                 tapBanner(browser);
                 tapButton(browser, com.rc.novelreader.R.string.pick_hide);
-                String onlyMarked = "document.querySelectorAll('a').length===3 && "
+                tapButton(browser, com.rc.novelreader.R.string.ok);
+                String onlyMarked = "!window.__candyElementPicker && document.querySelectorAll('a').length===3 && "
                         + "getComputedStyle(document.querySelector('a')).display==='none' && "
                         + "getComputedStyle(document.querySelectorAll('a')[1]).display!=='none' && "
                         + "getComputedStyle(document.getElementById('here')).display!=='none'";

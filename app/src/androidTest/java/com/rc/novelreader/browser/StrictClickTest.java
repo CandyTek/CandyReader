@@ -16,6 +16,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
+import com.rc.novelreader.settings.SettingsActivity;
 import com.rc.novelreader.testing.MiniSite;
 import com.rc.novelreader.testing.SuiteRunner;
 import com.rc.novelreader.testing.Ui;
@@ -39,6 +40,109 @@ public class StrictClickTest {
         Ui.finish(browser);
         Db.clearHistory();
         if (site != null) site.close();
+    }
+
+    @Test(timeout = 30000)
+    public void blacklistProtectsBothModesAndEachGlobalSwitchKeepsItsOwnExceptions() throws Exception {
+        App.prefs().edit().putString("tools_order", "strict_click_add,strict_navigation_add").commit();
+        try {
+            open("/strict-click/");
+            Tab tab = Ui.get(browser::current);
+            assertTrue(Ui.waitFor(10000, () -> "Clicks".equals(tab.title) && !tab.busy()));
+            String source = site.url("/strict-click/"), other = source.replace("127.0.0.1", "localhost");
+            tool(R.string.strict_blacklist_add);
+            assertTrue(Tab.offSiteClick(source, other));
+            assertFalse(Tab.offSiteClick(other, source));
+            assertTrue(StrictSites.NAVIGATION.enabled(source));
+            assertFalse(StrictSites.NAVIGATION.enabled(other));
+            tapLink(tab, .1f);
+            assertTrue(Ui.waitFor(3000, () -> tab.blocked > 0));
+            int before = Ui.get(() -> tab.blocked);
+            Ui.main(() -> tab.web.evaluateJavascript("document.forms[0].submit()", null));
+            assertTrue(Ui.waitFor(3000, () -> tab.blocked > before));
+            assertEquals(0, site.hits("/portal/"));
+            App.prefs().edit().putBoolean("strict_click", true).commit();
+            tool(R.string.strict_click_except);
+            assertFalse(Tab.offSiteClick(source, other));
+            assertTrue(Tab.offSiteClick(other, source));
+            assertTrue(StrictSites.NAVIGATION.enabled(source));
+            assertFalse(StrictSites.NAVIGATION.enabled(other));
+            tool(R.string.strict_blacklist_remove);
+            assertFalse(StrictSites.NAVIGATION.enabled(source));
+            tool(R.string.strict_blacklist_add);
+            assertFalse(Tab.offSiteClick(source, other));
+            App.prefs().edit().putBoolean("strict_navigation", true).commit();
+            tool(R.string.strict_navigation_except);
+            assertFalse(StrictSites.NAVIGATION.enabled(source));
+            assertTrue(StrictSites.NAVIGATION.enabled(other));
+            App.prefs().edit().putBoolean("strict_click", false).putBoolean("strict_navigation", false).commit();
+            assertTrue(Tab.offSiteClick(source, other));
+            assertTrue(StrictSites.NAVIGATION.enabled(source));
+            tool(R.string.strict_blacklist_remove);
+            assertFalse(Tab.offSiteClick(source, other));
+            assertFalse(StrictSites.NAVIGATION.enabled(source));
+            assertEquals(1, site.hits("/strict-click/"));
+        } finally {
+            App.prefs().edit().remove("tools_order").remove("strict_click").remove("strict_navigation")
+                    .remove("strict_blacklist")
+                    .remove("strict_click_exceptions").remove("strict_navigation_exceptions").commit();
+        }
+    }
+
+    @Test public void oldStrictListsMergeOnceAndDoNotReappearAfterRemoval() {
+        android.content.SharedPreferences prefs = App.prefs();
+        try {
+            prefs.edit().putStringSet("strict_click_sites", java.util.Collections.singleton("one.example"))
+                    .putStringSet("strict_navigation_sites", java.util.Collections.singleton("two.example")).commit();
+            StrictSites.migrate(prefs);
+            for (StrictSites mode : StrictSites.values()) {
+                assertTrue(mode.enabled("https://one.example/book"));
+                assertTrue(mode.enabled("https://two.example/book"));
+                assertFalse(mode.enabled("https://other.example/book"));
+            }
+            StrictSites.BLACKLIST.save(java.util.Collections.emptySet());
+            StrictSites.migrate(prefs);
+            assertTrue(StrictSites.BLACKLIST.hosts().isEmpty());
+        } finally {
+            prefs.edit().remove("strict_click_sites").remove("strict_navigation_sites").remove("strict_blacklist").commit();
+        }
+    }
+
+    private void tool(int label) {
+        Ui.main(() -> browser.findViewById(R.id.btnMenu).performClick());
+        chooseMenuItem(label);
+        assertTrue(Ui.waitFor(3000, browser::hasWindowFocus));
+    }
+
+    @Test(timeout = 30000)
+    public void allSitesNeedsConfirmationOnlyWhenEnabling() throws Exception {
+        SettingsActivity settings = Ui.launch(SettingsActivity.class);
+        try {
+            SettingsActivity.Prefs prefs = Ui.openSettingsPage(settings, "ad_settings");
+            for (StrictSites mode : StrictSites.values()) {
+                Runnable toggle = () -> {
+                    android.preference.PreferenceScreen screen = prefs.getPreferenceScreen();
+                    android.widget.ListAdapter rows = screen.getRootAdapter();
+                    int index = 0;
+                    while (index < rows.getCount() && rows.getItem(index) != prefs.findPreference(mode.key)) index++;
+                    assertTrue(index < rows.getCount());
+                    screen.onItemClick(settings.findViewById(android.R.id.list), null, index, index);
+                };
+                Ui.main(toggle);
+                assertFalse(mode.allSites());
+                Ui.tapText(settings.getString(R.string.cancel));
+                assertTrue(Ui.waitFor(3000, settings::hasWindowFocus));
+                assertFalse(mode.allSites());
+                Ui.main(toggle);
+                Ui.tapText(settings.getString(R.string.strict_enable));
+                assertTrue(Ui.waitFor(3000, () -> settings.hasWindowFocus() && mode.allSites()));
+                Ui.main(toggle);
+                assertFalse(mode.allSites());
+            }
+        } finally {
+            Ui.finish(settings);
+            App.prefs().edit().remove("strict_click").remove("strict_navigation").commit();
+        }
     }
 
     @Test(timeout = 30000)

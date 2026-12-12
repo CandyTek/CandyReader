@@ -207,6 +207,64 @@ public class BrowserDiscoveryTest {
         }
     }
 
+    @Test public void profileReviewOpensFromToolsWithoutFetchingTheMarkedChapter() throws Exception {
+        String chapter = site.url("/b/1.html"), profile = site.url("/b/");
+        App.prefs().edit().putString("tools_order", "site_test_bind_profile,site_test_lists").commit();
+        try {
+            SiteTests.mark(chapter, SiteTests.FAIL);
+            open("/b/");
+            assertTrue(Ui.waitFor(8000, () -> profile.equals(browser.current().url) && !browser.current().busy()));
+            Ui.main(() -> browser.findViewById(R.id.btnMenu).performClick());
+            Ui.tapText(browser.getString(R.string.site_test_bind_profile));
+            Ui.tapText(browser.getString(R.string.site_test_author));
+            Ui.tapText(browser.getString(R.string.site_test_start));
+            Ui.tapText(browser.getString(R.string.save));
+            assertTrue(Ui.waitFor(3000, browser::hasWindowFocus));
+            SiteTests.Entry saved = SiteTests.entry(chapter);
+            assertEquals(profile, saved.profile);
+            assertEquals(java.util.EnumSet.of(SiteTests.Check.AUTHOR, SiteTests.Check.START), saved.checks);
+            Ui.main(() -> browser.findViewById(R.id.btnMenu).performClick());
+            Ui.tapText(browser.getString(R.string.site_test_lists));
+            Ui.tapText(browser.getString(R.string.site_test_results, 2, 5));
+            Ui.tapText(browser.getString(R.string.site_test_unbind));
+            assertTrue(Ui.waitFor(2000, () -> SiteTests.entry(chapter).profile == null));
+            assertEquals(SiteTests.FAIL, SiteTests.state(chapter));
+            assertEquals(0, site.hits("/b/1.html"));
+            assertEquals(1, site.hits("/b/"));
+            Ui.tapText(browser.getString(android.R.string.ok));
+        } finally {
+            SiteTests.mark(chapter, SiteTests.NONE);
+            App.prefs().edit().remove("tools_order").commit();
+        }
+    }
+
+    @Test public void shelfReturnReleasesTheCardAndPreservesTheLivePage() {
+        open("/links/");
+        Tab tab = Ui.get(browser::current);
+        assertTrue(Ui.waitFor(8000, () -> "Links".equals(tab.title) && !tab.busy()));
+        WebView page = Ui.get(() -> tab.web);
+        android.app.Instrumentation.ActivityMonitor monitor = SuiteRunner.I.addMonitor(
+                com.rc.novelreader.shelf.ShelfActivity.class.getName(), null, false);
+        android.app.Activity shelf = null;
+        try {
+            Ui.main(() -> browser.findViewById(R.id.btnShelf).performClick());
+            shelf = SuiteRunner.I.waitForMonitorWithTimeout(monitor, 6000);
+            assertNotNull(shelf);
+            android.view.ViewGroup content = shelf.findViewById(android.R.id.content);
+            assertTrue(Ui.waitFor(5000, () -> content.hasWindowFocus() && content.getChildCount() == 1));
+            assertNull(Ui.get(BrowserActivity::takeShelfCard));
+            Ui.main(() -> content.findViewById(R.id.btnBrowser).performClick());
+            android.view.ViewGroup browserContent = browser.findViewById(android.R.id.content);
+            assertTrue(Ui.waitFor(5000, () -> browser.hasWindowFocus() && browserContent.getChildAt(0).getTranslationX() == 0));
+            assertSame(tab, Ui.get(browser::current));
+            assertSame(page, Ui.get(() -> tab.web));
+            assertEquals(1, site.hits("/links/"));
+        } finally {
+            SuiteRunner.I.removeMonitor(monitor);
+            Ui.finish(shelf);
+        }
+    }
+
     @Test public void launcherCanOpenBrowserAndLastHomeBackOptionOpensShelf() {
         App.prefs().edit().putBoolean("launch_browser", true).remove("last_tab_to_shelf").remove("tabs_json").commit();
         android.app.Instrumentation.ActivityMonitor monitor = SuiteRunner.I.addMonitor(BrowserActivity.class.getName(), null, false);

@@ -91,13 +91,17 @@ abstract class PageElementPicker implements View.OnTouchListener {
     abstract void pick(float x, float y);
 
     Button button(int label, Runnable action) {
+        return button(controls, label, action);
+    }
+
+    Button button(LinearLayout parent, int label, Runnable action) {
         Button b = new Button(activity);
         b.setText(label);
         b.setAllCaps(false);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setOnClickListener(v -> action.run());
-        controls.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        parent.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         return b;
     }
 }

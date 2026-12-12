@@ -14,8 +14,10 @@ import android.content.pm.PackageManager;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
@@ -33,6 +35,7 @@ import android.view.Gravity;
 import android.view.ActionMode;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -40,7 +43,6 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
-import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.CookieManager;
@@ -52,6 +54,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.widget.BaseAdapter;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -152,9 +155,10 @@ public class BrowserActivity extends Activity {
 
     public static void open(Context c, String queryOrUrl) {
         Intent i = new Intent(c, BrowserActivity.class);
-        i.putExtra(EXTRA_QUERY, queryOrUrl);
+        if (queryOrUrl == null) i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        else i.putExtra(EXTRA_QUERY, queryOrUrl);
         c.startActivity(i);
-        if (c instanceof ShelfActivity) ((ShelfActivity) c).enterBrowser();
+        if (c instanceof ShelfActivity) ((ShelfActivity) c).enterBrowser(live.get());
     }
 
     public static void search(Context c, String words) {
@@ -447,6 +451,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onPause() {
         browserResumed = false;
+        copyingShelfCard = null;
         webSpeech.stop();
         App.MAIN.removeCallbacks(pageColorCheck);
         unregisterReceiver(networkChanged);
@@ -459,6 +464,12 @@ public class BrowserActivity extends Activity {
         App.prefs().edit().remove("browser_front").apply();
         CookieManager.getInstance().flush();
         super.onPause();
+    }
+
+    @Override protected void onStop() {
+        // The shelf normally takes the frame before its first draw. Drop it if the launch was interrupted.
+        shelfCard = null;
+        super.onStop();
     }
 
     @Override
@@ -822,7 +833,8 @@ public class BrowserActivity extends Activity {
         savePending = true;
         App.MAIN.postDelayed(() -> {
             savePending = false;
-            if (!isDestroyed() && !tabsCleared) saveTabs();
+            // A finishing window can outlive the next launch. Its final save already ran in onPause.
+            if (!isFinishing() && !isDestroyed() && live.get() == this && !tabsCleared) saveTabs();
         }, 3000);
     }
 
@@ -958,10 +970,54 @@ public class BrowserActivity extends Activity {
         refreshUi();
     }
 
+    private Bitmap copyingShelfCard, shelfCard;
+
     private void toShelf() {
-        // moved to the front, not "clear top": the shelf is usually underneath, and clearing would destroy this browser
-        startActivity(new Intent(this, ShelfActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
-        overridePendingTransition(R.anim.enter_left, R.anim.exit_right);
+        if (copyingShelfCard != null || shelfCard != null) return;
+        View content = findViewById(android.R.id.content);
+        int width = content.getWidth(), height = content.getHeight();
+        if (Build.VERSION.SDK_INT >= 26 && android.animation.ValueAnimator.areAnimatorsEnabled()
+                && width > 0 && height > 0 && content.isAttachedToWindow()) {
+            // Capture the composited WebView and chrome together. Never put the frame in an Intent or on disk.
+            int[] xy = new int[2];
+            content.getLocationInWindow(xy);
+            Rect bounds = new Rect(xy[0], xy[1], xy[0] + width, xy[1] + height);
+            float scale = Math.min(1f, 2560f / Math.max(width, height));
+            try {
+                Bitmap frame = Bitmap.createBitmap(Math.round(width * scale), Math.round(height * scale), Bitmap.Config.ARGB_8888);
+                copyingShelfCard = frame;
+                PixelCopy.request(getWindow(), bounds, frame, result -> {
+                    if (copyingShelfCard != frame) return;
+                    copyingShelfCard = null;
+                    if (!isFinishing() && !isDestroyed() && browserResumed) {
+                        openShelf(result == PixelCopy.SUCCESS && content.getWidth() == width
+                                && content.getHeight() == height ? frame : null);
+                    }
+                }, App.MAIN);
+                return;
+            } catch (RuntimeException | OutOfMemoryError unavailable) {
+                copyingShelfCard = null;
+            }
+        }
+        openShelf(null);
+    }
+
+    private void openShelf(Bitmap frame) {
+        // Reorder instead of clearing the stack so that the browser and all tab histories survive.
+        shelfCard = frame;
+        Intent shelf = new Intent(this, ShelfActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        if (frame != null) shelf.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        startActivity(shelf);
+        if (frame != null) overridePendingTransition(0, 0);
+        else overridePendingTransition(R.anim.shelf_reveal, R.anim.exit_right);
+    }
+
+    public static Bitmap takeShelfCard() {
+        BrowserActivity browser = live.get();
+        if (browser == null) return null;
+        Bitmap frame = browser.shelfCard;
+        browser.shelfCard = null;
+        return frame;
     }
 
     /** Carries out one of the {@link BarActions}. @return false for "none", so the press ends as a tap */
@@ -1775,6 +1831,48 @@ public class BrowserActivity extends Activity {
         testBadge.setVisibility(View.VISIBLE);
     }
 
+    private void editTestProfile(SiteTests.Entry entry, String page, Runnable changed) {
+        boolean editing = page.equals(entry.profile);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(App.dp(22), App.dp(12), App.dp(22), App.dp(6));
+        TextView addresses = new TextView(this);
+        addresses.setText(getString(R.string.site_test_addresses, entry.url, page));
+        if (entry.profile != null && !editing) addresses.append(getString(R.string.site_test_replace, entry.profile));
+        addresses.setTextIsSelectable(true);
+        addresses.setPadding(0, 0, 0, App.dp(8));
+        box.addView(addresses);
+        Set<SiteTests.Check> checks = java.util.EnumSet.noneOf(SiteTests.Check.class);
+        if (editing) checks.addAll(entry.checks);
+        for (SiteTests.Check check : SiteTests.Check.values()) {
+            CheckBox option = new CheckBox(this);
+            option.setText(check.label);
+            option.setMinHeight(App.dp(46));
+            option.setChecked(checks.contains(check));
+            option.setOnCheckedChangeListener((button, correct) -> {
+                if (correct) checks.add(check);
+                else checks.remove(check);
+            });
+            box.addView(option);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(editing ? R.string.site_test_edit_profile : R.string.site_test_bind_profile)
+                .setView(scroll).setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.save, (d, w) -> {
+                    if (SiteTests.bind(entry.url, page, checks)) {
+                        App.toast(getString(R.string.site_test_profile_saved));
+                        changed.run();
+                    }
+                });
+        if (editing) dialog.setNeutralButton(R.string.site_test_unbind, (d, w) -> {
+            SiteTests.unbind(entry.url);
+            changed.run();
+        });
+        dialog.show();
+    }
+
     private void showSiteTests() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1820,6 +1918,27 @@ public class BrowserActivity extends Activity {
                     t2.setEllipsize(TextUtils.TruncateAt.MIDDLE);
                     texts.addView(t1);
                     texts.addView(t2);
+                    if (e.profile != null) {
+                        TextView profile = new TextView(this);
+                        profile.setText(getString(R.string.site_test_profile_link, e.profile));
+                        profile.setSingleLine(true);
+                        profile.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                        profile.setTextColor(getColor(R.color.brand));
+                        profile.setGravity(Gravity.CENTER_VERTICAL);
+                        profile.setMinHeight(App.dp(44));
+                        profile.setOnClickListener(v -> {
+                            d.dismiss();
+                            followLink(e.profile);
+                        });
+                        texts.addView(profile);
+                        TextView results = new TextView(this);
+                        results.setText(getString(R.string.site_test_results, e.checks.size(), SiteTests.Check.values().length));
+                        results.setTextColor(getColor(R.color.brand));
+                        results.setGravity(Gravity.CENTER_VERTICAL);
+                        results.setMinHeight(App.dp(44));
+                        results.setOnClickListener(v -> editTestProfile(e, e.profile, fill[0]));
+                        texts.addView(results);
+                    }
                     row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
                     ImageButton del = new ImageButton(this);
                     del.setImageResource(R.drawable.ic_close);
@@ -1963,6 +2082,14 @@ public class BrowserActivity extends Activity {
         boolean marked = AdBlocker.isMarked(pageUrl);
         items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page,
                 marked, page, () -> AdPageDialog.show(this, pageUrl), R.string.mark_ad_page));
+        String site = page ? Urls.host(pageUrl) : "";
+        boolean allClicks = StrictSites.CLICK.allSites(), allNavigation = StrictSites.NAVIGATION.allSites();
+        if (!allClicks || !allNavigation) items.add(strictTool(StrictSites.BLACKLIST, site, R.drawable.ic_strict_click,
+                R.string.strict_blacklist_add, R.string.strict_blacklist_remove));
+        if (allClicks) items.add(strictTool(StrictSites.CLICK.exceptions, site, R.drawable.ic_strict_click,
+                R.string.strict_click_except, R.string.strict_click_restore));
+        if (allNavigation) items.add(strictTool(StrictSites.NAVIGATION.exceptions, site, R.drawable.ic_strict_navigation,
+                R.string.strict_navigation_except, R.string.strict_navigation_restore));
         items.add(new Item(R.drawable.ic_info, R.string.page_info, false, any, this::showPageInfo));
         items.add(new Item(R.drawable.ic_code, R.string.run_script, false, page, () -> PageInfoSheet.scripts(this, cur)));
         items.add(new Item(R.drawable.ic_code, R.string.view_source, false, page, this::viewSource));
@@ -1977,14 +2104,31 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_settings, R.string.settings, false, true,
                 () -> startActivity(new Intent(this, SettingsActivity.class))));
         if (BuildConfig.DEBUG) {
-            final int st = page ? SiteTests.state(cur.url) : SiteTests.NONE;
+            SiteTests.Entry entry = page ? SiteTests.entry(pageUrl) : null;
+            final int st = entry == null ? SiteTests.NONE : entry.state;
             for (SiteMark mark : SiteMark.values()) {
                 items.add(new Item(mark.icon, mark.action, st == mark.state, page, () -> toggleSiteMark(mark)));
             }
+            boolean bound = entry != null && pageUrl.equals(entry.profile);
+            items.add(new Item(R.drawable.ic_book_checked, bound ? R.string.site_test_edit_profile : R.string.site_test_bind_profile,
+                    bound, entry != null && entry.canBind(pageUrl), () -> editTestProfile(entry, pageUrl, this::refreshUi),
+                    R.string.site_test_bind_profile));
             items.add(new Item(R.drawable.ic_copy, R.string.site_test_lists, false, true, this::showSiteTests));
         }
 
         new ToolsPanel(this, items, this::refreshUi).show();
+    }
+
+    private Item strictTool(StrictSites.SiteList list, String host, int icon, int add, int remove) {
+        boolean listed = list.hosts().contains(host);
+        return new Item(icon, listed ? remove : add, listed, !host.isEmpty(), () -> {
+            Set<String> sites = new HashSet<>(list.hosts());
+            if (listed) sites.remove(host);
+            else sites.add(host);
+            list.save(sites);
+            App.toast(getString(listed ? R.string.strict_site_removed : R.string.strict_site_added,
+                    host, getString(list.title)));
+        }, add);
     }
 
     private void showTabs() {
@@ -2209,7 +2353,11 @@ public class BrowserActivity extends Activity {
         }
         menu.link(link, linkText, mode -> openLinkTab(t, link, mode), null, this::savedLinksChanged);
         if (linkText != null && !linkText.trim().isEmpty()) {
-            menu.add(R.string.select_text_manually, () -> selectLinkText(linkText));
+            int document = t.pageSeq;
+            menu.add(R.string.select_text_manually, () -> {
+                if (cur == t && t.pageSeq == document && t.web instanceof LinkWebView)
+                    ((LinkWebView) t.web).selectAtPress();
+            });
         }
         if (LinkMenu.canOpen(link)) {
             menu.add(R.string.share_link, () -> share(link, null));
@@ -2232,20 +2380,6 @@ public class BrowserActivity extends Activity {
         String title = link != null ? link : image;
         if (title == null) title = linkText;
         if (title != null) menu.show(title.startsWith("data:") ? getString(R.string.save_image) : title);
-    }
-
-    private void selectLinkText(String text) {
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.select_text_manually)
-                .setMessage(text).setPositiveButton(R.string.ok, null).show();
-        TextView message = dialog.findViewById(android.R.id.message);
-        message.setTextIsSelectable(true);
-        message.post(() -> {
-            if (!dialog.isShowing()) return;
-            Bundle range = new Bundle();
-            range.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0);
-            range.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, text.length());
-            message.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, range);
-        });
     }
 
     void onDownload(Tab t, String url, String ua, String disposition, String mime, long length) {

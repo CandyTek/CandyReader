@@ -66,20 +66,19 @@ public class BookDisplayTest {
                 AccessibilityNodeInfo root = windowWith("FinalLine");
                 Rect bounds = new Rect();
                 root.getBoundsInScreen(bounds);
-                assertTrue(bounds.toString(), bounds.height() <= reader.getResources().getDisplayMetrics().heightPixels / 2);
-                assertTrue(scroll(root));
+                int half = reader.getResources().getDisplayMetrics().heightPixels / 2;
+                assertTrue(bounds.toString(), bounds.height() <= Math.max(half, App.dp(312)));
+                AccessibilityNodeInfo description = root.findAccessibilityNodeInfosByText("FinalLine").get(0);
+                assertTrue(description.isScrollable());
+                assertTrue(description.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD));
+                assertTrue(description.refresh());
+                assertTrue(description.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD));
+                assertFalse(root.findAccessibilityNodeInfosByText(reader.getString(R.string.cache_all)).isEmpty());
                 SuiteRunner.I.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
             } finally {
                 Ui.finish(reader);
             }
         }
-    }
-
-    private boolean scroll(AccessibilityNodeInfo node) {
-        if (node == null) return false;
-        if (node.isScrollable() && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return true;
-        for (int i = 0; i < node.getChildCount(); i++) if (scroll(node.getChild(i))) return true;
-        return false;
     }
 
     @Test public void shelfMoreSavesAnIndependentInterval() throws Exception {

@@ -1,6 +1,6 @@
 [
   {
-    "name": "biquge-classic",
+    "name": "template-list-classic",
     "signature": "#list dd a, .bookname h1",
     "content": "#content",
     "chapterTitle": ".bookname h1",
@@ -10,7 +10,7 @@
     "intro": "#intro"
   },
   {
-    "name": "biquge-new",
+    "name": "template-list-compact",
     "signature": ".listmain dd a, #chaptercontent",
     "content": "#chaptercontent",
     "chapterList": ".listmain dd a[href$=html]",
@@ -19,7 +19,7 @@
     "intro": ".intro dd, .book_about dd"
   },
   {
-    "name": "biquge-mobile",
+    "name": "template-mobile-pager",
     "signature": "#chapterlist p a, #pb_next",
     "content": "#chaptercontent, #nr1, #nr",
     "chapterList": "#chapterlist p a[href$=html]",
@@ -28,7 +28,7 @@
     "tocLink": "#pb_mulu"
   },
   {
-    "name": "wp-madara",
+    "name": "template-reading-content",
     "signature": ".reading-content, .wp-manga-chapter",
     "content": ".reading-content .text-left, .reading-content",
     "chapterList": ".wp-manga-chapter > a",

@@ -20,6 +20,8 @@ final class LinkWebView extends WebView {
     private final GestureDetector taps;
     private final java.util.concurrent.atomic.AtomicLong lastTap = new java.util.concurrent.atomic.AtomicLong(-1);
     private boolean secondary;
+    private float pressX, pressY;
+    private int gesture;
     private MotionEvent press;
     private final Runnable cancelPress = () -> {
         if (press == null) return;
@@ -118,6 +120,9 @@ final class LinkWebView extends WebView {
 
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            gesture++;
+            pressX = event.getX();
+            pressY = event.getY();
             lastTap.set(-1);
             removeCallbacks(cancelPress);
             cancelPress.run();
@@ -134,7 +139,65 @@ final class LinkWebView extends WebView {
         return secondary || super.onTouchEvent(event);
     }
 
+    // Chromium interprets a barrel-button drag as text selection, even over a live link.
+    // Send it straight to WebView so this gesture never authorizes a link tap in the browser.
+    private void selectText(float x, float y) {
+        long now = SystemClock.uptimeMillis();
+        MotionEvent.PointerProperties tip = new MotionEvent.PointerProperties();
+        tip.toolType = MotionEvent.TOOL_TYPE_STYLUS;
+        tip.id = 0;
+        MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+        at.y = y;
+        float delta = ViewConfiguration.get(getContext()).getScaledTouchSlop() * 1.5f;
+        float start = Math.max(0, Math.min(x - delta, getWidth() - 2 * delta));
+        int[] actions = {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP};
+        for (int i = 0; i < actions.length; i++) {
+            at.x = start + Math.min(2, i) * delta;
+            at.pressure = actions[i] == MotionEvent.ACTION_UP ? 0 : 1;
+            MotionEvent event = MotionEvent.obtain(now, now + i, actions[i], 1,
+                    new MotionEvent.PointerProperties[]{tip}, new MotionEvent.PointerCoords[]{at}, 0,
+                    MotionEvent.BUTTON_STYLUS_PRIMARY, 1, 1, 0, 0, InputDevice.SOURCE_STYLUS, 0);
+            super.onTouchEvent(event);
+            event.recycle();
+        }
+    }
+
+    void selectAtPress() {
+        if (getWidth() == 0 || getHeight() == 0 || !isAttachedToWindow()) return;
+        removeCallbacks(cancelPress);
+        cancelPress.run();
+        requestFocus();
+        if (!getSettings().getJavaScriptEnabled()) {
+            selectText(pressX, pressY);
+            return;
+        }
+        Tab tab = browser.current();
+        int document = tab.pageSeq, token = gesture;
+        float x = pressX / getWidth(), y = pressY / getHeight();
+        // A block link may have been pressed in its padding. Locate the nearest line of text
+        // without altering the DOM, its selection or any of the page's event handlers.
+        evaluateJavascript("(function(){var v=window.visualViewport,w=v?v.width:innerWidth,h=v?v.height:innerHeight,"
+                + "x=" + x + "*w,y=" + y + "*h,e=document.elementFromPoint(x,y);"
+                + "var a=e&&e.closest('a');if(!a)return null;"
+                + "var walker=document.createTreeWalker(a,4),r=document.createRange(),n,best=Infinity,p=null;"
+                + "while(n=walker.nextNode()){if(!n.data.trim())continue;r.selectNodeContents(n);"
+                + "for(var b of r.getClientRects()){if(b.width<1||b.height<1||b.right<=0||b.left>=w||b.bottom<=0||b.top>=h)continue;"
+                + "var dx=Math.min(10,b.width/2),cx=Math.min(b.right-dx,Math.max(b.left+dx,x)),cy=(b.top+b.bottom)/2,"
+                + "d=(x-cx)*(x-cx)+(y-cy)*(y-cy);if(d<best){best=d;p=[cx/w,cy/h]}}}return p})()", value -> {
+            if (token != gesture || browser.current() != tab || tab.pageSeq != document
+                    || tab.web != this || !isAttachedToWindow()) return;
+            try {
+                org.json.JSONArray point = new org.json.JSONArray(value);
+                selectText((float) point.getDouble(0) * getWidth(), (float) point.getDouble(1) * getHeight());
+            } catch (org.json.JSONException ignored) {
+                // Text in a child frame can still be selected by the original touch coordinates.
+                selectText(pressX, pressY);
+            }
+        });
+    }
+
     @Override protected void onDetachedFromWindow() {
+        gesture++;
         removeCallbacks(cancelPress);
         cancelPress.run();
         super.onDetachedFromWindow();

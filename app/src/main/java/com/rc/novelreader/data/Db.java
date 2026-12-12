@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.util.Urls;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -30,7 +31,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     Db(Context c) {
-        super(c, "novel.db", null, 7);
+        super(c, "novel.db", null, 8);
     }
 
     @Override
@@ -56,6 +57,7 @@ public final class Db extends SQLiteOpenHelper {
         addShelfCategories(db);
         ReadingPlaces.create(db);
         addDiscovery(db);
+        addProfileLinks(db);
     }
 
     private static final String BOOKMARKS =
@@ -82,6 +84,13 @@ public final class Db extends SQLiteOpenHelper {
         }
         if (oldV < 6 && newV >= 6) db.execSQL(HOME_FAVORITES);
         if (oldV < 7 && newV >= 7) db.execSQL("ALTER TABLE chapters ADD COLUMN continuationOf INTEGER DEFAULT 0");
+        if (oldV < 8 && newV >= 8) addProfileLinks(db);
+    }
+
+    private static void addProfileLinks(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE profile_links(profile TEXT NOT NULL, chapter TEXT NOT NULL, pos INTEGER NOT NULL,"
+                + " PRIMARY KEY(profile, chapter)) WITHOUT ROWID");
+        db.execSQL("CREATE INDEX profile_chapter ON profile_links(chapter)");
     }
 
     private static void addDiscovery(SQLiteDatabase db) {
@@ -375,10 +384,12 @@ public final class Db extends SQLiteOpenHelper {
 
     public static void deleteHistory(String url) {
         get().delete("history", "url=?", new String[]{url});
+        get().delete("profile_links", "profile=?", new String[]{Urls.stripFragment(url)});
     }
 
     public static void clearHistory() {
         get().delete("history", null, null);
+        get().delete("profile_links", null, null);
     }
 
     // ------------------------------------------------------------------ bookmarks

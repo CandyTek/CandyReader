@@ -8,6 +8,7 @@ import android.preference.ListPreference;
 import android.preference.Preference;
 import android.preference.PreferenceFragment;
 import android.preference.PreferenceScreen;
+import android.preference.SwitchPreference;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.MenuItem;
@@ -21,11 +22,14 @@ import com.rc.novelreader.browser.AdFilterLists;
 import com.rc.novelreader.browser.BrowserActivity;
 import com.rc.novelreader.browser.SearchEngines;
 import com.rc.novelreader.browser.SearchEnginesActivity;
+import com.rc.novelreader.browser.StrictSites;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.shelf.BookOpening;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @SuppressWarnings("deprecation")
 public class SettingsActivity extends Activity implements PreferenceFragment.OnPreferenceStartFragmentCallback {
@@ -78,7 +82,10 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 for (int i = 0; i < index.getPreferenceCount(); i++) {
                     Preference section = index.getPreference(i);
                     section.setFragment(Prefs.class.getName());
-                    section.getIcon().mutate().setTint(getActivity().getColor(R.color.brand));
+                    // Center the icon in the 72dp leading column without moving the title or summary.
+                    android.graphics.drawable.Drawable icon = section.getIcon().mutate();
+                    icon.setTint(getActivity().getColor(R.color.brand));
+                    section.setIcon(new android.graphics.drawable.InsetDrawable(icon, App.dp(12), 0, 0, 0));
                 }
                 return;
             }
@@ -87,6 +94,9 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             if ("loading_settings".equals(key)) {
                 bindPositiveNumber("reader_distance", "1");
                 bindPositiveNumber("reader_interval", "60");
+            } else if ("ad_settings".equals(key)) {
+                confirmStrict(StrictSites.CLICK, R.string.strict_click_warning);
+                confirmStrict(StrictSites.NAVIGATION, R.string.strict_navigation_warning);
             } else if ("shelf_settings".equals(key)) {
                 ((ListPreference) findPreference(BookOpening.STYLE_KEY)).setValue(BookOpening.style());
                 findPreference("shelf_remember").setOnPreferenceChangeListener((p, value) -> {
@@ -157,6 +167,45 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             });
         }
 
+        private void confirmStrict(StrictSites mode, int warning) {
+            SwitchPreference toggle = (SwitchPreference) findPreference(mode.key);
+            toggle.setOnPreferenceChangeListener((pref, value) -> {
+                if (Boolean.FALSE.equals(value)) return true;
+                new AlertDialog.Builder(getActivity()).setTitle(pref.getTitle()).setMessage(warning)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.strict_enable, (dialog, which) -> toggle.setChecked(true)).show();
+                return false;
+            });
+        }
+
+        private void bindStrictList(StrictSites.SiteList sites) {
+            Preference list = findPreference(sites.key);
+            list.setSummary(getString(sites == StrictSites.BLACKLIST ? R.string.strict_blacklist_summary
+                    : R.string.strict_list_summary, sites.hosts().size()));
+            list.setOnPreferenceClickListener(pref -> {
+                Set<String> kept = new HashSet<>(sites.hosts());
+                if (kept.isEmpty()) {
+                    App.toast(getString(R.string.strict_list_empty));
+                    return true;
+                }
+                String[] names = kept.toArray(new String[0]);
+                java.util.Arrays.sort(names);
+                boolean[] checked = new boolean[names.length];
+                java.util.Arrays.fill(checked, true);
+                new AlertDialog.Builder(getActivity()).setTitle(getString(R.string.strict_keep, pref.getTitle()))
+                        .setMultiChoiceItems(names, checked, (dialog, which, keep) -> {
+                            if (keep) kept.add(names[which]);
+                            else kept.remove(names[which]);
+                        })
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.ok, (dialog, which) -> {
+                            sites.save(kept);
+                            bindStrictList(sites);
+                        }).show();
+                return true;
+            });
+        }
+
         private void bind() {
             if (getArguments() == null) return;
             switch (getPreferenceScreen().getKey()) {
@@ -168,6 +217,8 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                     findPreference("rules").setSummary(getString(R.string.pref_rules_sum, c[0], c[1], c[2]));
                     break;
                 case "ad_settings":
+                    bindStrictList(StrictSites.BLACKLIST);
+                    for (StrictSites mode : StrictSites.values()) bindStrictList(mode.exceptions);
                     AdFilterLists.whenReady(() -> {
                         if (isAdded()) findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, AdFilterLists.totalCount()));
                     });

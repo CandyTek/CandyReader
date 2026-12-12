@@ -1,11 +1,16 @@
 package com.rc.novelreader.shelf;
 
 import android.Manifest;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
@@ -16,11 +21,14 @@ import android.text.style.ImageSpan;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AnimationUtils;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
 import android.widget.AbsListView;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.GridView;
+import android.widget.ImageView;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -46,6 +54,10 @@ import java.util.List;
 
 /** Home screen: the bookshelf, with a search box that leads into the browser. */
 public class ShelfActivity extends Activity implements Events.Listener {
+    private static final int BROWSER_SLIDE_MS = 300;
+    private static final int BROWSER_CURVE = android.R.interpolator.fast_out_slow_in;
+    private static final int SHELF_DIM = 38;
+    private FrameLayout browserExit;
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_BACKUP = 13, REQ_RESTORE = 14;
     private boolean backupWithText;
     private static final long AUTO_CHECK_INTERVAL = 2 * 3600 * 1000L;
@@ -172,6 +184,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         findViewById(R.id.btnMenu).setOnClickListener(this::showMenu);
         if (savedInstanceState == null) openFile(getIntent());
         else exportBookId = savedInstanceState.getLong("export_book");
+        if (savedInstanceState == null) showBrowserExit();
     }
 
     /**
@@ -197,6 +210,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         leftByBack = false;
         if (startsBrowser(intent)) openBrowser();
         else openFile(intent);
+        showBrowserExit();
     }
 
     private boolean startsBrowser(Intent intent) {
@@ -205,12 +219,81 @@ public class ShelfActivity extends Activity implements Events.Listener {
     }
 
     private void openBrowser() {
-        startActivity(new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
-        enterBrowser();
+        BrowserActivity.open(this, null);
     }
 
-    public void enterBrowser() {
-        overridePendingTransition(R.anim.enter_right, R.anim.exit_left);
+    public void enterBrowser(BrowserActivity browser) {
+        if (browser == null || browser.isFinishing() || browser.isDestroyed()) {
+            overridePendingTransition(R.anim.enter_right, R.anim.shelf_dim);
+            return;
+        }
+        Drawable shelf = BookOpening.shelfBackground(browser, getWindow().getDecorView(), null);
+        ViewGroup content = browser.findViewById(android.R.id.content);
+        if (shelf == null || content.getWidth() == 0) {
+            overridePendingTransition(R.anim.enter_right, R.anim.exit_left);
+            return;
+        }
+        overridePendingTransition(0, 0);
+        View card = content.getChildAt(0);
+        Drawable original = browser.getWindow().getDecorView().getBackground();
+        browser.getWindow().setBackgroundDrawable(shelf);
+        card.setTranslationX(content.getWidth());
+        ValueAnimator slide = ValueAnimator.ofFloat(0f, 1f);
+        slide.setDuration(BROWSER_SLIDE_MS);
+        slide.setInterpolator(AnimationUtils.loadInterpolator(browser, BROWSER_CURVE));
+        slide.addUpdateListener(animation -> {
+            float progress = animation.getAnimatedFraction();
+            card.setTranslationX(content.getWidth() * (1 - progress));
+            shelf.setAlpha(255 - Math.round(SHELF_DIM * progress));
+        });
+        slide.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                card.setTranslationX(0);
+                browser.getWindow().setBackgroundDrawable(original);
+            }
+        });
+        slide.start();
+    }
+
+    /** Reordering activities can put the incoming window above the exiting one. Keep both
+     * layers in the shelf window so the browser is always on top, even on a cold shelf. */
+    private void showBrowserExit() {
+        Bitmap frame = BrowserActivity.takeShelfCard();
+        if (frame == null) return;
+        clearBrowserExit();
+        FrameLayout layer = new FrameLayout(this);
+        browserExit = layer;
+        layer.setClickable(true);
+        View shade = new View(this);
+        shade.setBackgroundColor(Color.BLACK);
+        shade.setAlpha(SHELF_DIM / 255f);
+        layer.addView(shade);
+        ImageView card = new ImageView(this);
+        card.setScaleType(ImageView.ScaleType.FIT_XY);
+        card.setImageBitmap(frame);
+        card.setElevation(App.dp(8));
+        layer.addView(card);
+        card.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (or != ol || r <= l) return;
+            android.view.animation.Interpolator curve = AnimationUtils.loadInterpolator(this, BROWSER_CURVE);
+            shade.animate().alpha(0).setDuration(BROWSER_SLIDE_MS).setInterpolator(curve);
+            card.animate().translationX(r - l).setDuration(BROWSER_SLIDE_MS).setInterpolator(curve)
+                    .withEndAction(this::clearBrowserExit);
+        });
+        addContentView(layer, new ViewGroup.LayoutParams(-1, -1));
+    }
+
+    private void clearBrowserExit() {
+        if (browserExit == null) return;
+        FrameLayout layer = browserExit;
+        browserExit = null;
+        for (int i = 0; i < layer.getChildCount(); i++) layer.getChildAt(i).animate().cancel();
+        ((ViewGroup) layer.getParent()).removeView(layer);
+    }
+
+    @Override protected void onPause() {
+        clearBrowserExit();
+        super.onPause();
     }
 
     /** A local book handed over by a file manager. */

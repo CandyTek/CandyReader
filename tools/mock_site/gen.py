@@ -45,12 +45,12 @@ ADS = """
 <script>setTimeout(function(){ if(!sessionStorage.r){ sessionStorage.r=1; location.href='http://www.casino-ads-example.com/redirect'; } }, 2500);</script>
 """
 
-# ---------------------------------------------------------------- book 88: biquge template, GBK, 60 chapters, two paginated
+# ---------------------------------------------------------------- book 88: definition-list template, GBK, 60 chapters, two paginated
 N = int(os.environ.get("N88", "60"))
 titles = ["第%s章 %s" % (cn(i), random.choice(["风起", "夜雨", "入城", "试剑", "故人", "山门", "渡口", "雪夜", "归途", "惊雷"]) + str(i)) for i in range(1, N + 1)]
 HEAD = '<meta http-equiv="Content-Type" content="text/html; charset=gbk" />'
 def b88_detail():
-    s = ['<html><head>', HEAD, '<title>万古剑神最新章节_万古剑神无弹窗全文阅读_笔趣阁</title>',
+    s = ['<html><head>', HEAD, '<title>万古剑神最新章节_万古剑神无弹窗全文阅读_示例书城</title>',
          '<meta property="og:type" content="novel"/><meta property="og:novel:book_name" content="万古剑神"/>',
          '<meta property="og:novel:author" content="青山客"/><meta property="og:image" content="/cover/88.png"/>',
          '<meta property="og:description" content="少年自山中来,一剑开天门。十年磨一剑,霜刃未曾试。"/></head><body>',
@@ -79,13 +79,13 @@ def b88_chapter(i, part):
     else:
         nav = '<a href="%s">上一章</a> ← <a href="/book/88/">章节目录</a> → <a href="%s">下一章</a>' % (prev, nxt)
     body = "<br/><br/>".join("&nbsp;&nbsp;&nbsp;&nbsp;" + p for p in ps)
-    return "\n".join(['<html><head>', HEAD, '<title>%s_万古剑神_笔趣阁</title></head><body>' % title,
+    return "\n".join(['<html><head>', HEAD, '<title>%s_万古剑神_示例书城</title></head><body>' % title,
         '<div class="header"><a href="/">首页</a> <a href="/xuanhuan/">玄幻小说</a> <a href="/top/">排行榜</a></div>', ADS,
-        '<div class="box_con"><div class="con_top"><a href="/">笔趣阁</a> &gt; <a href="/xuanhuan/">玄幻小说</a> &gt; <a href="/book/88/">万古剑神</a> &gt; %s</div>' % title,
+        '<div class="box_con"><div class="con_top"><a href="/">示例书城</a> &gt; <a href="/xuanhuan/">玄幻小说</a> &gt; <a href="/book/88/">万古剑神</a> &gt; %s</div>' % title,
         '<div class="bookname"><h1>%s</h1><div class="bottem1">%s <a href="javascript:;">加入书签</a></div></div>' % (title, nav),
-        '<div id="content">&nbsp;&nbsp;&nbsp;&nbsp;天才一秒记住本站地址:www.biquge-fake.com 最快更新!<br/><br/>', body,
+        '<div id="content">&nbsp;&nbsp;&nbsp;&nbsp;天才一秒记住本站地址:www.page-fixture.example 最快更新!<br/><br/>', body,
         '<div style="display:none">这是反爬隐藏文字不应该出现</div>',
-        '<br/><br/>(本章未完,请点击下一页继续阅读)<br/>请记住本书首发域名:biquge-fake.com。手机版阅读网址:m.biquge-fake.com</div>',
+        '<br/><br/>(本章未完,请点击下一页继续阅读)<br/>请记住本书首发域名:page-fixture.example。手机版阅读网址:m.page-fixture.example</div>',
         '<div class="bottem2">%s</div>' % nav,
         '<div id="hotlist"><h3>热门推荐</h3><ul><li><a href="/book/1/">斗破星河</a></li><li><a href="/book/2/">大道朝天</a></li></ul></div>',
         '</div><div class="footer">小说万古剑神 %s 由网友上传</div></body></html>' % title])
@@ -162,7 +162,7 @@ for i in range(1, L + 1):
     write("/solo/c%d.html" % i, '<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>第%d章 孤舟%d - 寒江独钓 - 无名小站</title></head><body><h1>第%d章 孤舟%d</h1><div class="read">%s</div><div>%s</div></body></html>' % (i, i, i, i, ps, nav))
 
 # ---------------------------------------------------------------- home page: other books' latest chapters (must NOT be detected)
-s = ['<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>笔趣阁_书友最值得收藏的网络小说阅读网</title></head><body>',
+s = ['<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>示例书城_书友最值得收藏的网络小说阅读网</title></head><body>',
      '<div class="nav"><a href="/">首页</a> <a href="/xuanhuan/">玄幻</a> <a href="/dushi/">都市</a></div><h3>测试入口</h3><ul>',
      '<li><a href="/book/88/">万古剑神(GBK 经典模板)</a></li><li><a href="/m/7/">长安行(目录分页)</a></li>',
      '<li><a href="/novel/glass-harbor/">The Glass Harbor (English)</a></li><li><a href="/js/3/">云海录(JS 渲染)</a></li>',

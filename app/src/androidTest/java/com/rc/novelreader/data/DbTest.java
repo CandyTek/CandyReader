@@ -77,6 +77,15 @@ public class DbTest {
         }
     }
 
+    @Test public void v7UpgradeAddsAnEmptyProfileIndex() {
+        try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
+            helper.onUpgrade(old, 7, 8);
+            try (Cursor rows = old.rawQuery("SELECT profile,chapter,pos FROM profile_links", null)) {
+                assertFalse(rows.moveToFirst());
+            }
+        }
+    }
+
     @Test public void v4MigrationDistinguishesDiscoveredProfilesFromProvisionalChapterAddresses() {
         try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
             old.execSQL("CREATE TABLE books(id INTEGER PRIMARY KEY,urlKey TEXT,detailUrl TEXT,linked INTEGER,author TEXT,intro TEXT,cover TEXT)");

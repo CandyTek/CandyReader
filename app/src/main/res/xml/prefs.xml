@@ -201,8 +201,11 @@
         <SwitchPreference android:key="block_popups" android:title="@string/block_popups" android:defaultValue="false"
             android:dependency="adblock" android:summary="@string/block_popups_help" />
         <Preference android:key="marked_ad_pages" android:title="@string/marked_ad_pages" />
-        <SwitchPreference android:key="strict_navigation" android:title="@string/strict_navigation" android:defaultValue="false" />
+        <Preference android:key="strict_blacklist" android:title="@string/strict_blacklist" />
+        <SwitchPreference android:key="strict_navigation" android:title="@string/strict_navigation" android:summary="@string/strict_navigation_summary" android:defaultValue="false" />
+        <Preference android:key="strict_navigation_exceptions" android:title="@string/strict_navigation_exceptions" android:dependency="strict_navigation" />
         <SwitchPreference android:key="strict_click" android:title="@string/strict_click" android:summary="@string/strict_click_summary" android:defaultValue="false" />
+        <Preference android:key="strict_click_exceptions" android:title="@string/strict_click_exceptions" android:dependency="strict_click" />
         <SwitchPreference android:key="mute_ad_toasts" android:title="@string/mute_ad_toasts" android:defaultValue="false" />
     </PreferenceScreen>
     <PreferenceScreen android:key="sniff_settings" android:title="@string/pref_cat_sniff"

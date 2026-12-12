@@ -127,6 +127,7 @@ public final class Library {
         String key = Urls.normalize(r.url);
         Book b = ShelfDetails.match(r);
         if (b == null) b = Db.bookByKey(key);
+        if (b == null && !r.profileChapters.isEmpty()) b = ShelfDetails.unshelved(r);
         if (b == null && !r.toc.isEmpty()) {
             // A chapter-only book (including older books keyed by a shared folder) can now
             // acquire its real contents page. An exact chapter URL anchors the original chain.
@@ -206,6 +207,7 @@ public final class Library {
 
     public static void observeShelfDetail(PageResult page, PageResult from) {
         if (page.type != PageResult.Type.DETAIL) return;
+        ProfileLinks.save(page);
         PageResult profile = from != null && page.url.equals(from.moreTocUrl) && Urls.sameSite(from.url, page.url) ? from : page;
         boolean partial = partialContents(page) || page.tocPreview;
         Book matched = ShelfDetails.apply(partial ? page : profile, partial ? null : page.toc, page.url, 0);
@@ -233,6 +235,13 @@ public final class Library {
         if (known != null) {
             keepText(known, r);
             return new long[]{known.bookId, known.idx};
+        }
+
+        Chapter jump = ProfileLinks.jump(r);
+        if (jump != null) {
+            keepText(jump, r);
+            Events.post(Events.BOOK, jump.bookId);
+            return new long[]{jump.bookId, jump.idx};
         }
 
         String tocUrl = cc.tocUrl;
@@ -392,7 +401,7 @@ public final class Library {
         Events.post(Events.BOOK, bookId);
     }
 
-    /** Register a successor only while its source row is still the tail of a linked book. */
+    /** Only the tail can grow, except for a gap verified against a displayed profile. */
     private static void appendLinked(long bookId, long chapterId, String nextUrl) {
         appendLinked(bookId, chapterId, nextUrl, false);
     }
@@ -403,13 +412,15 @@ public final class Library {
         synchronized (Library.class) {
             if (Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=? AND urlKey=?", String.valueOf(bookId), key) > 0) return;
             int n = Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(bookId));
-            if (Db.count("SELECT COUNT(*) FROM chapters c JOIN books b ON b.id=c.bookId"
-                    + " WHERE c.id=? AND c.bookId=? AND c.idx=?" + (allowListedTail ? "" : " AND b.linked=1"),
-                    String.valueOf(chapterId), String.valueOf(bookId), String.valueOf(n - 1)) == 0) return;
+            Book owner = Db.book(bookId);
+            Chapter source = Db.chapter(chapterId);
+            if (owner == null || (!owner.linked && !allowListedTail) || source == null || source.bookId != bookId) return;
             db.beginTransaction();
             try {
-                Db.insertChapter(bookId, n, "", nextUrl, key);
-                db.execSQL("UPDATE books SET chapterCount=?, linked=1 WHERE id=?", new Object[]{n + 1, bookId});
+                if (source.idx == n - 1) {
+                    Db.insertChapter(bookId, n, "", nextUrl, key);
+                    db.execSQL("UPDATE books SET chapterCount=?, linked=1 WHERE id=?", new Object[]{n + 1, bookId});
+                } else if (!owner.linked || !ProfileLinks.fillGap(bookId, chapterId, nextUrl)) return;
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();

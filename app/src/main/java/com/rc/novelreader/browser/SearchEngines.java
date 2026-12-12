@@ -58,7 +58,17 @@ public final class SearchEngines {
             new Engine("baidu", null, "https://www.baidu.com/s?wd=%s", R.string.engine_baidu),
             new Engine("google", null, "https://www.google.com/search?q=%s", R.string.engine_google),
             new Engine("ddg", null, "https://duckduckgo.com/?q=%s", R.string.engine_ddg),
-            new Engine("sogou", null, "https://www.sogou.com/web?query=%s", R.string.engine_sogou)
+            new Engine("sogou", null, "https://www.sogou.com/web?query=%s", R.string.engine_sogou),
+            new Engine("so360", null, "https://www.so.com/s?q=%s", R.string.engine_so360),
+            new Engine("shenma", null, "https://m.sm.cn/s?q=%s", R.string.engine_shenma),
+            new Engine("toutiao", null, "https://so.toutiao.com/search?keyword=%s", R.string.engine_toutiao),
+            new Engine("brave", null, "https://search.brave.com/search?q=%s", R.string.engine_brave),
+            new Engine("yahoo", null, "https://search.yahoo.com/search?p=%s", R.string.engine_yahoo),
+            new Engine("yandex", null, "https://yandex.com/search/?text=%s", R.string.engine_yandex),
+            new Engine("ecosia", null, "https://www.ecosia.org/search?q=%s", R.string.engine_ecosia),
+            new Engine("startpage", null, "https://www.startpage.com/sp/search?query=%s", R.string.engine_startpage),
+            new Engine("qwant", null, "https://www.qwant.com/?q=%s", R.string.engine_qwant),
+            new Engine("mojeek", null, "https://www.mojeek.com/search?q=%s", R.string.engine_mojeek)
     };
     private static final String SELECTED = "search_engine", CUSTOMS = "search_engines";
     private static final LinkedHashMap<String, Engine> entries = new LinkedHashMap<>();
@@ -193,6 +203,16 @@ public final class SearchEngines {
             case "google": color = 0xFF4A8AF4; break;
             case "ddg": color = 0xFFDE5833; break;
             case "sogou": color = 0xFFF0782A; break;
+            case "so360": color = 0xFF35A652; break;
+            case "shenma": color = 0xFFF47222; break;
+            case "toutiao": color = 0xFFDC3545; break;
+            case "brave": color = 0xFFF05420; break;
+            case "yahoo": color = 0xFF6600CC; break;
+            case "yandex": color = 0xFFD62620; break;
+            case "ecosia": color = 0xFF168962; break;
+            case "startpage": color = 0xFF4054BB; break;
+            case "qwant": color = 0xFF2857BF; break;
+            case "mojeek": color = 0xFF388252; break;
             default: color = 0xFF6B5B95;
         }
         Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);

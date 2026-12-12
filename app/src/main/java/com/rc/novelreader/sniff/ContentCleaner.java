@@ -15,7 +15,7 @@ public final class ContentCleaner {
     private static final Pattern AD_CN = Pattern.compile(
             "(记住|收藏|牢记|保存)(本站|本书|我们|网址|域名|地址|一下)|一秒记住|天才一秒|最新(网址|域名|地址)"
                     + "|手机(版|用户|端)?(阅读|请|访问|看书|浏览)|本章未完|点击(下一页|下一章|继续)|继续阅读(下一页|后面)?[!\\uFF01。]?$"
-                    + "|加入书签|章节(报错|错误)|举报本章|无弹窗|最快更新|更新最快|首发(网址|域名)|笔趣阁|全文免费阅读|免费阅读全文"
+                    + "|加入书签|章节(报错|错误)|举报本章|无弹窗|最快更新|更新最快|首发(网址|域名)|全文免费阅读|免费阅读全文"
                     + "|下载[本该]?(app|APP|客户端)|看最新章节|小说网.{0,6}(首发|更新)|请到.{0,12}(阅读|观看)|喜欢.{1,20}请大家收藏"
                     + "|最新章节(全文)?阅读|txt下载|TXT下载|温馨提示|安卓.{0,4}苹果|转码(页面|阅读)|退出(转码|阅读模式)|畅读模式"
                     + "|(?:请退出|请勿开启)浏览器阅读模式|^内容未完[\\s,\\uFF0C]*下一页继续阅读$");
@@ -23,14 +23,14 @@ public final class ContentCleaner {
             "^(advertisement|sponsored( content)?|report( this)? chapter|read (the )?(latest|more|next) chapters? (at|on)"
                     + "|visit .{0,40}for (the )?(latest|best|more)|if you find any errors|tip: you can use|please (bookmark|support)"
                     + "|this chapter is updated by|find authorized novels|translator:|editor:)|unauthorized (reproduction|usage|copy)"
-                    + "|stolen (from|content)|has been (stolen|taken without)|read (it )?on (royal road|amazon|the original)",
+                    + "|stolen (from|content)|has been (stolen|taken without)|read (it )?on the original",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern NAV_ONLY = Pattern.compile(
             "^((上|下)一?[章页頁节節篇]|目录|目錄|返回目录|章节目录|章节列表|加入书[签架]|投?推荐票?|书签|首页|书架|换源|报错|设置|关灯|护眼|字体|[大中小]|"
                     + "previous( chapter)?|prev|next( chapter)?|index|contents|table of contents|bookmark|[\\s|←→<>«»\\-—/\\[\\]【】()\\uFF08\\uFF09]+)+$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern INLINE_AD = Pattern.compile(
-            "[(\\uFF08【\\[][^)\\uFF09】\\]]{0,40}(www\\.|https?://|\\.com|\\.net|\\.cc|\\.org|记住本站|最新网址|本章未完|笔趣阁)[^)\\uFF09】\\]]{0,40}[)\\uFF09】\\]]",
+            "[(\\uFF08【\\[][^)\\uFF09】\\]]{0,40}(www\\.|https?://|\\.com|\\.net|\\.cc|\\.org|记住本站|最新网址|本章未完)[^)\\uFF09】\\]]{0,40}[)\\uFF09】\\]]",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern END_MARK = Pattern.compile("^[(\\uFF08]?本章完[)\\uFF09]?$|^[(\\uFF08]?未完待续[)\\uFF09]?[。.]?$");
     // Obfuscated contact addresses occasionally sit between a sentence and its closing quotation.

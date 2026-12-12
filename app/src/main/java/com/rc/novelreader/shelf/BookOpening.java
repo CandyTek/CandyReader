@@ -102,6 +102,10 @@ public final class BookOpening {
         View cover = liftedCover == null ? null : liftedCover.get();
         sourceShelf = null;
         liftedCover = null;
+        return shelfBackground(activity, shelf, cover);
+    }
+
+    static BitmapDrawable shelfBackground(Activity activity, View shelf, View cover) {
         if (shelf == null || shelf.getWidth() < 2 || shelf.getHeight() < 2) return null;
         boolean hide = cover != null && cover.getRootView() == shelf && cover.getVisibility() == View.VISIBLE;
         try {

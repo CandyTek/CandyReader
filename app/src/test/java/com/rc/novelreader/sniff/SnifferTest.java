@@ -14,6 +14,22 @@ import org.junit.Test;
 import java.util.List;
 
 public class SnifferTest {
+    @Test public void genericTemplatesUseStructuralSignaturesOnly() throws Exception {
+        String json = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("src/main/assets/rules.json")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        List<SiteRule> templates = SiteRule.parseList(json, SiteRule.BUILTIN);
+        assertEquals(4, templates.size());
+        for (SiteRule rule : templates) {
+            assertNull(rule.host);
+            assertNotNull(rule.signature);
+            assertTrue(rule.name.startsWith("template-"));
+        }
+        Sniffer sniffer = new Sniffer();
+        sniffer.rules.setBuiltin(templates);
+        assertEquals(PageResult.Type.CHAPTER, sniffer.analyze("https://leaf.example/book/88/1012.html", classicChapter()).type);
+        assertEquals(60, sniffer.analyze("https://river.example/book/88/", classicDetail(60)).toc.size());
+    }
+
     @Test public void bareProseBetweenChapterControlsExcludesTheSurroundingPage() {
         String url = "https://harbor.example/novel/jetty/11.html";
         String nav = "<div><a href='10.html'>上一章</a>"
@@ -143,7 +159,21 @@ public class SnifferTest {
         assertEquals(PageResult.Type.DETAIL, page.type);
         assertTrue(page.toc.isEmpty());
         assertEquals(java.util.Collections.singletonList(url + "c1"), page.bookEntryUrls);
+        assertEquals(29, page.profileChapters.size());
+        assertEquals(url + "c29", page.profileChapters.get(28));
         assertEquals(PageResult.Type.NONE, sniffer.analyzeReadingPage(url, html + "<a href='c2'>开始阅读</a>").type);
+    }
+
+    @Test public void hiddenChapterLinksExcludeRecommendationsAndOtherSites() {
+        String url = "https://leaves.example/book/";
+        String html = "<h1>夜航</h1><a href='/read/1'>开始阅读</a>"
+                + "<a href='/read/1#start'>第一章</a><a href='javascript:;' data-url='/read/8'>第八章</a>"
+                + "<aside><a href='/other/1'>第一章</a></aside><a href='https://other.example/c'>第三章</a>"
+                + "<a href='/all'>完整目录</a>";
+        PageResult page = new Sniffer().analyzeReadingPage(url, html);
+        assertTrue(page.toc.isEmpty());
+        assertEquals(java.util.Arrays.asList("https://leaves.example/read/1", "https://leaves.example/read/8"),
+                page.profileChapters);
     }
 
     @Test public void latestChapterPreviewIsDistinguishedFromTheFullList() {
@@ -314,9 +344,9 @@ public class SnifferTest {
         return d[n / 100] + "百" + (n % 100 == 0 ? "" : (n % 100 < 10 ? "零" + d[n % 100] : cnNum(n % 100).replaceFirst("^十", "一十")));
     }
 
-    /** Classic biquge-style detail page: 9 "latest chapters" (newest first) then the full list, in one dl. */
-    private static String biqugeDetail(int chapters) {
-        StringBuilder sb = new StringBuilder("<html><head><title>万古剑神最新章节_万古剑神无弹窗全文阅读_笔趣阁</title>"
+    /** Classic definition-list detail page: 9 "latest chapters" (newest first) then the full list, in one dl. */
+    private static String classicDetail(int chapters) {
+        StringBuilder sb = new StringBuilder("<html><head><title>万古剑神最新章节_万古剑神无弹窗全文阅读_示例书城</title>"
                 + "<meta property='og:type' content='novel'/><meta property='og:novel:book_name' content='万古剑神'/>"
                 + "<meta property='og:novel:author' content='青山客'/><meta property='og:image' content='/files/cover/88.jpg'/>"
                 + "<meta property='og:description' content='少年自山中来,一剑开天门。'/></head><body>"
@@ -331,17 +361,17 @@ public class SnifferTest {
         return sb.toString();
     }
 
-    private static String biqugeChapter() {
-        return "<html><head><title>第十二章 夜雨_万古剑神_笔趣阁</title></head><body>"
+    private static String classicChapter() {
+        return "<html><head><title>第十二章 夜雨_万古剑神_示例书城</title></head><body>"
                 + "<div class='header'><a href='/'>首页</a><a href='/xuanhuan/'>玄幻小说</a><a href='/top/'>排行榜</a><a href='/full/'>完本小说</a></div>"
                 + "<script>var preview_page = '/book/88/1011.html'; var next_page = '/book/88/1013.html'; var index_page = '/book/88/';</script>"
-                + "<div class='box_con'><div class='con_top'><a href='/'>笔趣阁</a> &gt; <a href='/xuanhuan/'>玄幻小说</a> &gt; <a href='/book/88/'>万古剑神</a> &gt; 第十二章 夜雨</div>"
+                + "<div class='box_con'><div class='con_top'><a href='/'>示例书城</a> &gt; <a href='/xuanhuan/'>玄幻小说</a> &gt; <a href='/book/88/'>万古剑神</a> &gt; 第十二章 夜雨</div>"
                 + "<div class='bookname'><h1>第十二章 夜雨</h1><div class='bottem1'><a href='/book/88/1011.html'>上一章</a> ← <a href='/book/88/'>章节目录</a> → <a href='/book/88/1013.html'>下一章</a> <a href='javascript:;'>加入书签</a></div></div>"
                 + "<div id='ad_top'><script src='//bad.example-ads.com/a.js'></script></div>"
-                + "<div id='content'>&nbsp;&nbsp;&nbsp;&nbsp;天才一秒记住本站地址:www.biquge-fake.com 最快更新!<br/><br/>"
+                + "<div id='content'>&nbsp;&nbsp;&nbsp;&nbsp;天才一秒记住本站地址:www.page-fixture.example 最快更新!<br/><br/>"
                 + paras(14, "<br/><br/>", "&nbsp;&nbsp;&nbsp;&nbsp;", "")
                 + "<div style='display:none'>这是反爬隐藏文字不应该出现</div>"
-                + "(本章未完,请点击下一页继续阅读)<br/>请记住本书首发域名:biquge-fake.com。手机版阅读网址:m.biquge-fake.com</div>"
+                + "(本章未完,请点击下一页继续阅读)<br/>请记住本书首发域名:page-fixture.example。手机版阅读网址:m.page-fixture.example</div>"
                 + "<div class='bottem2'><a href='/book/88/1011.html'>上一章</a> ← <a href='/book/88/'>章节目录</a> → <a href='/book/88/1013.html'>下一章</a></div>"
                 + "<div id='hotlist'><h3>热门推荐</h3><ul><li><a href='/book/1/'>斗破星河</a></li><li><a href='/book/2/'>大道朝天</a></li><li><a href='/book/3/'>剑来无双</a></li></ul></div>"
                 + "</div><div class='footer'>小说万古剑神 第十二章 夜雨 由网友上传</div></body></html>";
@@ -349,7 +379,7 @@ public class SnifferTest {
 
     /** Site home page: a table of other books with their latest chapters - must not look like a chapter list. */
     private static String homePage() {
-        StringBuilder sb = new StringBuilder("<html><head><title>笔趣阁_书友最值得收藏的网络小说阅读网</title></head><body>"
+        StringBuilder sb = new StringBuilder("<html><head><title>示例书城_书友最值得收藏的网络小说阅读网</title></head><body>"
                 + "<div class='nav'><a href='/'>首页</a><a href='/xuanhuan/'>玄幻</a><a href='/dushi/'>都市</a></div><div id='newscontent'><ul>");
         int[] nums = {1523, 88, 407, 2210, 13, 964, 351, 78, 1190, 642, 305, 57, 880, 1432, 9, 760};
         for (int i = 0; i < nums.length; i++) {
@@ -392,14 +422,14 @@ public class SnifferTest {
 
     @Test
     public void detailPageWithLatestBlock() {
-        PageResult r = sniffer.analyze("http://www.biquge-fake.com/book/88/", biqugeDetail(60));
+        PageResult r = sniffer.analyze("http://www.page-fixture.example/book/88/", classicDetail(60));
         assertEquals(PageResult.Type.DETAIL, r.type);
         assertEquals("万古剑神", r.book.title);
         assertEquals("青山客", r.book.author);
-        assertEquals("http://www.biquge-fake.com/files/cover/88.jpg", r.book.cover);
+        assertEquals("http://www.page-fixture.example/files/cover/88.jpg", r.book.cover);
         assertEquals(60, r.toc.size());
         assertEquals("第一章 风起1", r.toc.get(0).title);
-        assertEquals("http://www.biquge-fake.com/book/88/1060.html", r.toc.get(59).url);
+        assertEquals("http://www.page-fixture.example/book/88/1060.html", r.toc.get(59).url);
     }
 
     @Test
@@ -416,17 +446,17 @@ public class SnifferTest {
 
     @Test
     public void chapterPageIsCleaned() {
-        PageResult r = sniffer.analyze("http://www.biquge-fake.com/book/88/1012.html", biqugeChapter());
+        PageResult r = sniffer.analyze("http://www.page-fixture.example/book/88/1012.html", classicChapter());
         assertEquals(PageResult.Type.CHAPTER, r.type);
         assertEquals("第十二章 夜雨", r.chapter.title);
         assertEquals("万古剑神", r.chapter.bookTitle);
-        assertEquals("http://www.biquge-fake.com/book/88/1013.html", r.chapter.nextUrl);
-        assertEquals("http://www.biquge-fake.com/book/88/1011.html", r.chapter.prevUrl);
-        assertEquals("http://www.biquge-fake.com/book/88/", r.chapter.tocUrl);
+        assertEquals("http://www.page-fixture.example/book/88/1013.html", r.chapter.nextUrl);
+        assertEquals("http://www.page-fixture.example/book/88/1011.html", r.chapter.prevUrl);
+        assertEquals("http://www.page-fixture.example/book/88/", r.chapter.tocUrl);
         assertFalse(r.chapter.nextInChapter);
         String t = r.chapter.text;
         assertEquals(14, t.split("\n").length);
-        assertFalse(t.contains("biquge"));
+        assertFalse(t.contains("page-fixture"));
         assertFalse(t.contains("记住"));
         assertFalse(t.contains("本章未完"));
         assertFalse(t.contains("隐藏文字"));
@@ -436,7 +466,7 @@ public class SnifferTest {
 
     @Test
     public void homePageIsNotANovelPage() {
-        PageResult r = sniffer.analyze("http://www.biquge-fake.com/", homePage());
+        PageResult r = sniffer.analyze("http://www.page-fixture.example/", homePage());
         assertEquals(PageResult.Type.NONE, r.type);
     }
 
@@ -753,16 +783,16 @@ public class SnifferTest {
     @Test
     public void heuristicSuccessIsLearnedAsRule() {
         Sniffer s = new Sniffer();
-        s.analyze("http://www.biquge-fake.com/book/88/1012.html", biqugeChapter());
-        SiteRule learned = s.rules.getLearned("www.biquge-fake.com");
+        s.analyze("http://www.page-fixture.example/book/88/1012.html", classicChapter());
+        SiteRule learned = s.rules.getLearned("www.page-fixture.example");
         assertNotNull(learned);
         assertEquals("div#content", learned.content);
         // a very short chapter on the same site is now extracted through the learned selector
-        String shortPage = "<html><head><title>请假条_万古剑神_笔趣阁</title></head><body><div class='bookname'><h1>请假条</h1></div>"
+        String shortPage = "<html><head><title>请假条_万古剑神_示例书城</title></head><body><div class='bookname'><h1>请假条</h1></div>"
                 + "<div id='content'>今天有事,请假一天,明天补上。</div>"
                 + "<div class='bottem2'><a href='/book/88/1012.html'>上一章</a><a href='/book/88/'>章节目录</a><a href='/book/88/1014.html'>下一章</a></div>"
                 + "<div class='footer'>" + PARA + PARA + PARA + "</div></body></html>";
-        PageResult r = s.analyze("http://www.biquge-fake.com/book/88/1013.html", shortPage);
+        PageResult r = s.analyze("http://www.page-fixture.example/book/88/1013.html", shortPage);
         assertEquals(PageResult.Type.CHAPTER, r.type);
         assertEquals("今天有事,请假一天,明天补上。", r.chapter.text);
         assertTrue(r.engine.startsWith("rule:"));

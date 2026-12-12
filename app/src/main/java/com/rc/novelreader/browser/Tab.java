@@ -470,7 +470,7 @@ final class Tab {
     }
 
     private boolean strictNavigation() {
-        return documentVisible && App.prefs().getBoolean("strict_navigation", false);
+        return documentVisible && StrictSites.NAVIGATION.enabled(url);
     }
 
     /** Shows the progress bar from the moment a page is asked for, not from the moment it answers. */
@@ -631,7 +631,7 @@ final class Tab {
     }
 
     static boolean offSiteClick(String from, String target) {
-        return from != null && target != null && App.prefs().getBoolean("strict_click", false)
+        return from != null && target != null && StrictSites.CLICK.enabled(from)
                 && !Urls.stripFragment(from).equals(Urls.stripFragment(target)) && !Urls.sameSite(from, target);
     }
 
@@ -831,7 +831,7 @@ final class Tab {
             // WebView bypasses shouldOverrideUrlLoading for form POSTs. A 204 keeps the current document.
             if (request.isForMainFrame() && "POST".equals(request.getMethod())) {
                 String from = committedPage;
-                boolean automatic = from != null && App.prefs().getBoolean("strict_navigation", false)
+                boolean automatic = from != null && StrictSites.NAVIGATION.enabled(from)
                         && (!request.hasGesture() || !((LinkWebView) view).consumeTap());
                 if (automatic || (request.hasGesture() && offSiteClick(from, u))) {
                     view.post(() -> {

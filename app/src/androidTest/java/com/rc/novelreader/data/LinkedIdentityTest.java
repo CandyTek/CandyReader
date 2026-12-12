@@ -233,6 +233,61 @@ public class LinkedIdentityTest {
         return page;
     }
 
+    @Test public void browserProfileIdentifiesJumpsWithoutImportingOrFetchingTheCatalogue() {
+        String url = site.url("/profile/one");
+        StringBuilder html = new StringBuilder("<h1>夜航</h1><a href='/read/1'>开始阅读</a>");
+        for (int i = 1; i <= 12; i++) html.append("<a href='/read/").append(i).append("'>第").append(i).append("章</a>");
+        PageResult page = sniffer.analyzeReadingPage(url, html.toString());
+        Library.observeShelfDetail(page);
+        assertTrue(Db.books(null, null).isEmpty());
+        long id = Library.openFromReadingEntry(page);
+        assertEquals(1, Db.chapters(id).size());
+        Db.closeAll();
+        long[] jump = Library.openFromChapter(chapter("/read/9", "夜航", "第九章", "/read/10"));
+        assertEquals(id, jump[0]);
+        assertEquals(3, Db.chapters(id).size());
+        Chapter ninth = Db.chapterAt(id, (int) jump[1]);
+        assertTrue(ninth.cached);
+        Library.saveProgress(id, ninth.idx, 26);
+        assertEquals(id, Library.openFromChapter(chapter("/read/4", "夜航", "第四章", null))[0]);
+        assertEquals(ninth.id, Db.chapterAt(id, Db.book(id).curIdx).id);
+        assertEquals(26, Db.book(id).curOffset);
+        assertEquals(site.url("/read/4"), Db.chapterAt(id, 1).url);
+        assertEquals(id, Library.openFromChapter(chapter("/read/1", "夜航", "第一章", "/read/2"))[0]);
+        assertEquals(site.url("/read/2"), Db.chapterAt(id, 1).url);
+        assertEquals(ninth.id, Db.chapterAt(id, Db.book(id).curIdx).id);
+        assertTrue(Db.book(id).linked);
+        assertNotEquals(id, Library.openFromChapter(chapter("/read/99", "夜航", "第四章", null))[0]);
+        assertEquals(0, site.totalHits());
+        Db.deleteHistory(url);
+        assertEquals(0, Db.count("SELECT COUNT(*) FROM profile_links WHERE profile=?", url));
+    }
+
+    @Test public void hiddenUrlsJoinTwoChaptersEvenWhenProfileWasOnlyViewed() {
+        PageResult profile = sniffer.analyzeReadingPage(site.url("/profile/two"),
+                "<h1>夜航</h1><a href='/r/1'>开始阅读</a><a href='/r/3'>第三章</a><a href='/r/8'>第八章</a>");
+        Library.observeShelfDetail(profile);
+        long id = Library.openFromChapter(chapter("/r/3", "夜航", "第三章", null))[0];
+        assertEquals(id, Library.openFromChapter(chapter("/r/8", "夜航", "第八章", null))[0]);
+        assertEquals(id, Library.openFromReadingEntry(profile));
+        assertEquals(2, Db.chapters(id).size());
+        assertEquals(0, site.totalHits());
+    }
+
+    @Test public void conflictingProfilesNeverJoinExistingBooks() {
+        String html = "<h1>夜航</h1><a href='/r/1'>开始阅读</a><a href='/r/3'>第三章</a>";
+        PageResult one = sniffer.analyzeReadingPage(site.url("/profile/a"), html);
+        PageResult two = sniffer.analyzeReadingPage(site.url("/profile/b"), html.replace("/r/1", "/r/2"));
+        Library.observeShelfDetail(one);
+        Library.observeShelfDetail(two);
+        long a = Library.openFromReadingEntry(one);
+        long b = Library.openFromReadingEntry(two);
+        assertNotEquals(a, b);
+        long jump = Library.openFromChapter(chapter("/r/3", "夜航", "第三章", null))[0];
+        assertNotEquals(a, jump);
+        assertNotEquals(b, jump);
+    }
+
     @Test public void independentBooksInOneDirectoryKeepSeparateChains() {
         long first = Library.openFromChapter(chapter("/read/703", "山间来信", "第一章", "/read/215"))[0];
         Library.openFromChapter(chapter("/read/215", "山间来信", "第二章", null));

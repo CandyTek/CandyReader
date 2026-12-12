@@ -42,8 +42,10 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   nearest card when the finger lifts and only then is that tab switched to. While swiping from the tab button,
   each preview snaps to the center and stays there through small finger movements. Hold near either edge to keep moving. The previews are drawn from what
   is on screen and kept per tab, so they cost no request.
-- **Strict click mode** - enable it in browser settings to block taps leading to another site, including
-  links that open a new window. To follow an external link, long-press or right-click it and choose an open action.
+- **Strict mode blacklist** - choose Tools → Add to blacklist to block cross-site taps and automatic
+  navigation on the current host immediately. Long-press or right-click a link to open it explicitly.
+  The two former lists merge on upgrade. Each global switch defaults to off and uses its own exceptions
+  when on. Manage the lists under Ad blocking in Settings.
 - **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
   loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
   it from the WebView cache. While waiting for a tap, the tab displays its saved preview with a central refresh button.
@@ -94,13 +96,13 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   archive with a disk and a local HTML document with a file icon. A file manager can open an HTML document
   in the browser by granting read access to that document.
 - **Page tools** - find in page, share, long-press menus for links and images (copy a link's text or select
-  part of it with the system selection handles), desktop site, night mode
+  part of it directly on the page with WebView’s selection handles), desktop site, night mode
   (colour inversion), image controls (show, hide on mobile data, hide), text zoom, reading view, view source, print or save as PDF, save
   offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
 - **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
   resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
 - **Settings** opens a category index. Each category has its own page. Browser options include the
-  default search engine and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
+  15 built-in search engines and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
   and user scripts. In **User scripts**, paste JavaScript or import a UTF-8 script file up to 1 MiB.
   Review its name, included and excluded pages, and automatic-run switch before saving.
 - **Run JavaScript** in the tools menu opens matching saved scripts or a temporary editor for the current
@@ -299,8 +301,9 @@ folder returns its books to Unfiled and preserves their reading progress.
 
 When you visit a novel’s profile in a regular browser tab, the browser can correct the title, author,
 cover and description of an existing shelf book when it recognises the book by its address or the
-chapter linked by its Start reading button. Visiting a page with a list of chapters leaves the book's
-saved chapter list and reading position intact.
+address of an existing chapter. The browser saves same-site chapter addresses found on the profile locally
+so a jump to another chapter can reopen the same book. This leaves the reader’s list and position
+intact and makes no extra requests. Private tabs skip this index. Clearing history removes it.
 
 Tap the book discovery button to scan the current page again and open its details. Tap the cover or title
 in that sheet to pick its replacement on the page. The browser marks books already on the shelf with a check.
@@ -321,10 +324,10 @@ everything else in SQLite (`data/Db`).
 With Settings > Bookshelf and startup > "Continue reading on start" (off by default) starting the app opens the book read
 last instead of the shelf; Back from it leads to the shelf as usual. Leaving a book that is not on the shelf asks whether to add it; "Do not ask again" keeps the answer given, and the setting next to it changes it back.
 
-## Custom site rules
+## Custom webpage recognition rules
 
-Settings > Novel sniffing > Site rules takes a JSON array. Selector syntax is jsoup CSS, optionally followed by
-`@attr` to read an attribute:
+Settings > Novel sniffing > Webpage recognition rules shows counts for generic templates, learned rules
+and custom rules. Enter custom rules as a JSON array using jsoup CSS selectors with an optional `@attr` suffix.
 
 ```json
 [{
@@ -349,6 +352,10 @@ Settings > Novel sniffing > Site rules takes a JSON array. Selector syntax is js
   `python -m http.server 8765 --directory <dir>` and open it from the device.
 - In debug builds the browser menu can mark a site as verified, failed, or non-novel. “Test lists” groups
   sites by their current mark. Tapping the active mark again clears it. Subdomains share the same mark.
+- After marking a chapter verified or failed, visit the book details page on the same primary domain and
+  choose Tools → Link book details. Check the cover, title, author, Start reading button and description.
+  Test lists lets you open either address, edit the review or unlink it. These manual checks are independent
+  of page recognition, the bookshelf and fetching.
 - In debuggable builds the browser's "Sniff this page" button (magnifier) saves the page DOM to
   `files/sniff/`. Pull those files into a folder and run the unit tests with `SNIFF_DIR=<folder>`:
   `RealPagesTest` writes `report.txt` there with what the engine made of each page.
@@ -434,7 +441,7 @@ and the address it leads to is taken. Readers without any "next" link, which loa
 pull up at the bottom of the page, are followed too: the background page is scrolled to its end with a simulated finger drag and the address it moves
 to becomes the next chapter.
 
-No site is special-cased: built-in rules match page templates by structure only, never by host name.
+The app bundles no novel domains or book sources. Generic templates match only the structure of the page.
 
 ## Request budget
 

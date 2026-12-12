@@ -75,7 +75,9 @@
         android:id="@+id/intro"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_weight="1"
         android:layout_marginTop="14dp"
+        android:scrollbars="vertical"
         android:lineSpacingMultiplier="1.25"
         android:textColor="@color/text_primary"
         android:textSize="13sp" />

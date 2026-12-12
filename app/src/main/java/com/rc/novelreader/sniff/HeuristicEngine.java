@@ -248,7 +248,10 @@ public final class HeuristicEngine {
                 }
             }
             detailOk = entry != null;
-            if (detailOk) r.bookEntryUrls.add(entry);
+            if (detailOk) {
+                r.bookEntryUrls.add(entry);
+                collectProfileChapters(doc, url, rule, entry, ogNovel, r);
+            }
             r.detailScore = detailOk ? 70 : 0;
         }
         if (chapterOk && detailOk) {
@@ -649,12 +652,35 @@ public final class HeuristicEngine {
         values.put(key, previous == null || previous.equals(value) ? value : "");
     }
 
+    private static final String RECOMMENDATIONS =
+            "aside,footer,[class*=recommend],[id*=recommend],[class*=related],[class*=sidebar]";
+
+    private void collectProfileChapters(Document doc, String url, SiteRule rule, String entry, boolean ogNovel, PageResult r) {
+        // Keep the browser verdict and the reader's linked mode independent of catalogue detection.
+        doc.select(RECOMMENDATIONS).remove();
+        Toc list = findToc(doc, url, rule);
+        Set<String> urls = new LinkedHashSet<>();
+        if (list != null && (!list.weak || ogNovel || ownLinks(url, list.links))) {
+            for (Link link : list.links)
+                if (Urls.sameSite(url, link.url) && !link.url.equals(url)) urls.add(link.url);
+        }
+        // Short previews and extra volumes can fall outside the dominant URL pattern.
+        for (Element a : doc.select("a,[data-url],[data-href],[data-link],button[onclick]")) {
+            String title = Texts.trim(Texts.or(a.text(), a.attr("title")));
+            if (title.length() > 120 || !Texts.isChapterTitle(title)) continue;
+            String href = abs(a, url);
+            if (Urls.sameSite(url, href) && !href.equals(url)) urls.add(href);
+        }
+        if (!urls.contains(entry)) r.profileChapters.add(entry);
+        r.profileChapters.addAll(urls);
+    }
+
     private static String readingEntry(Document doc, String url) {
         String result = null;
         for (Element a : doc.select("a,button,input[type=button],[data-href],[data-url],[onclick]")) {
             String label = Texts.or(a.text(), Texts.or(a.attr("aria-label"), a.attr("value")));
             if (!READ_BOOK.matcher(navText(label)).matches()
-                    || a.closest("aside,footer,[class*=recommend],[id*=recommend],[class*=related],[class*=sidebar]") != null) continue;
+                    || a.closest(RECOMMENDATIONS) != null) continue;
             String entry = abs(a, url);
             if (!Urls.sameSite(url, entry) || Urls.normalize(url).equals(Urls.normalize(entry))) continue;
             if (result != null && !result.equals(entry)) return null;

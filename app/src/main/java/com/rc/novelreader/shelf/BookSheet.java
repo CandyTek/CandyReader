@@ -4,10 +4,15 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Bundle;
+import android.text.method.ScrollingMovementMethod;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -37,9 +42,9 @@ public final class BookSheet {
         if (first == null || a.isFinishing()) return;
         final Dialog d = new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        android.widget.ScrollView content = new android.widget.ScrollView(a) {
+        FrameLayout content = new FrameLayout(a) {
             @Override protected void onMeasure(int width, int height) {
-                int limit = getResources().getDisplayMetrics().heightPixels / 2;
+                int limit = Math.max(App.dp(312), getResources().getDisplayMetrics().heightPixels / 2);
                 if (MeasureSpec.getMode(height) != MeasureSpec.UNSPECIFIED)
                     limit = Math.min(limit, MeasureSpec.getSize(height));
                 super.onMeasure(width, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
@@ -59,6 +64,7 @@ public final class BookSheet {
                 intro = d.findViewById(R.id.intro), btnShelf = d.findViewById(R.id.btnShelf),
                 btnRead = d.findViewById(R.id.btnRead), btnCache = d.findViewById(R.id.btnCache);
         final ImageView cover = d.findViewById(R.id.cover);
+        scrollableIntro(intro);
         d.findViewById(R.id.bookQr).setOnClickListener(v -> showQr(a, first));
         btnCache.setVisibility(first.local() ? View.GONE : View.VISIBLE);
         if (picker != null) {
@@ -78,7 +84,7 @@ public final class BookSheet {
             source.setText(b.local() ? a.getString(R.string.local_book) : a.getString(R.string.source_label, Urls.host(b.detailUrl)));
             ((TextView) d.findViewById(R.id.bookStatus)).setText(a.getString(b.finished ? R.string.sh_finished : R.string.sh_unfinished)
                     + " · " + (b.rating == 0 ? a.getString(R.string.sh_unrated) : a.getString(R.string.sh_stars, b.rating)));
-            intro.setText(b.intro);
+            if (!b.intro.contentEquals(intro.getText())) intro.setText(b.intro);
             intro.setVisibility(b.intro.isEmpty() ? View.GONE : View.VISIBLE);
             btnShelf.setText(b.inShelf ? R.string.checked_discovery : R.string.add_to_shelf);
             btnShelf.setAlpha(b.inShelf ? 0.5f : 1f);
@@ -112,6 +118,27 @@ public final class BookSheet {
             DownloadService.choose(a, b, 0, -1);
         });
         d.show();
+    }
+
+    private static void scrollableIntro(TextView intro) {
+        intro.setMovementMethod(ScrollingMovementMethod.getInstance());
+        intro.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View view, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(view, info);
+                boolean up = view.canScrollVertically(-1), down = view.canScrollVertically(1);
+                info.setScrollable(up || down);
+                if (up) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+                if (down) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+            }
+
+            @Override public boolean performAccessibilityAction(View view, int action, Bundle args) {
+                if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
+                    int key = action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? KeyEvent.KEYCODE_PAGE_DOWN : KeyEvent.KEYCODE_PAGE_UP;
+                    return intro.onKeyDown(key, new KeyEvent(KeyEvent.ACTION_DOWN, key));
+                }
+                return super.performAccessibilityAction(view, action, args);
+            }
+        });
     }
 
     private static void showQr(Activity a, Book book) {

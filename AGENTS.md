@@ -174,7 +174,7 @@ Open `http://192.168.0.200:8765/` on the device. Contents:
 | Path | What it exercises |
 |---|---|
 | `/` | portal home page that must **not** be detected |
-| `/book/88/`, `/book/88/1001.html`... | GBK "biquge" template, ad banner, click-hijack overlay, scripted redirect to `casino-ads-example.com` after 2.5 s, chapters 5 and 6 split over pages |
+| `/book/88/`, `/book/88/1001.html`... | GBK definition-list template, ad banner, click-hijack overlay, scripted redirect to `casino-ads-example.com` after 2.5 s, chapters 5 and 6 split over pages |
 | `/m/7/` | chapter list paginated over 3 pages |
 | `/novel/glass-harbor/` | English, unnumbered titles, newest first |
 | `/js/3/` | book and chapters rendered by JavaScript (needs the WebView fetcher) |
@@ -208,6 +208,9 @@ and "Test lists". Tapping the active mark again removes it. `SiteTests` stores o
 (`Urls.registrable`, so `m.` and `www.` share one entry). `BrowserActivity.refreshTestBadge` shows a green
 verified badge, a red failed badge or a blue-grey non-novel badge. It is a notebook for the owner's manual
 testing only: it must never influence sniffing, fetching or ad blocking (that would be a hard-coded site list).
+“Link book details” pairs a verified or failed chapter with another page on the same primary domain.
+The original verdict string stays intact. A companion `profile:<domain>` string set holds the URL and the
+names of the correct fields. Changing chapters, clearing the verdict or marking non-novel removes the set.
 
 ### Replaying real pages through the engine
 
@@ -329,6 +332,13 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 ### Browser
 
 - `BrowserActivity` is `singleTask` and handles `configChanges` itself; it is never recreated on rotation.
+  Returning to a live browser can put the finishing shelf above it during the window transition. `ShelfActivity.enterBrowser`
+  slides the live browser over a temporary shelf image in that case. A cold launch uses the window animation.
+  Returning uses a one-shot PixelCopy frame above the live shelf on API 26+, with the same timing as entry.
+  The window exit_right and shelf_reveal animations cover older devices and unavailable frames.
+- `StrictSites` checks the source host. Click and navigation share one blacklist by default. Each global
+  switch uses its own exception list when enabled. These are independent of novel-site ad filtering.
+  Keep the same policy for redirects, popups, POSTs and link menus. Tool changes must not reload the page.
 - A `Tab` has no WebView until shown (`view()`); restored and background tabs hold only `pendingUrl`.
   At most `MAX_LIVE` (6) WebViews exist; older tabs `sleep()` and reload on return.
   **Always null-check `tab.web`.**
@@ -631,6 +641,9 @@ The answers are random per request, so the rule everywhere is: ask the same addr
   identify one. A manual refresh can recover the contents link from that first chapter for older shelf entries.
   A normal browser tab offers its displayed profile to `ShelfDetails`. Browser discovery requires an
   unambiguous same-site Start reading button and seeds a new linked book with just its target.
+  Browser profiles keep same-site chapter addresses in profile_links, separate from the reader's chapter list.
+  ProfileLinks matches a jump by confirmed profile or first chapter, rejects ambiguous ownership, and can
+  insert a real next link into a gap left by a jump. Clearing browser history removes these hints.
   Catalogue parsing remains available for manual refresh and existing books. Private tabs skip profile updates.
   Nothing else may clear `linked` (doing so in `openFromDetail` froze books at the
   chapters read so far; `Library.repair` re-links those at start-up).
@@ -710,7 +723,7 @@ plain HTTP yields nothing usable. Whole-book caching is user-started and sequent
 
 ### Data
 
-- SQLite `novel.db`, **schema version 6**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`, `home_favorites`.
+- SQLite `novel.db`, **schema version 8**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`, `home_favorites`, `profile_links`.
   Books store the confirmed profile address and user-picked title and cover separately from sniffed data.
   Reader positions use chapter IDs and displayed-text offsets. Each launch updates one automatic bookmark
   per book and retains the last three launches for that book. Finishing the reader adds a separate history
@@ -822,8 +835,7 @@ plain HTTP yields nothing usable. Whole-book caching is user-started and sequent
   one-to-many slips appear; no phrase table.
 - Never exercised on a device: location / camera / microphone prompts, full-screen video, file upload,
   HTTP login dialog, save as PDF, add to home screen, bookmark import/export, volume-key paging in the reader.
-- Built-in rule `wp-madara` is untested (no reachable site); the biquge
-  rules were only run against the mock template.
+- The reading-content template has no live-site test. The definition-list templates were tested on mock pages.
 - Not implemented: `blob:` downloads, one-dimensional bar codes, page translation, bookmark folders, automatic sync,
   switching a book between source sites, an LLM-based sniffing engine, a voice per character, MOBI import.
 - Author extraction fails on some real sites (5000yan, zggdwx).
