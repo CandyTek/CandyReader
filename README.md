@@ -1,328 +1,151 @@
+**简体中文 | [English](./README_en-us.md)**
+
 # 糖果阅读
 
 | | | |
 |:---:|:---:|:---:|
-| ![reader](img/reader.webp) | ![reading-settings](img/reading-settings.webp) | ![night-mode](img/night-mode.webp) |
-| ![bookshelf](img/bookshelf.webp) | ![browser](img/browser.webp) | ![browser-tools](img/browser-tools.webp) |
+| ![阅读界面](img/reader.webp) | ![阅读设置](img/reading-settings.webp) | ![夜间模式](img/night-mode.webp) |
+| ![书架](img/bookshelf.webp) | ![浏览器](img/browser.webp) | ![浏览器工具](img/browser-tools.webp) |
 
-Candy Reader is an Android browser that recognises novel pages on any site, strips the ads and clutter, and turns
-them into a native reading experience with a bookshelf and whole-book caching.
+糖果阅读是一款 Android 浏览器，可以在各类网站上识别小说页面，去除广告和无关内容，让你在原生阅读器中阅读、收藏到书架或缓存整本书。
 
-- Package `com.rc.novelreader`, min SDK 23, target SDK 34, plain Java + framework views.
-- The sniffer uses jsoup, QR decoding uses ZXing core and WebView ad filtering uses Brave's native engine. [jsoup](https://jsoup.org), [ZXing](https://github.com/zxing/zxing), [adblock-rust](https://github.com/brave/adblock-rust)
-- UI languages: English and Simplified Chinese.
+- 应用包名为 `com.rc.novelreader`，最低支持 SDK 23，目标 SDK 34，使用纯 Java 和 Android 原生视图。
+- 小说识别使用 jsoup，二维码解码使用 ZXing core，WebView 广告过滤使用 Brave 的原生引擎。[jsoup](https://jsoup.org)、[ZXing](https://github.com/zxing/zxing)、[adblock-rust](https://github.com/brave/adblock-rust)
+- 界面支持简体中文和英语。
 
-## Build, install, test
+## 构建、安装与测试
 
 ```
 gradlew.bat :app:assembleDebug            # app/build/outputs/apk/debug/NovelSniffer-debug.apk
-gradlew.bat :app:testDebugUnitTest        # sniffing-engine tests (run on the JVM, no device needed)
+gradlew.bat :app:testDebugUnitTest        # 在 JVM 上测试小说识别引擎，无需连接设备
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
-**Tests** - JVM unit tests for the engine, on-device tests against a novel site served inside the test
-(`sh tools/devtest.sh`), and a smoke run under hard conditions with leak detection (`python tools/smoke.py`).
-Debug builds carry [LeakCanary](https://square.github.io/leakcanary/).
+**测试**分为三层：在 JVM 上运行引擎单元测试，通过 `sh tools/devtest.sh` 在设备上访问测试进程内搭建的小说站点，以及通过 `python tools/smoke.py` 在异常和高负载条件下运行冒烟测试并检测内存泄漏。调试版集成了 [LeakCanary](https://square.github.io/leakcanary/)。
 
-## How it works
+## 工作原理
 
-### Module 1 - browser and ad blocking (`browser/`)
+### 模块一：浏览器与广告拦截（`browser/`）
 
-`BrowserActivity` is a tabbed WebView browser; each `Tab` owns a lazily created WebView, so restored and
-background tabs cost nothing until shown (at most six stay live, older ones reload on return).
+`BrowserActivity` 是基于 WebView 的多标签浏览器。每个 `Tab` 在首次显示时才创建 WebView，恢复的标签和后台标签在此之前不占用 WebView 资源。同时最多保留六个活跃的 WebView，更早的标签在切回时重新加载。
 
-- **Tabs** - background and incognito tabs, links that ask for a new window open as child tabs
-  (closing a child returns to its parent), reopen closed tab, crash recovery of a single tab. Browser settings can also
-  open every tapped web link in a new foreground tab. The tab button opens a
-  **grid of previews**, two to a row, each with title, close button and the top of its page. A swipe along the
-  address bar (or on the tab button, where a short swipe crosses many tabs) turns the page into a card in a
-  **row of previews** that follows the finger, like the recent-apps view of Android; the row glides to the
-  nearest card when the finger lifts and only then is that tab switched to. While swiping from the tab button,
-  each preview snaps to the center and stays there through small finger movements. Hold near either edge to keep moving. The previews are drawn from what
-  is on screen and kept per tab, so they cost no request.
-- **Strict click mode** - enable it in browser settings to block taps leading to another site, including
-  links that open a new window. To follow an external link, long-press or right-click it and choose an open action.
-- **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
-  loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
-  it from the WebView cache. While waiting for a tap, the tab displays its saved preview with a central refresh button.
-  After a cache miss, tap reload to load the page online.
-  The app can start in the bookshelf or browser. Back on the first page of a tab opens the browser home
-  page. Back again closes it and returns to the most recently viewed tab. On the last home tab,
-  Back stays there by default. A browser setting opens the bookshelf instead.
-- **Address bar** - URL or search, suggestions from bookmarks, history and the search engine, paste-and-go,
-  independent switches for bookmark and history results, bookmark star, per-page blocked counter. Tap the site icon
-  to inspect the certificate, cookies and matching user scripts, or display a QR code for the current address. While you type (and on the
-  start page) the icon in front opens the search engine picker. Choose an engine or open the manager to
-  add, rename, edit or remove custom engines. While editing, the right-hand button submits the address or search.
-  Back, the Home button or tapping below the suggestions dismisses the panel. The manager is also available in Settings.
-  On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
-  has the page looked at now. **Detect novel** in the tools menu analyzes the visible page again and
-  opens the chapter or book details on success, even when the reading buttons are hidden.
-- **Page controls** - enable faster color matching under the page-color setting. Turn pages with the volume
-  keys, draggable up/down buttons, or a tap on blank space in the top or bottom quarter of the page
-  (requires JavaScript). Choose the distance as a percentage of the visible height and optionally snap
-  the buttons to the nearest side. You can also show only the page-down button.
-  “Read web page aloud” (Ctrl+Shift+U) reads the article with an installed
-  Android voice. You can also select text and choose “Read selection aloud”. The toolbar pauses, resumes,
-  skips paragraphs and lets you jump by tapping the paragraph count. The page follows the spoken phrase,
-  with word highlighting on engines that supply timing. The toolbar also shows the phrase as a caption.
-  Choose a speed from 0.5× to 3×, an installed offline voice, or turn off scrolling in the voice menu.
-- **Mark as ad page** - block one address, the host at its current port, the host on every port, or URLs
-  matching a custom regular expression. Manage saved rules in ad-blocking settings.
-- **Start page** - home favorites, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
-  Long-press a link, start-page tile or address-bar result to open it in a new, incognito or background tab,
-  copy its address or name, bookmark it, or add it to home favorites. On address-bar results you can also
-  put the name into the address bar for editing. Long-press a home favorite to remove it.
-- **QR codes** - "Scan QR code" (menu, address bar on the start page, or a long-press action) reads a code with the camera or from
-  a gallery picture; a long press on a picture in a page reads the code in it. The content is shown first,
-  opening or searching it is your tap.
-- **Site icons** - the icon of every visited site is kept (one per host, no extra requests) and shown in
-  bookmarks, history, start-page tiles, address suggestions and the tab list.
-- **Library** (`LibraryActivity`) - bookmarks (edit, import/export as a standard bookmarks HTML file), history,
-  downloads (system download manager: progress, open, delete) and saved offline pages, all searchable.
-- **Long-press actions** - holding any of the five bottom buttons or the reload button runs an action of your
-  choice (Settings > Browser controls > "Long-press actions of the buttons"): tabs, navigation, lists, page switches, and the
-  novel actions (bookshelf, reading mode, detect novel, continue the book read last). Defaults: Back closes
-  the tab, Forward opens the history, Home opens the bookshelf, Tabs opens a new tab.
-- **Tools panel** - swipe or use the arrows to browse pages of five columns and two rows. Settings also offers
-  a single scrollable five-column grid. Tap the **Customize panel** tile, tap two icons to swap positions, then
-  save. Both layouts use this order. The power icon exits the browser and the down chevron collapses the panel. Closing all tabs in the tab
-  switcher asks for confirmation.
-- The menu shows a phone or a monitor for the current tab's user agent. The address bar marks a saved offline
-  archive with a disk and a local HTML document with a file icon. A file manager can open an HTML document
-  in the browser by granting read access to that document.
-- **Page tools** - find in page, share, long-press menus for links and images (copy a link's text or select
-  part of it with the system selection handles), desktop site, night mode
-  (colour inversion), image controls (show, hide on mobile data, hide), text zoom, reading view, view source, print or save as PDF, save
-  offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
-- **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
-  resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
-- **Settings** opens a category index. Each category has its own page. Browser options include the
-  default search engine and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
-  and user scripts. In **User scripts**, paste JavaScript or import a UTF-8 script file up to 1 MiB.
-  Review its name, included and excluded pages, and automatic-run switch before saving.
-- **Run JavaScript** in the tools menu opens matching saved scripts or a temporary editor for the current
-  HTTP(S) page. Use `return document.title;` to display a synchronous result. Edits in this runner last
-  until the dialog closes. Automatic scripts run individually after page load. The manager reads
-  `@name`, `@match`, `@include`, `@exclude` and `@exclude-match` from userscript headers. Scripts use
-  the page's JavaScript environment and require JavaScript to be enabled for the site.
+- **标签页**：支持后台标签、无痕标签、重新打开已关闭的标签，以及单个标签崩溃后的恢复。要求在新窗口打开的链接会成为子标签，关闭后回到父标签。也可以在浏览器设置中让每次点击的网页链接都在新的前台标签中打开。点击标签按钮可查看每行两张的**预览网格**，每张卡片都有标题、关闭按钮和页面顶部的预览。沿地址栏横滑，当前页面会缩成卡片，进入类似 Android 最近任务界面的**横向预览列表**。卡片随手指移动，松手后停到最近的一张，此时才切换标签。从标签按钮开始横滑时，只需滑动一小段就能跨过多个标签。预览会逐张吸附到中央，手指轻微移动时保持稳定，停在任一侧边缘可继续移动。预览取自屏幕画面，按标签保存，无需网络请求。
+- **严格点击模式**：在浏览器设置中启用后，点击跳往其他站点的链接会被拦截，包括要求打开新窗口的链接。要访问外站，请长按或右键点击链接，再选择打开方式。
+- **重启后恢复标签**：上次的标签及预览会出现在标签列表中，选中时才加载。可以设置为启动时打开上次的页面、等待点击再加载，或从 WebView 缓存读取。等待点击时会显示上次保存的预览，中央有刷新按钮。若缓存未命中，点击刷新即可联网加载。应用可以从书架或浏览器启动。在标签的第一页按返回键会打开浏览器主页，再按一次会关闭标签并回到最近浏览的标签。仅剩最后一个主页标签时，返回键默认停留在主页，也可设为打开书架。
+- **地址栏**：支持输入网址或搜索词、粘贴并访问、添加书签，以及查看当前页面的拦截计数。建议来自书签、历史记录和搜索引擎，书签与历史记录可分别开关。点击站点图标可查看证书、Cookie、匹配的用户脚本，或显示当前网址的二维码。在起始页或输入文字时，点击地址栏左侧图标可切换搜索引擎，也可打开管理页添加、重命名、编辑或删除自定义引擎。编辑时点击右侧按钮即可访问网址或搜索。按返回键、点击主页按钮或建议列表下方可收起列表。搜索引擎管理页也可从设置进入。每个网页都有**阅读模式按钮**：绿色表示已识别小说，点击即可阅读；其他情况下点击会立即识别。工具菜单中的**识别小说**会重新分析当前页面，成功后打开章节或书籍详情，即使隐藏了阅读按钮也可使用。
+- **网页操作**：在页面配色设置中可启用更快的颜色匹配。支持音量键翻页、可拖动的上下翻页按钮，也可点击页面顶部或底部四分之一范围内的空白处翻页（需要 JavaScript）。翻页距离按可见高度的百分比设置。按钮可自动吸附到最近的侧边，也可只显示向下翻页按钮。“朗读网页”（Ctrl+Shift+U）使用 Android 已安装的语音朗读正文，选中文字后也可选择“朗读选中文本”。工具栏支持暂停、继续、跳过段落，点击段落计数可跳转。页面随朗读进度滚动，工具栏同步显示当前短句。语音引擎提供时间信息时还会逐词高亮。语音菜单可选择 0.5 至 3 倍速、已安装的离线语音，或关闭自动跟随滚动。
+- **标记为广告页面**：可拦截单个网址、主机的当前端口、主机的所有端口，或匹配自定义正则表达式的网址。已保存的规则可在广告拦截设置中管理。
+- **起始页**：显示主页收藏、书签磁贴、常访站点和书签、历史记录、下载的快捷入口。长按链接、起始页磁贴或地址栏建议，可在新标签、无痕标签或后台标签打开，复制网址或名称，加入书签或主页收藏。还可将建议的名称填入地址栏继续编辑。长按主页收藏可将其移除。
+- **二维码**：从菜单、起始页地址栏或长按操作中选择“扫描二维码”，可用相机扫描或从相册选图。长按网页图片也可识别其中的二维码。识别后先显示内容，由你点击决定是否打开或搜索。
+- **站点图标**：每个访问过的主机保留一个图标，用于书签、历史记录、起始页磁贴、地址栏建议和标签列表，不产生额外请求。
+- **浏览资料管理**（`LibraryActivity`）：集中管理书签、历史记录、下载和已保存的离线页面，均可搜索。书签支持编辑和标准书签 HTML 文件的导入导出。下载由系统下载管理器处理，可查看进度、打开或删除文件。
+- **长按操作**：在“设置 → 浏览器操作 → 按钮长按操作”中，可为底部五个按钮及刷新按钮分别指定操作，包括标签管理、导航、打开列表、切换页面选项，以及打开书架、进入阅读模式、识别小说或继续上次阅读。默认长按返回按钮关闭标签，长按前进按钮打开历史记录，长按主页按钮打开书架，长按标签按钮新建标签。
+- **工具面板**：默认每页五列两行，可滑动或点击箭头翻页，也可在设置中改为五列的连续滚动网格。点击**自定义面板**，依次点选两个图标即可交换位置，保存后的顺序适用于两种布局。电源图标用于退出浏览器，向下箭头用于收起面板。在标签切换界面关闭全部标签时需要确认。
+- 菜单用手机或显示器图标表示当前标签使用的用户代理。地址栏以磁盘图标标识离线存档，以文件图标标识本地 HTML 文档。文件管理器授予文档读取权限后，即可用本浏览器打开 HTML 文件。
+- **页面工具**：页内查找、分享、链接和图片的长按菜单（可复制链接文字，或用系统选择手柄选取其中一部分）、桌面版网站、夜间模式（反转颜色）、图片显示策略（显示、移动网络下隐藏、始终隐藏）、文字缩放、阅读视图、查看源码、打印或另存为 PDF、保存离线网页（MHT）、添加到主屏幕、全屏浏览、全屏视频及文件上传。
+- **站点权限**：位置、相机和麦克风按次询问授权。HTTP 身份验证、重新提交表单和打开其他应用也有提示。网页要启动其他应用，必须经过用户点击和确认。
+- **设置**按类别分页。浏览器选项包括默认搜索引擎、任意数量的具名自定义引擎、用户代理、Cookie、清理数据（也可退出时清理）、默认浏览器和用户脚本。在**用户脚本**中可粘贴 JavaScript，或导入不超过 1 MiB 的 UTF-8 脚本文件。保存前可核对名称、包含和排除的页面，以及是否自动运行。
+- **运行 JavaScript**：在当前 HTTP(S) 页面的工具菜单中，可打开匹配的已保存脚本，或使用临时编辑器。用 `return document.title;` 可显示同步返回值。这里的编辑只保留到对话框关闭。自动脚本在页面加载完毕后逐个执行。管理器读取用户脚本头部的 `@name`、`@match`、`@include`、`@exclude` 和 `@exclude-match`。脚本在页面自身的 JavaScript 环境中运行，需先为该站点启用 JavaScript。
 
-`AdBlocker` works in three layers:
+`AdBlocker` 分三层拦截广告：
 
-1. **Network filtering** uses Brave adblock-rust 0.13.6 with an offline EasyList China + EasyList snapshot.
-   It evaluates request URLs, initiator domains, resource types, HTTP methods, third-party conditions and allow rules.
-   Filters can block a request or return a packaged replacement without contacting another server. In **Settings → Ad blocking**,
-   update the bundled list, add independent subscriptions (Adblock syntax, hosts files or domain lists), or edit **My filters**.
-   Updates run on demand. A failed update keeps the last working rules. Resetting the bundled list restores the shipped snapshot.
-2. **Strict mode on novel sites** - once the sniffer has recognised a host as a novel site,
-   third-party scripts and frames are blocked there too, script-initiated cross-site redirects are
-   stopped, and pop-ups to other sites are dropped. A CDN/captcha allow-list keeps sites working.
-   On a first visit a script redirect that fires before the sniffer has finished is held back and only
-   carried out if the page turns out not to be a novel page.
-3. **Element hiding** applies generic and site-specific selectors, hiding exceptions, common procedural filters and
-   packaged scriptlets to the main document. CSS also covers elements inserted after load. The existing overlay sweep
-   handles floating ads and click interception. Scriptlet injection begins when WebView commits the visible document.
+1. **网络过滤**使用 Brave adblock-rust 0.13.6 和离线的 EasyList China + EasyList 规则快照。引擎结合请求网址、发起域名、资源类型、HTTP 方法、第三方条件和放行规则进行判断。过滤器可以拦截请求，也可以直接返回随应用打包的替代资源，无需联系其他服务器。在**设置 → 广告拦截**中可手动更新内置列表、添加独立订阅（支持 Adblock 语法、hosts 文件或域名列表），或编辑**我的过滤规则**。更新失败时继续使用上一次生效的规则。重置内置列表会恢复出厂快照。
+2. **小说站点严格模式**：主机被识别为小说站点后，还会拦截第三方脚本和框架、脚本触发的跨站跳转，以及指向其他站点的弹窗。允许列表为 CDN 和验证码服务放行，以保证站点正常工作。初次访问时，如果脚本在小说识别完成前触发跳转，浏览器会暂缓执行，直到确认当前页不是小说页面才放行。
+3. **元素隐藏**：在主文档中应用通用和站点专用选择器、隐藏例外规则、常见的程序化过滤规则以及随应用打包的脚本片段。CSS 对加载后插入的元素同样有效，另有遮罩清理逻辑处理悬浮广告和拦截点击的元素。WebView 提交可见文档时即开始注入脚本片段。
 
-The checked-in native libraries cover arm64, ARMv7, x86 and x86-64 with an Android API 23 target.
-To rebuild on Windows, install Rust with the four targets listed in `tools/build-adblock.ps1` and run
-`./tools/build-adblock.ps1 -Ndk <extracted-ndk-directory>`. The published builds here used Rust 1.93.1 and NDK r27d.
-The Cargo lockfile pins the engine and its dependencies. The filter snapshot, resource provenance and notices
-are in `app/src/main/assets/adblock/`.
+仓库中的原生库覆盖 arm64、ARMv7、x86 和 x86-64，目标为 Android API 23。在 Windows 上重新构建时，请安装 Rust 及 `tools/build-adblock.ps1` 中列出的四个编译目标，再运行 `./tools/build-adblock.ps1 -Ndk <extracted-ndk-directory>`。本项目发布的构建使用 Rust 1.93.1 和 NDK r27d。Cargo 锁文件固定了引擎及其依赖版本。过滤规则快照、资源来源和第三方声明位于 `app/src/main/assets/adblock/`。
 
-With JavaScript and ad blocking enabled for the site, choose **Block ad element**
-in the tools menu and tap a banner or frame. Adjust the highlighted area
-with **Larger** or **Smaller**, then tap **Hide**. The browser saves a site-specific cosmetic rule
-in **My filters**, where you can remove it to restore the element. Manual marks also work with **Hide ad elements** switched off.
+为站点启用 JavaScript 和广告拦截后，从工具菜单选择**屏蔽广告元素**，再点击横幅或框架。用**扩大**或**缩小**调整高亮区域，然后点击**隐藏**。浏览器会将该站点的元素隐藏规则存入**我的过滤规则**，删除该规则即可恢复显示。即使关闭**隐藏广告元素**，手动标记仍然生效。
 
-Use **Mark as ad page** in the tools menu to filter links, pop-ups and embedded requests to that
-address. Query parameters are part of the rule. You can remove marks in the ad blocking settings
-and optionally block all page-created windows, including those triggered by a tap. Both filters
-respect the ad blocking switch and site exceptions.
+从工具菜单选择**标记为广告页面**，可过滤指向该网址的链接、弹窗及嵌入式请求，查询参数也属于匹配条件。可在广告拦截设置中移除标记，也可选择拦截网页创建的所有窗口，包括点击触发的窗口。这两项过滤均遵循广告拦截总开关和站点例外设置。
 
-The feature set follows a survey of small open-source WebView browsers (Ninja, FOSS Browser and its forks,
-Tuff Browser, Lightning, Yuzu). No code was taken from them: most are GPL or custom-licensed.
+浏览器的功能设计参考了 Ninja、FOSS Browser 及其分支、Tuff Browser、Lightning 和 Yuzu 等轻量开源 WebView 浏览器。它们大多采用 GPL 或自定义许可证，本项目未复制其代码。
 
-### Module 2 - dual-engine sniffer (`sniff/`, pure Java, unit-tested)
+### 模块二：双引擎小说识别（`sniff/`，纯 Java，含单元测试）
 
-`Sniffer.analyze(url, html)` returns a `PageResult`: page type (chapter / book page / none), scores,
-book metadata, chapter list, cleaned chapter text, next/previous/contents links.
+`Sniffer.analyze(url, html)` 返回 `PageResult`，包括页面类型（章节页、书籍页或两者皆非）、评分、书籍元数据、章节列表、清理后的正文，以及上一章、下一章和目录链接。
 
-- **Engine 1, rules (`RuleEngine`, `SiteRule`)** - CSS-selector rules, tried in the order
-  user rules > learned rules > built-in template rules (`assets/rules.json`). A rule applies by host
-  regex and/or by a structural *signature* selector, so one rule covers every clone of a template.
-  Every field is optional.
-- **Engine 2, heuristics (`HeuristicEngine`)** - three independent detectors:
-  - *main text block*: text density, link density, paragraph structure, id/class hints, and the share
-    of the page's text it holds (search results and portals spread text thin);
-  - *navigation*: next / previous / contents links by label (text, `aria-label`, `rel`), inline script
-    variables, breadcrumbs (HTML and schema.org JSON-LD), with paginated-chapter detection;
-  - *chapter list*: the DOM container whose links best look like an ordered run of chapters
-    (title patterns incl. Chinese numerals, URL shape, monotonic ids), de-duplicating "latest chapters"
-    blocks, flipping newest-first lists, following list pagination and "all chapters" links.
-  Rule selectors override the corresponding detector; the heuristics fill in everything a rule omits.
-- **Learning** - when pure heuristics succeed with high confidence, the selectors they chose are stored
-  as a learned rule for that host, which then also handles pages too short to score on their own.
-- `ContentCleaner` removes watermarks, "remember this site" lines, nav crumbs and inline ads, and
-  re-joins hard-wrapped lines of old fixed-width pages.
+- **规则引擎（`RuleEngine`、`SiteRule`）**：按用户规则、已学习规则、内置模板规则（`assets/rules.json`）的优先级尝试 CSS 选择器规则。规则可按主机名正则表达式、标识页面结构的*特征选择器*或两者共同匹配。一条结构规则即可覆盖使用同一模板的多个站点。每个字段均为可选。
+- **启发式引擎（`HeuristicEngine`）**包含三个独立的检测器：
+  - *正文区域*：根据文字密度、链接密度、段落结构、id/class 线索及候选区域占整页文字的比例判断。搜索结果页和门户页的文字通常较为分散。
+  - *章节导航*：通过链接标签（文字、`aria-label`、`rel`）、内联脚本变量及面包屑导航（HTML 或 schema.org JSON-LD）识别上一章、下一章和目录，也能识别章节内的分页。
+  - *章节目录*：寻找链接最像有序章节列表的 DOM 容器，依据包括标题格式（含中文数字）、网址结构及单调变化的编号。可去除“最新章节”区域造成的重复项，将倒序目录转为阅读顺序，并跟随目录分页和“全部章节”链接。
 
-The browser feeds the *rendered* DOM to the sniffer; background loading uses plain HTTP first
-(`net/Http`: shared user agent and cookies, GBK/GB18030 detection) and falls back to an off-screen
-WebView (`net/WebFetcher`) for pages built by JavaScript or hidden behind interstitials.
+  规则中指定了选择器的字段优先使用规则，其余字段由启发式引擎补全。
+- **规则学习**：仅靠启发式检测就能高置信度识别页面时，会为该主机保存本次采用的选择器。这样，即使同站其他页面过短、无法独立获得足够评分，也能用已学习的规则识别。
+- `ContentCleaner` 清除水印、“请记住本站”提示、残留的导航文字和正文内广告，并重新拼接旧式定宽网页中被强制折行的段落。
 
-### Module 3 - reader (`reader/`)
+浏览器将*渲染后的 DOM* 交给识别引擎。后台加载先通过 `net/Http` 获取 HTML，共用用户代理和 Cookie，并检测 GBK/GB18030 编码。遇到 JavaScript 生成的页面，或正文被中间页挡住时，再使用屏幕外的 WebView（`net/WebFetcher`）加载。
 
-`PageView` typesets chapters itself and renders them as pages (cover / slide / instant turn) or as a
-continuous vertical scroll, keeping the previous and next chapter loaded so turning never waits at a
-chapter boundary. `ReaderActivity` adds the menus: contents drawer (cached chapters highlighted,
-reversible, with a long press on an online chapter to discard later cached chapters and rediscover their links), chapter slider,
-a separate slider for pages within the open chapter (tap the page count to enter a number), font size, line spacing, themes with a night toggle, brightness, volume-key
-paging, reload chapter, open the original page.
-While a chapter loads the page shows its heading, a spinner, the step the fetch is at (contacting the site,
-background browser, retry after an ad, looking for the next chapter) and the seconds waited; turning on
-waits until it is there instead of skipping it. A chapter that fails says why in plain words with the
-technical detail underneath, and has Retry and Open in browser on the page itself, so they turn and scroll
-with it and are also there when it is the next chapter showing under the one being read. As long as you
-keep reading, “Automatically retry failed chapters” retries after the configured interval.
-Each web page of a split chapter has its own reader entry and cached text, even when several pages share
-a title. Opening a page saves its continuation address. Optional
-preloading shares the retry interval, which accepts a positive whole number of seconds and defaults to 60.
-The contents drawer shows the seconds remaining beside the last chapter when it is waiting for a preload or retry.
-Enter the number of chapters
-in each direction. The reader requests one at a time and manual turns are immediate. A site's
-error page (HTTP error status, or a "not found / try again / loading" page in the reader's template) is
-never stored as a chapter.
-A book without a contents page ends in a page of its own: turning past the last chapter shows the search for
-the next one there, then the chapter, or "this is the last chapter" / why the search failed with the same two
-buttons. The last chapter of such a book is shown as soon as its text is there, while the app is still finding
-out where the book goes on. Entering reading mode on a chapter that is open in the browser uses that page's
-text without asking the site for it again. "More" has a connection test that
-asks Bing and Google for one page each, to tell a dead network from a dead site.
-When a site puts a "prove that you are human" check in the way, the app does not keep asking: the chapter's
-page says so and its button opens the site's check in a window over the book. Pass it there and the window
-closes by itself, the chapter taken from the page you just saw. Caching a book stops at once on such a check
-or on "too many requests". The fetchers also remember per site what they learned (pages that need the
-rendering engine, sites whose last chapter simply has no next link), so the same lesson is not paid for with
-a request every time.
-The reader keeps the same chapter and character when the font changes, the screen rotates, the display size changes, or a
-multi-window session resizes the page. Reopening the book returns to the page containing that character.
+### 模块三：阅读器（`reader/`）
 
-Behind "More" in the reading menu:
+`PageView` 自行排版章节，支持覆盖、滑动、无动画翻页及连续纵向滚动，并在内存中保留已加载的相邻章节，方便跨章翻页。`ReaderActivity` 提供目录抽屉、章节进度条及独立的章内页码进度条。目录可倒序排列，已缓存章节会高亮。长按在线章节可清除其后的缓存章节，重新查找链接。点击页数可直接输入页码。菜单还提供字号、行距、主题、夜间切换、亮度、音量键翻页、重新加载章节和打开原网页等功能。
 
-- **Tap zones**: the screen is a 3x3 grid, each cell opens the menu, turns back, turns forward or does nothing.
-  Default: left column back, right column forward, centre menu; one tap sets "everything but the centre
-  turns forward".
-- **Fonts**: system, serif, monospace, or any imported TTF/OTF file.
-- **Themes**: five flat colours, one theme for every picture in `app/src/main/assets/paper` (ten now: five
-  seamless paper textures from [ambientCG](https://ambientcg.com), CC0, and five sheets of old paper from
-  papertexture.io; see the `LICENSE.txt` there), and your own: background colour, text colour, one of those
-  papers or a picture. Adding a background to the app is dropping a `.jpg` or `.webp` into that folder: a
-  picture that repeats seamlessly is tiled and takes the theme's colour, any other is shown as one page.
-- **Keyboard**: arrows, PageUp/PageDown, Space and Enter turn pages (in scroll mode the up/down arrows move a
-  few lines); `[` `]` or Ctrl+arrows change chapter; Home, M/F10 (menu), T (contents), N (night), F (search),
-  B (bookmark), S (read aloud), A (auto scroll; Space pauses it), +/- (text size), Esc. The list is under Controls.
-- **Settings** opens the app settings without leaving the book.
-- **Layout**: left/right/top/bottom margins, line, paragraph and letter spacing, first-line indent, justified lines (on by default), bold,
-  header and footer on or off.
-- **Screen**: stays on always, for N minutes after the last touch (default 10), or as the system decides;
-  orientation lock; warm eye-care tint.
-- **Break reminder**: after N minutes of reading the reader locks for M minutes.
-- **Read aloud** with the system text-to-speech engine: the spoken passage is marked and the page follows,
-  speed, pitch, sleep timer, continues into the next chapter and with the screen off.
-- **Filler filter**: author notes, vote begging, thanks to donors, group plugs and lines repeated in every
-  chapter are left out at the start and end of chapters (`sniff/FillerFilter`, can be switched off).
-- **Selection**: long-press selects the word under the finger (keep the finger down and move to take more).
-  The two handles hang under the line, outside the selected text, and are held, not aimed at: the selection
-  follows the handle's corner while a magnifier shows the spot (Android 9+); pull a handle past the other
-  end and they swap; hold it past the last line and the page turns (scrolled text moves on) with the
-  selection growing along. "Expand" grows it to the sentence, then to the paragraph. Then copy, highlight,
-  note, look up, search the whole book for it, share, read aloud from there, replace or hide. Replacements (plain or regular expression, for one
-  book or all) are listed and edited on their own screen, "Text replacements"; they never change the cached text.
-- Bookmarks, search in the cached chapters. Going to a hit folds the search into a small bar in the page's
-  top right corner (previous hit, position, next hit, end); its middle opens the list again as it was left.
-- **Page curl**: a fifth page-turn mode with a folding page, its shadow and the print showing through.
-- **Two pages side by side** when the screen is wide (landscape tablets); can be switched off.
-- **Highlights and notes**: five colours, a note per highlight, a list per book, export as text. Tap a
-  highlight to edit it.
-- **Look up / translate** a selection: web search, any dictionary app that accepts text, or the AI assistant.
-  Words looked up go into a **word list** with their sentence and are reviewed at growing intervals.
-- **Reading statistics**: minutes per day (two weeks), streak, total, time in this book, reading speed and
-  the time the rest of the chapter will take. Also on the shelf menu.
-- **Gestures**: every tap zone, swipe up, swipe down and double tap can open the menu, turn a page, change
-  chapter, open the contents, switch night mode, add a bookmark, start reading aloud, start auto page, search
-  or leave. A drag along the left edge can set the brightness.
-- **Automatic scrolling** in every page mode (More > Auto scroll, the A key, or a tap zone / gesture). Scroll
-  mode moves the text up steadily. The page modes send a line down the page that uncovers the next page behind
-  it (as Legado and Moon+ Reader do), left column first when two are shown; this can be switched to a plain
-  turn when the time is up. While it runs, a tap on the menu zone opens a strip with speed, pause, stop and
-  menu; the volume keys change the speed, Space pauses, a finger on the page holds it. It runs on into the
-  next chapter and stops at the end of the book.
-- **Speed reading**: the chapter flashed piece by piece at a set pace.
-- **Reading ruler**: everything but a movable band of lines is dimmed.
-- **Simplified / traditional Chinese** conversion (character table from OpenCC, Apache-2.0).
-- **Night theme by the clock**, shake to start or pause reading aloud.
-- **Online voice**: reading aloud through a speech service of your choice instead of the system engine (an
-  address with `{{speakText}}`; the simple "httpTTS" addresses made for the Legado reader work).
-- **AI assistant** (off until you enter a service and key; Claude Messages API or an OpenAI-compatible
-  endpoint): chapter summary, "the story so far", questions answered only from what you have read, explaining
-  and translating a selection.
+加载章节时，页面显示标题、加载动画、当前步骤（连接站点、使用后台浏览器、遇到广告后重试、查找下一章）和等待秒数。此时继续翻页会等待该章就绪，避免跳过章节。加载失败时，页面会用通俗文字说明原因，下方附有技术细节，以及“重试”和“在浏览器中打开”按钮。提示和按钮随页面一起翻动、滚动，在当前章节下方露出下一章时也能使用。阅读期间，启用“自动重试失败章节”会按设定间隔重试。
 
-Choose **Import local books** in the shelf menu to select one or more TXT (UTF-8, UTF-16, GBK), EPUB, DOCX or PDF files.
-A single imported book opens immediately. A batch stays on the shelf and reports any skipped or failed files.
-The first PDF in a batch lets you choose the reading mode for the remaining PDFs.
-**Backup and restore** saves the shelf, progress, settings, notes, statistics and word list in one zip.
-You can include cached text and save to a file or a WebDAV folder.
+同一章节被网站拆成多页时，即使标题相同，每个网页也有独立的阅读条目和缓存正文。打开其中一页时会保存续页地址。可选的预加载与失败重试共用时间间隔，以正整数秒设置，默认为 60 秒。等待预加载或重试时，目录抽屉会在最后一章旁显示倒计时。可分别设置向前和向后预加载的章节数。阅读器每次只请求一章，手动翻页可立即响应。HTTP 错误响应和套用正文模板的“未找到／请重试／加载中”页面都不会被保存为章节。
 
-When importing a PDF, choose its original pages or convert it into a text book for the native reader.
-Text mode uses the system PDF text layer where available. On older Android versions and for pages
-without embedded text, OCR builds recognize the rendered pages offline. The Chinese recognizer reads
-horizontal text lines. If conversion finds no text, the original-page option is still available.
+没有目录页的书在末章后有一个单独的页面。翻到那里时，先显示查找下一章的进度，再显示找到的章节、“已是最后一章”或查找失败的原因，并提供相同的两个操作按钮。最后一章的正文一旦就绪就会显示，无需等待查找后续章节。从浏览器中已打开的章节进入阅读模式时会直接复用页面正文。“更多”中的连接测试会分别向 Bing 和 Google 请求一个页面，帮助区分网络中断和站点故障。
 
-Books whose site has no contents page are read in *linked mode*: chapters are chained through their
-"next chapter" links as you read or cache.
+遇到人机验证时，阅读器会停止重复请求，并在章节页说明情况。点击按钮可在书页上方的窗口中完成站点验证。通过后窗口会自动关闭，阅读器直接从刚显示的页面提取章节。整书缓存遇到人机验证或“请求过多”时会立即停止。抓取器还会按站点记住哪些页面需要渲染，以及哪些站点用缺少下一章链接来表示全书结束，减少重复探测。
 
-Browser settings offer pull to refresh at the top of a page, swiping inward from the left edge to go back,
-and swiping inward from the right edge to go forward when there is forward history. A progress ring follows
-the drag and fills when the action is ready. Release while it is filled to refresh or navigate. Settings
-also offer page-colored controls that follow color changes while the page is visible. Offline pages can be
-bookmarked. Browser history can group consecutive visits to a site, with a tap to inspect the pages in that group.
+更改字体、旋转屏幕、调整显示大小或在多窗口中改变页面尺寸时，阅读器会保留当前章节和字符位置。重新打开书籍会回到该字符所在的页面。
 
-### Module 4 - bookshelf (`shelf/`, `data/`)
+阅读菜单中的“更多”提供以下功能：
 
-Long-press a book to open its action sheet. Tap a star to rate the book and tap the same star again to
-clear the rating. The icons below the stars include moving the book to a folder and marking it finished.
-The reading status and rating menus above the covers work together with the folder filter. The shelf
-remembers these choices. The small icon beside Sort clears the active filters. Open the folder filter
-and choose **Manage folders** to create, rename or delete them. Deleting a
-folder returns its books to Unfiled and preserves their reading progress.
+- **点击区域**：屏幕分为九宫格，每格可设置为打开菜单、向前翻、向后翻或无操作。默认左列翻回上一页、右列翻到下一页、中央打开菜单，也可一键设为“除中央外均翻到下一页”。
+- **字体**：支持系统字体、衬线字体、等宽字体，也可导入 TTF 或 OTF 文件。
+- **主题**：内置五种纯色主题，`app/src/main/assets/paper` 中每张图片另对应一个主题。目前共十张图片，包括五张来自 [ambientCG](https://ambientcg.com) 的 CC0 无缝纸纹，以及五张来自 papertexture.io 的旧纸背景，许可信息见同目录的 `LICENSE.txt`。可自定义背景色、文字颜色，并选用内置纸纹或自己的图片。向该目录添加 `.jpg` 或 `.webp` 即可新增背景。无缝纹理会平铺并应用主题色，其他图片按整页显示。
+- **键盘**：方向键、PageUp/PageDown、空格和 Enter 用于翻页（滚动模式下，上下方向键每次滚动数行）。`[`、`]` 或 Ctrl 加方向键切换章节。还支持 Home、M/F10（菜单）、T（目录）、N（夜间模式）、F（搜索）、B（书签）、S（朗读）、A（自动滚动，空格暂停）、+/-（字号）和 Esc。完整列表见操作设置。
+- **设置**：可在阅读时打开应用设置，再回到当前书籍。
+- **排版**：可设置四边页边距、行距、段距、字距、首行缩进、两端对齐（默认开启）、粗体，以及是否显示页眉和页脚。
+- **屏幕**：可设为始终常亮、最后一次触摸后保持常亮指定分钟数（默认 10 分钟），或跟随系统。支持锁定方向和暖色护眼滤镜。
+- **休息提醒**：阅读指定分钟数后，阅读器锁定一段时间，阅读和休息时长均可设置。
+- **朗读**：使用系统文字转语音引擎，标记当前朗读片段并自动跟随翻页。支持语速、音调、睡眠定时、跨章续读及熄屏朗读。
+- **过滤题外话**：省略章节开头和结尾的作者附言、求票、打赏致谢、群聊推广及每章重复的文字，可关闭此功能（`sniff/FillerFilter`）。
+- **文字选择**：长按可选中手指下的词语，按住并移动可扩大选区。两个手柄位于文字下方，拖动时选区边界跟随手柄尖角，Android 9 及以上还会显示放大镜。将一个手柄拖过另一端，两端会互换。拖过最后一行并停住，页面会继续翻动或滚动，选区也随之延伸。点击“扩展”先选中整句，再点选中整段。选中文字后可复制、高亮、写笔记、查词、全书搜索、分享、从此处朗读、替换或隐藏。替换规则支持纯文本和正则表达式，可作用于单本书或所有书。在“文本替换”页面可查看和编辑规则，缓存原文保持完整。
+- **书签与搜索**：支持添加书签及搜索已缓存章节。跳转到搜索结果后，列表会收起为页面右上角的小工具栏，可查看当前位置、跳到上一条或下一条结果，或结束搜索。点击中间可返回列表原来的位置。
+- **仿真翻页**：第五种翻页方式，模拟纸张卷起时的折痕、阴影和透出的背面文字。
+- **双页并排**：宽屏设备（如横屏平板）可并排显示两页，也可关闭。
+- **高亮与笔记**：提供五种颜色，每处高亮可附笔记。可按书查看列表并导出为文本，点击高亮即可编辑。
+- **查词与翻译**：选中文字后可使用网页搜索、支持接收文本的词典应用或 AI 助手查词。查过的词和所在句子会存入**生词本**，按逐渐延长的间隔安排复习。
+- **阅读统计**：记录近两周每日阅读分钟数、连续阅读天数、累计时长、本书阅读时长和阅读速度，并估算读完本章剩余内容所需时间。书架菜单也可查看。
+- **手势**：每个点击区、上滑、下滑及双击均可指定为打开菜单、翻页、切换章节、打开目录、切换夜间模式、添加书签、开始朗读、自动翻页、搜索或退出。沿左边缘拖动可调节亮度。
+- **自动滚动**：所有翻页模式均可使用，可从“更多 → 自动滚动”、A 键或自定义点击区与手势启动。滚动模式下文字匀速上移。分页模式下，一条线从上往下逐行揭示下一页，效果类似“阅读”（Legado）和静读天下（Moon+ Reader），双页显示时先处理左栏。也可改为到时直接翻页。运行时点击菜单区可调出速度、暂停、停止和菜单按钮。音量键调速，空格暂停，手指按住页面也可暂时停住。自动滚动可跨章继续，到书末停止。
+- **速读**：按设定速度，将当前章节分成短片段依次闪现。
+- **阅读标尺**：只保留可移动横条内的几行文字正常显示，其余区域变暗。
+- **简繁转换**：使用 OpenCC 字符表（Apache-2.0 许可证）。
+- **定时夜间主题**：可按时间切换夜间主题，也可摇一摇开始或暂停朗读。
+- **在线语音**：可指定语音服务进行朗读。地址中用 `{{speakText}}` 表示要朗读的文字，兼容为“阅读”制作的简单 httpTTS 地址。
+- **AI 助手**：填写服务地址和密钥后才启用，支持 Claude Messages API 或兼容 OpenAI 的端点。可总结章节、回顾已读剧情、仅依据已读内容回答问题，以及解释或翻译选中文字。
 
-When you visit a novel’s profile in a regular browser tab, the browser can correct the title, author,
-cover and description of an existing shelf book when it recognises the book by its address or the
-chapter linked by its Start reading button. Visiting a page with a list of chapters leaves the book's
-saved chapter list and reading position intact.
+在书架菜单选择**导入本地书籍**，可一次选取一个或多个 TXT（UTF-8、UTF-16、GBK）、EPUB、DOCX 或 PDF 文件。单本导入后会立即打开。批量导入后停留在书架，并报告跳过或失败的文件。批量导入 PDF 时，为第一份 PDF 选择的阅读模式会用于其余 PDF。
 
-Tap the book discovery button to scan the current page again and open its details. Tap the cover or title
-in that sheet to pick its replacement on the page. The browser marks books already on the shelf with a check.
-Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
-the discovered profile, or the current reading chapter when the book has no known profile.
+**备份与恢复**可将书架、进度、设置、笔记、统计和生词本保存为一个 ZIP 文件。可选择包含缓存正文，并保存到本地文件或 WebDAV 文件夹。
 
-The shelf menu opens reader bookmarks, reading history and the cache queue. The shelf settings control remembering filters and the cover-opening animation. The cover opens to 100° by default. Readers can also choose a 180° turn or a dissolve. Both hinged animations move the spine in a straight line to the left edge while the cover turns. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
-each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
-Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
-each book closure. Both lists support searching book titles, chapter titles and saved excerpts.
-Filter history to today, the last 7 or 30 days, or an inclusive date range. Tap an entry to return to its chapter and text offset.
+导入 PDF 时可选择按原页阅读，也可转换为文本书，使用原生阅读器排版。文本模式优先通过系统读取 PDF 的文字层。在较旧的 Android 版本上，或页面没有内嵌文字时，带 OCR 的构建可对渲染后的页面进行离线识别。中文识别器支持横排文本。转换未提取到文字时，仍可选择按原页阅读。
 
-`ShelfActivity` is the home screen: cover grid (as many columns as the width holds, three on a phone), search box into the browser, sort orders, pinning,
-optional automatic update checks at most once every 2 hours with "N new" badges, per-book cache /
-clear cache / TXT export / remove. `DownloadService` caches chapters in a foreground service
-in reading order, following next-chapter links beyond the cached tail. Slow mode spaces requests by a user-selected interval. The cache queue shows progress and supports cancellation. PDFs imported in original-page mode retain scans and reopen at the saved page. Chapter text is stored as files,
-everything else in SQLite (`data/Db`).
-With Settings > Bookshelf and startup > "Continue reading on start" (off by default) starting the app opens the book read
-last instead of the shelf; Back from it leads to the shelf as usual. Leaving a book that is not on the shelf asks whether to add it; "Do not ask again" keeps the answer given, and the setting next to it changes it back.
+没有目录页的书籍使用*链接模式*：阅读或缓存时，通过“下一章”链接逐章串联。
 
-## Custom site rules
+浏览器设置支持在页顶下拉刷新、从左边缘向内滑动返回，以及有前进记录时从右边缘向内滑动前进。进度环随拖动逐渐填满，满环时松手即执行操作。还可让浏览器控件跟随当前可见页面的颜色变化。离线页面可加入书签。浏览历史可以按站点合并连续访问记录，点击即可查看组内各页。
 
-Settings > Novel sniffing > Site rules takes a JSON array. Selector syntax is jsoup CSS, optionally followed by
-`@attr` to read an attribute:
+### 模块四：书架（`shelf/`、`data/`）
+
+长按书籍可打开操作面板。点击星星可评分，再次点击同一颗星即可清除评分。星星下方的图标可将书移入文件夹或标记为已读完。封面上方的阅读状态、评分菜单可与文件夹筛选组合使用，书架会记住这些选择。点击排序旁的小图标可清除当前筛选。在文件夹筛选中选择**管理文件夹**可新建、重命名或删除文件夹。删除文件夹后，书籍会回到“未归类”，并保留阅读进度。
+
+在普通浏览器标签中访问小说详情页时，浏览器可通过详情页地址或“开始阅读”指向的章节匹配书架中已有的书，并校正书名、作者、封面和简介。访问带有章节目录的页面也会保留已保存的目录和阅读位置。
+
+点击小说发现按钮可重新扫描当前页面并打开详情。点击详情面板中的封面或书名，可在网页上重新选取。已在书架中的书会显示勾选标记。长按发现按钮可在本次访问期间将其隐藏。在书架选择**打开原网页**会打开识别到的详情页；尚无已知详情页时，则打开当前阅读章节。
+
+书架菜单可打开阅读书签、阅读历史和缓存队列。书架设置可控制是否记住筛选条件，以及打开封面时的动画。封面默认翻开 100°，也可选择翻转 180° 或淡出。两种翻转动画都会在封面转动的同时，让书脊沿直线移动到屏幕左边缘。书籍详情会显示评分、读完状态及原网页二维码（本地书籍的二维码内容为书名）。每本书为最近三次使用应用阅读该书的会话各保留一个自动书签，同一会话中再次阅读会更新对应书签。手动书签会一直保留到主动删除。书架菜单中的阅读历史记录每次关闭书籍的时间和位置。书签和历史均支持按书名、章节标题和保存的摘录搜索。历史可筛选今天、最近 7 天、最近 30 天或包含起止日期的自定义范围。点击记录即可回到对应章节和文字位置。
+
+`ShelfActivity` 是应用主页，以封面网格展示书籍，按屏幕宽度决定列数，手机通常为三列。搜索框可进入浏览器。书架支持排序、置顶、按书缓存、清除缓存、导出 TXT 和移除书籍。可选的自动更新检查最多每两小时运行一次，并显示新增章节数。`DownloadService` 在前台服务中按阅读顺序缓存章节，到达已有缓存的末尾后会继续跟随下一章链接。慢速模式按用户设置的间隔发送请求。缓存队列可查看进度和取消任务。按原页模式导入的 PDF 保留扫描页，重新打开时回到保存的页码。章节正文存为文件，其他数据保存在 SQLite（`data/Db`）中。
+
+在“设置 → 书架与启动”中开启“启动时继续阅读”（默认关闭），启动应用会直接打开上次阅读的书，按返回键仍可回到书架。退出尚未加入书架的书时，会询问是否加入。勾选“不再询问”会记住本次回答，可在同一设置页修改。
+
+## 自定义站点规则
+
+“设置 → 小说识别 → 站点规则”接受 JSON 数组。选择器使用 jsoup CSS 语法，可在末尾添加 `@attr` 来读取属性值。
 
 ```json
 [{
@@ -339,45 +162,14 @@ Settings > Novel sniffing > Site rules takes a JSON array. Selector syntax is js
 }]
 ```
 
-## Testing aids
+## 测试工具
 
-- `tools/mock_site/gen.py <dir>` generates a deliberately messy fake novel site (GBK template site with
-  ad overlays and paginated chapters, paginated chapter list, English unnumbered list, JavaScript-rendered
-  book, book without a contents page, a portal home page that must not be detected). Serve it with
-  `python -m http.server 8765 --directory <dir>` and open it from the device.
-- In debug builds the browser menu can mark a site as verified, failed, or non-novel. “Test lists” groups
-  sites by their current mark. Tapping the active mark again clears it. Subdomains share the same mark.
-- In debuggable builds the browser's "Sniff this page" button (magnifier) saves the page DOM to
-  `files/sniff/`. Pull those files into a folder and run the unit tests with `SNIFF_DIR=<folder>`:
-  `RealPagesTest` writes `report.txt` there with what the engine made of each page.
-  To copy one capture, list the filenames with
-  `adb -s DEVICE shell run-as com.rc.novelreader ls files/sniff` and run
-  `python tools/pull_sniff.py DEVICE TIMESTAMP.html`. The tool preserves the URL header and UTF-8 DOM
-  under the Git-ignored `captures/sniff/`, which can be used directly as `SNIFF_DIR`.
-- `VerifiedSitesTest` replays chapter captures offline through the app's `Sniffer.analyze` with
-  `assets/rules.json` and a fresh engine for each input. Run
-  `./gradlew.bat :app:testDebugUnitTest --tests "*VerifiedSitesTest" --offline`.
-  Gradle reports chapter recognition, book title, chapter title, complete text, and navigation
-  separately for each captured HTML or rendered DOM. These tests exercise the matching engine.
-  WebView gestures and live JavaScript navigation run on the device.
-- Git ignores `test-data/verified-sites/`. Its `sites.json` records the original marked URL and
-  manual verdict (`passed` or `failed`). Both groups run the same assertions. Entries marked
-  “Non-novel” on the device are excluded. Each site's `case.json` names the book and the captured pages in reading order. Each page
-  has its source URL, expected chapter title, HTML input files, and a UTF-8 text file containing
-  the expected prose. Review the text against the displayed page, including paragraph order and
-  image-rendered characters. Text comparisons ignore whitespace and retain punctuation.
-  When a chapter requires JavaScript, `requiresRendering` names the initial HTTP capture and
-  `inputs` holds the rendered chapter. If the same URL also returned an error page,
-  `rejectedResponse` records its HTTP status and saved HTML so the test checks that the engine rejects it.
-- Record the forward control's actual destination in `nextPage` for a chapter continuation or
-  `nextChapter` for a different chapter. Store JSON null for an absent destination. Use the
-  destination's chapter heading or the site's contents list to distinguish the two. Consecutive
-  samples must follow that link unless the later sample declares `separateSample: true`. Captures
-  can also check a previous link and consecutive chapter entries from a saved contents page.
-  For a page whose next address appears only after pulling at the bottom, keep `nextChapter` null
-  for the initial DOM and record the observed destination in `afterScroll.nextChapter`.
-  The offline device suite covers this gesture on its local server. To replay a particular live case,
-  install the debug app and instrumentation APK on the test device, then run:
+- `tools/mock_site/gen.py <dir>` 生成一个刻意混合多种复杂情况的模拟小说站点，包括带广告遮罩和章节分页的 GBK 模板站、分页目录、没有章节编号的英文目录、由 JavaScript 渲染的书、没有目录页的书，以及不应被识别为小说的门户首页。运行 `python -m http.server 8765 --directory <dir>` 即可启动服务，再从设备访问。
+- 在调试版中，可从浏览器菜单将站点标记为验证通过、验证失败或非小说站点。“测试列表”按当前标记归类。再次点击当前标记即可清除，同一主域名的子域名共用标记。
+- 可调试构建中的“识别小说”按钮（放大镜）会将页面 DOM 保存到 `files/sniff/`。将这些文件拉取到一个文件夹，以 `SNIFF_DIR=<folder>` 运行单元测试，`RealPagesTest` 会在该目录生成 `report.txt`，记录引擎对各页的识别结果。要复制单份快照，先用 `adb -s DEVICE shell run-as com.rc.novelreader ls files/sniff` 查看文件名，再运行 `python tools/pull_sniff.py DEVICE TIMESTAMP.html`。工具会保留网址头部和 UTF-8 编码的 DOM，存入 Git 忽略的 `captures/sniff/`，该目录可直接用作 `SNIFF_DIR`。
+- `VerifiedSitesTest` 使用应用的 `Sniffer.analyze` 和 `assets/rules.json` 离线重放章节快照，每份输入均使用新的引擎实例。运行 `./gradlew.bat :app:testDebugUnitTest --tests "*VerifiedSitesTest" --offline`，Gradle 会对每份 HTML 或渲染后的 DOM 分别报告章节识别、书名、章节标题、完整正文和导航的测试结果。这组测试覆盖匹配引擎，WebView 手势和实时 JavaScript 导航在设备上测试。
+- Git 忽略 `test-data/verified-sites/`。其中的 `sites.json` 记录最初标记的网址及人工判定（`passed` 或 `failed`）。两组都运行相同的断言，在设备上标为“非小说”的站点不参与。每个站点的 `case.json` 记录书名及按阅读顺序排列的页面快照。每页包含来源网址、预期章节标题、HTML 输入文件，以及一份包含预期正文的 UTF-8 文本文件。请对照实际显示的页面核对正文，包括段落顺序和以图片渲染的文字。文本比较忽略空白，保留标点。章节需要 JavaScript 时，`requiresRendering` 指向初始 HTTP 快照，`inputs` 存放渲染后的章节。若同一网址也曾返回错误页，则用 `rejectedResponse` 记录其 HTTP 状态及保存的 HTML，以验证引擎能排除该页面。
+- 记录前进按钮的实际目标：本章续页填入 `nextPage`，新章节填入 `nextChapter`，没有目标时填 JSON 的 null。可根据目标页章节标题或站点目录区分两者。连续样本应沿该链接衔接，除非后一份样本声明了 `separateSample: true`。快照还可验证上一页链接，以及已保存目录页中的连续章节条目。若下一章地址只在页面底部上拉后出现，初始 DOM 的 `nextChapter` 保持为 null，将观察到的目标记录在 `afterScroll.nextChapter`。离线设备测试通过本地服务器覆盖这一手势。如需重放特定的在线用例，先在测试设备上安装调试版应用及 instrumentation 测试 APK，再运行：
 
   ```sh
   adb -s "$DEVICE" push path/to/case.json /data/local/tmp/novel-scroll-case.json
@@ -385,74 +177,40 @@ Settings > Novel sniffing > Site rules takes a JSON array. Selector syntax is js
   adb -s "$DEVICE" shell am instrument -w -e class com.rc.novelreader.net.LiveScrollNavigationTest com.rc.novelreader.test/com.rc.novelreader.testing.SuiteRunner
   ```
 
-  A checkout without the local corpus skips this suite.
+  检出仓库后若没有本地样本集，会跳过这组测试。
 
-### Inline character images and optional OCR
+### 正文中的字符图片与可选 OCR
 
-Inline character images are stored with the book for
-offline reading and are included in backups with chapter text. A chapter already cached by an
-older version can be refreshed in the reader to capture previously missing images.
+用图片表示的行内文字会随书保存，供离线阅读。备份章节正文时也会包含这些图片。旧版本已缓存的章节可在阅读器中刷新，以补齐先前缺失的图片。
 
-Choose a build with `./gradlew.bat :app:assembleRelease` and one of these options.
+运行 `./gradlew.bat :app:assembleRelease`，配合以下选项选择构建方式。
 
-| Gradle option | Inline character handling |
+| Gradle 选项 | 行内字符图片的处理方式 |
 | --- | --- |
-| `-PchineseOcr=true` | Chinese PP-OCRv5 mobile recognition on ncnn. A high-confidence Han character becomes text. Uncertain predictions get a second reading at a different scale. |
-| `-PofflineOcr=true` | Tesseract4Android 4.9.0 with the simplified Chinese `tessdata_fast` model. Two segmentations must agree. |
-| `-PofflineOcr=false` | Display each original image at text size. |
+| `-PchineseOcr=true` | 使用基于 ncnn 的 PP-OCRv5 移动端中文识别模型。置信度高的汉字会替换为文本，结果不确定时会换一个缩放比例再识别一次。 |
+| `-PofflineOcr=true` | 使用 Tesseract4Android 4.9.0 及简体中文 `tessdata_fast` 模型。两种分割方式的识别结果一致时才替换。 |
+| `-PofflineOcr=false` | 按正文字号显示每张原图。 |
 
-`gradle.properties` currently selects Tesseract. The Chinese switch takes precedence. Each OCR
-build bundles one engine and its model for first use offline. Both display the original image
-when recognition is uncertain. For a fresh checkout, generate the Git-ignored
-`app/src/chineseOcr/assets/chinese-ocr/recognizer.bin` from the model and conversion command
-in `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt`. The Chinese build includes the model and prebuilt CPU library
-for all four Android ABIs. To rebuild the JNI library from source, unpack the ncnn 20261020
-archive identified in `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt` and pass
-`-PncnnSourceDir=<folder>` with Android NDK 27.0.12077973 and CMake 3.22.1 installed.
-After a JNI change, copy the four stripped Release libraries back to `app/src/chineseOcr/jniLibs/<abi>/`.
+`gradle.properties` 当前选择 Tesseract。启用中文 OCR 开关时优先使用中文识别器。每种 OCR 构建只打包一个引擎及其模型，首次使用即可离线识别。两种引擎在识别结果不确定时都会显示原图。首次检出仓库后，按 `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt` 中列出的模型和转换命令生成 Git 忽略的 `app/src/chineseOcr/assets/chinese-ocr/recognizer.bin`。中文识别构建包含模型及针对四种 Android ABI 预编译的 CPU 库。要从源码重新构建 JNI 库，请解压上述 `SOURCES.txt` 指定的 ncnn 20261020 归档文件，安装 Android NDK 27.0.12077973 和 CMake 3.22.1，并传入 `-PncnnSourceDir=<folder>`。修改 JNI 后，将四份已剥离调试符号的 Release 库复制回 `app/src/chineseOcr/jniLibs/<abi>/`。
 
-The local OCR benchmark uses Android instrumentation on an empty test device. Supply
-the chosen OCR option and `-PglyphBenchmarkDir=<local-folder>` when building the debug and Android test APKs.
-The folder holds the PNGs and a UTF-8 `labels.json` array with `file`, `expected`, and occurrence `count`
-for each distinct image. Set an entry's `expectChineseText` or `expectTesseractText` to true
-to require that engine to keep substituting its verified character. Run `com.rc.novelreader.data.GlyphOcrBenchmark` with the project's test
-runner. The `GlyphBench` log reports raw recognition, accepted substitutions, errors, and elapsed time.
-The Chinese build also has `com.rc.novelreader.data.ChineseGlyphTest` for cached text substitution,
-unknown images and normalization of transparent or dark backgrounds.
+本地 OCR 基准测试通过 Android instrumentation 在空白测试设备上运行。构建调试版和 Android 测试 APK 时，传入所选 OCR 选项以及 `-PglyphBenchmarkDir=<local-folder>`。该文件夹应包含 PNG 图片和 UTF-8 编码的 `labels.json` 数组。每张不同的图片对应一个条目，包含文件名 `file`、预期字符 `expected` 和出现次数 `count`。将条目的 `expectChineseText` 或 `expectTesseractText` 设为 true，可要求对应引擎持续用已验证的字符替换该图片。用项目的测试运行器执行 `com.rc.novelreader.data.GlyphOcrBenchmark`，在 `GlyphBench` 日志中可查看原始识别结果、采纳的替换、错误及耗时。中文识别构建还包含 `com.rc.novelreader.data.ChineseGlyphTest`，覆盖缓存正文中的字符替换、未知图片，以及透明或深色背景的归一化。
 
-## Hijacked navigation
+## 导航劫持
 
-Some sites answer "next chapter" with an advertiser at random: a redirect to another domain, or the ad in the
-link itself. Such answers are never taken as "no more chapters". The reader asks the same address again (up to
-3 times), and at the end of a book that has no chapter list it asks the last page again for its next link. In
-the browser, on recognised novel sites, a tapped link that lands on another site is re-requested.
+有些站点会随机把“下一章”导向广告，可能是重定向到其他域名，也可能是链接本身被替换。阅读器不会据此判定全书结束，而会重新请求同一地址（最多重试三次）。读到没有目录的书的末尾时，还会重新访问最后一页查找后续链接。在已识别的小说站点中，如果点击的链接最终跳到外站，浏览器也会重新请求原链接。
 
-A "next chapter" button without an address (a script decides where it goes) is pressed in the background page
-and the address it leads to is taken. Readers without any "next" link, which load the next chapter when you
-pull up at the bottom of the page, are followed too: the background page is scrolled to its end with a simulated finger drag and the address it moves
-to becomes the next chapter.
+如果“下一章”按钮没有地址，由脚本决定去向，阅读器会在后台页面点击按钮并取得实际目标。有些网页没有“下一章”链接，需要在页底上拉才会加载后续章节。阅读器会在后台将页面滚动到底部并模拟手指拖动，将跳转到的网址用作下一章地址。
 
-No site is special-cased: built-in rules match page templates by structure only, never by host name.
+所有站点使用同一套识别逻辑。内置规则仅根据页面结构匹配模板，不会按主机名为特定站点单独处理。
 
-## Request budget
+## 网络请求控制
 
-Novel sites often count requests per IP, so by default the app only requests what you ask for: the page you
-browse, the chapter you turn to, a contents page you refresh. Everything else is a switch under
-Settings > Chapter loading, off by default: automatic shelf update checks, the check for
-new chapters at the last page, and preloading neighbouring chapters. On book pages the browser recognises
-the Start reading button and saves its first chapter address. The reader discovers further chapters as
-it follows the book. A manual contents refresh remains available. Covers reuse images already displayed
-by the browser. Automatic retry is enabled by default while reading. Search suggestions and restoring tabs on start are off by
-default too.
+小说站点常按 IP 统计请求。默认情况下，应用只请求你主动浏览的网页、翻到的章节或手动刷新的目录。“设置 → 章节加载”提供书架自动检查更新、读到最后一页时检查新章节，以及预加载相邻章节的开关，默认均关闭。浏览器会在书籍页识别“开始阅读”按钮，保存首章地址，阅读器再随阅读进度逐章发现后续内容。也可随时手动刷新目录。封面复用浏览器已显示的图片。阅读期间默认自动重试失败的章节。搜索建议和启动时恢复标签页也默认关闭。
 
-## Not included
+## 功能限制
 
-Framework WebView exposes only part of the traffic available to browser extensions. WebSocket connections,
-response-header/CSP modification, subresource URL rewriting, and document-start script injection are outside
-this integration. Resource types are inferred from headers and file extensions when WebView omits the destination.
+Android 框架的 WebView 只提供浏览器扩展可见的部分网络流量。本项目的广告过滤尚未覆盖 WebSocket 连接、响应头或内容安全策略（CSP）修改、子资源网址改写，以及在文档开始加载时注入脚本。WebView 未提供请求目标类型时，会根据请求头和文件扩展名推断资源类型。
 
-Switching a book between source sites, an LLM-based sniffing engine (the second engine is algorithmic), a
-different voice per character, paragraph comments, MOBI import and automatic sync (the WebDAV backup is by
-hand). In the browser: incognito tabs keep out of history and the tab session but
-share cookies with normal tabs (a WebView limitation), `blob:` downloads, bar codes other than the square ones, page translation,
-bookmark folders and sync are not implemented.
+阅读器暂不支持书籍换源、大语言模型识别引擎（第二引擎采用启发式算法）、按角色分配朗读声音、段落评论、MOBI 导入或自动同步。WebDAV 备份需手动执行。
+
+浏览器的无痕标签不写入历史记录或标签会话，但受 WebView 限制，与普通标签共用 Cookie。浏览器暂不支持 `blob:` 下载、二维码以外的条码识别、网页翻译、书签文件夹及书签同步。

@@ -1,0 +1,460 @@
+**[简体中文](./README.md) | English**
+
+# CandyReader
+
+| | | |
+|:---:|:---:|:---:|
+| ![reader](img/reader.webp) | ![reading-settings](img/reading-settings.webp) | ![night-mode](img/night-mode.webp) |
+| ![bookshelf](img/bookshelf.webp) | ![browser](img/browser.webp) | ![browser-tools](img/browser-tools.webp) |
+
+Candy Reader is an Android browser that recognises novel pages on any site, strips the ads and clutter, and turns
+them into a native reading experience with a bookshelf and whole-book caching.
+
+- Package `com.rc.novelreader`, min SDK 23, target SDK 34, plain Java + framework views.
+- The sniffer uses jsoup, QR decoding uses ZXing core and WebView ad filtering uses Brave's native engine. [jsoup](https://jsoup.org), [ZXing](https://github.com/zxing/zxing), [adblock-rust](https://github.com/brave/adblock-rust)
+- UI languages: English and Simplified Chinese.
+
+## Build, install, test
+
+```
+gradlew.bat :app:assembleDebug            # app/build/outputs/apk/debug/NovelSniffer-debug.apk
+gradlew.bat :app:testDebugUnitTest        # sniffing-engine tests (run on the JVM, no device needed)
+adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
+```
+
+**Tests** - JVM unit tests for the engine, on-device tests against a novel site served inside the test
+(`sh tools/devtest.sh`), and a smoke run under hard conditions with leak detection (`python tools/smoke.py`).
+Debug builds carry [LeakCanary](https://square.github.io/leakcanary/).
+
+## How it works
+
+### Module 1 - browser and ad blocking (`browser/`)
+
+`BrowserActivity` is a tabbed WebView browser; each `Tab` owns a lazily created WebView, so restored and
+background tabs cost nothing until shown (at most six stay live, older ones reload on return).
+
+- **Tabs** - background and incognito tabs, links that ask for a new window open as child tabs
+  (closing a child returns to its parent), reopen closed tab, crash recovery of a single tab. Browser settings can also
+  open every tapped web link in a new foreground tab. The tab button opens a
+  **grid of previews**, two to a row, each with title, close button and the top of its page. A swipe along the
+  address bar (or on the tab button, where a short swipe crosses many tabs) turns the page into a card in a
+  **row of previews** that follows the finger, like the recent-apps view of Android; the row glides to the
+  nearest card when the finger lifts and only then is that tab switched to. While swiping from the tab button,
+  each preview snaps to the center and stays there through small finger movements. Hold near either edge to keep moving. The previews are drawn from what
+  is on screen and kept per tab, so they cost no request.
+- **Strict click mode** - enable it in browser settings to block taps leading to another site, including
+  links that open a new window. To follow an external link, long-press or right-click it and choose an open action.
+- **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
+  loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
+  it from the WebView cache. While waiting for a tap, the tab displays its saved preview with a central refresh button.
+  After a cache miss, tap reload to load the page online.
+  The app can start in the bookshelf or browser. Back on the first page of a tab opens the browser home
+  page. Back again closes it and returns to the most recently viewed tab. On the last home tab,
+  Back stays there by default. A browser setting opens the bookshelf instead.
+- **Address bar** - URL or search, suggestions from bookmarks, history and the search engine, paste-and-go,
+  independent switches for bookmark and history results, bookmark star, per-page blocked counter. Tap the site icon
+  to inspect the certificate, cookies and matching user scripts, or display a QR code for the current address. While you type (and on the
+  start page) the icon in front opens the search engine picker. Choose an engine or open the manager to
+  add, rename, edit or remove custom engines. While editing, the right-hand button submits the address or search.
+  Back, the Home button or tapping below the suggestions dismisses the panel. The manager is also available in Settings.
+  On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
+  has the page looked at now. **Detect novel** in the tools menu analyzes the visible page again and
+  opens the chapter or book details on success, even when the reading buttons are hidden.
+- **Page controls** - enable faster color matching under the page-color setting. Turn pages with the volume
+  keys, draggable up/down buttons, or a tap on blank space in the top or bottom quarter of the page
+  (requires JavaScript). Choose the distance as a percentage of the visible height and optionally snap
+  the buttons to the nearest side. You can also show only the page-down button.
+  “Read web page aloud” (Ctrl+Shift+U) reads the article with an installed
+  Android voice. You can also select text and choose “Read selection aloud”. The toolbar pauses, resumes,
+  skips paragraphs and lets you jump by tapping the paragraph count. The page follows the spoken phrase,
+  with word highlighting on engines that supply timing. The toolbar also shows the phrase as a caption.
+  Choose a speed from 0.5× to 3×, an installed offline voice, or turn off scrolling in the voice menu.
+- **Mark as ad page** - block one address, the host at its current port, the host on every port, or URLs
+  matching a custom regular expression. Manage saved rules in ad-blocking settings.
+- **Start page** - home favorites, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
+  Long-press a link, start-page tile or address-bar result to open it in a new, incognito or background tab,
+  copy its address or name, bookmark it, or add it to home favorites. On address-bar results you can also
+  put the name into the address bar for editing. Long-press a home favorite to remove it.
+- **QR codes** - "Scan QR code" (menu, address bar on the start page, or a long-press action) reads a code with the camera or from
+  a gallery picture; a long press on a picture in a page reads the code in it. The content is shown first,
+  opening or searching it is your tap.
+- **Site icons** - the icon of every visited site is kept (one per host, no extra requests) and shown in
+  bookmarks, history, start-page tiles, address suggestions and the tab list.
+- **Library** (`LibraryActivity`) - bookmarks (edit, import/export as a standard bookmarks HTML file), history,
+  downloads (system download manager: progress, open, delete) and saved offline pages, all searchable.
+- **Long-press actions** - holding any of the five bottom buttons or the reload button runs an action of your
+  choice (Settings > Browser controls > "Long-press actions of the buttons"): tabs, navigation, lists, page switches, and the
+  novel actions (bookshelf, reading mode, detect novel, continue the book read last). Defaults: Back closes
+  the tab, Forward opens the history, Home opens the bookshelf, Tabs opens a new tab.
+- **Tools panel** - swipe or use the arrows to browse pages of five columns and two rows. Settings also offers
+  a single scrollable five-column grid. Tap the **Customize panel** tile, tap two icons to swap positions, then
+  save. Both layouts use this order. The power icon exits the browser and the down chevron collapses the panel. Closing all tabs in the tab
+  switcher asks for confirmation.
+- The menu shows a phone or a monitor for the current tab's user agent. The address bar marks a saved offline
+  archive with a disk and a local HTML document with a file icon. A file manager can open an HTML document
+  in the browser by granting read access to that document.
+- **Page tools** - find in page, share, long-press menus for links and images (copy a link's text or select
+  part of it with the system selection handles), desktop site, night mode
+  (colour inversion), image controls (show, hide on mobile data, hide), text zoom, reading view, view source, print or save as PDF, save
+  offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
+- **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
+  resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
+- **Settings** opens a category index. Each category has its own page. Browser options include the
+  default search engine and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
+  and user scripts. In **User scripts**, paste JavaScript or import a UTF-8 script file up to 1 MiB.
+  Review its name, included and excluded pages, and automatic-run switch before saving.
+- **Run JavaScript** in the tools menu opens matching saved scripts or a temporary editor for the current
+  HTTP(S) page. Use `return document.title;` to display a synchronous result. Edits in this runner last
+  until the dialog closes. Automatic scripts run individually after page load. The manager reads
+  `@name`, `@match`, `@include`, `@exclude` and `@exclude-match` from userscript headers. Scripts use
+  the page's JavaScript environment and require JavaScript to be enabled for the site.
+
+`AdBlocker` works in three layers:
+
+1. **Network filtering** uses Brave adblock-rust 0.13.6 with an offline EasyList China + EasyList snapshot.
+   It evaluates request URLs, initiator domains, resource types, HTTP methods, third-party conditions and allow rules.
+   Filters can block a request or return a packaged replacement without contacting another server. In **Settings → Ad blocking**,
+   update the bundled list, add independent subscriptions (Adblock syntax, hosts files or domain lists), or edit **My filters**.
+   Updates run on demand. A failed update keeps the last working rules. Resetting the bundled list restores the shipped snapshot.
+2. **Strict mode on novel sites** - once the sniffer has recognised a host as a novel site,
+   third-party scripts and frames are blocked there too, script-initiated cross-site redirects are
+   stopped, and pop-ups to other sites are dropped. A CDN/captcha allow-list keeps sites working.
+   On a first visit a script redirect that fires before the sniffer has finished is held back and only
+   carried out if the page turns out not to be a novel page.
+3. **Element hiding** applies generic and site-specific selectors, hiding exceptions, common procedural filters and
+   packaged scriptlets to the main document. CSS also covers elements inserted after load. The existing overlay sweep
+   handles floating ads and click interception. Scriptlet injection begins when WebView commits the visible document.
+
+The checked-in native libraries cover arm64, ARMv7, x86 and x86-64 with an Android API 23 target.
+To rebuild on Windows, install Rust with the four targets listed in `tools/build-adblock.ps1` and run
+`./tools/build-adblock.ps1 -Ndk <extracted-ndk-directory>`. The published builds here used Rust 1.93.1 and NDK r27d.
+The Cargo lockfile pins the engine and its dependencies. The filter snapshot, resource provenance and notices
+are in `app/src/main/assets/adblock/`.
+
+With JavaScript and ad blocking enabled for the site, choose **Block ad element**
+in the tools menu and tap a banner or frame. Adjust the highlighted area
+with **Larger** or **Smaller**, then tap **Hide**. The browser saves a site-specific cosmetic rule
+in **My filters**, where you can remove it to restore the element. Manual marks also work with **Hide ad elements** switched off.
+
+Use **Mark as ad page** in the tools menu to filter links, pop-ups and embedded requests to that
+address. Query parameters are part of the rule. You can remove marks in the ad blocking settings
+and optionally block all page-created windows, including those triggered by a tap. Both filters
+respect the ad blocking switch and site exceptions.
+
+The feature set follows a survey of small open-source WebView browsers (Ninja, FOSS Browser and its forks,
+Tuff Browser, Lightning, Yuzu). No code was taken from them: most are GPL or custom-licensed.
+
+### Module 2 - dual-engine sniffer (`sniff/`, pure Java, unit-tested)
+
+`Sniffer.analyze(url, html)` returns a `PageResult`: page type (chapter / book page / none), scores,
+book metadata, chapter list, cleaned chapter text, next/previous/contents links.
+
+- **Engine 1, rules (`RuleEngine`, `SiteRule`)** - CSS-selector rules, tried in the order
+  user rules > learned rules > built-in template rules (`assets/rules.json`). A rule applies by host
+  regex and/or by a structural *signature* selector, so one rule covers every clone of a template.
+  Every field is optional.
+- **Engine 2, heuristics (`HeuristicEngine`)** - three independent detectors:
+  - *main text block*: text density, link density, paragraph structure, id/class hints, and the share
+    of the page's text it holds (search results and portals spread text thin);
+  - *navigation*: next / previous / contents links by label (text, `aria-label`, `rel`), inline script
+    variables, breadcrumbs (HTML and schema.org JSON-LD), with paginated-chapter detection;
+  - *chapter list*: the DOM container whose links best look like an ordered run of chapters
+    (title patterns incl. Chinese numerals, URL shape, monotonic ids), de-duplicating "latest chapters"
+    blocks, flipping newest-first lists, following list pagination and "all chapters" links.
+  Rule selectors override the corresponding detector; the heuristics fill in everything a rule omits.
+- **Learning** - when pure heuristics succeed with high confidence, the selectors they chose are stored
+  as a learned rule for that host, which then also handles pages too short to score on their own.
+- `ContentCleaner` removes watermarks, "remember this site" lines, nav crumbs and inline ads, and
+  re-joins hard-wrapped lines of old fixed-width pages.
+
+The browser feeds the *rendered* DOM to the sniffer; background loading uses plain HTTP first
+(`net/Http`: shared user agent and cookies, GBK/GB18030 detection) and falls back to an off-screen
+WebView (`net/WebFetcher`) for pages built by JavaScript or hidden behind interstitials.
+
+### Module 3 - reader (`reader/`)
+
+`PageView` typesets chapters itself and renders them as pages (cover / slide / instant turn) or as a
+continuous vertical scroll, keeping the previous and next chapter loaded so turning never waits at a
+chapter boundary. `ReaderActivity` adds the menus: contents drawer (cached chapters highlighted,
+reversible, with a long press on an online chapter to discard later cached chapters and rediscover their links), chapter slider,
+a separate slider for pages within the open chapter (tap the page count to enter a number), font size, line spacing, themes with a night toggle, brightness, volume-key
+paging, reload chapter, open the original page.
+While a chapter loads the page shows its heading, a spinner, the step the fetch is at (contacting the site,
+background browser, retry after an ad, looking for the next chapter) and the seconds waited; turning on
+waits until it is there instead of skipping it. A chapter that fails says why in plain words with the
+technical detail underneath, and has Retry and Open in browser on the page itself, so they turn and scroll
+with it and are also there when it is the next chapter showing under the one being read. As long as you
+keep reading, “Automatically retry failed chapters” retries after the configured interval.
+Each web page of a split chapter has its own reader entry and cached text, even when several pages share
+a title. Opening a page saves its continuation address. Optional
+preloading shares the retry interval, which accepts a positive whole number of seconds and defaults to 60.
+The contents drawer shows the seconds remaining beside the last chapter when it is waiting for a preload or retry.
+Enter the number of chapters
+in each direction. The reader requests one at a time and manual turns are immediate. A site's
+error page (HTTP error status, or a "not found / try again / loading" page in the reader's template) is
+never stored as a chapter.
+A book without a contents page ends in a page of its own: turning past the last chapter shows the search for
+the next one there, then the chapter, or "this is the last chapter" / why the search failed with the same two
+buttons. The last chapter of such a book is shown as soon as its text is there, while the app is still finding
+out where the book goes on. Entering reading mode on a chapter that is open in the browser uses that page's
+text without asking the site for it again. "More" has a connection test that
+asks Bing and Google for one page each, to tell a dead network from a dead site.
+When a site puts a "prove that you are human" check in the way, the app does not keep asking: the chapter's
+page says so and its button opens the site's check in a window over the book. Pass it there and the window
+closes by itself, the chapter taken from the page you just saw. Caching a book stops at once on such a check
+or on "too many requests". The fetchers also remember per site what they learned (pages that need the
+rendering engine, sites whose last chapter simply has no next link), so the same lesson is not paid for with
+a request every time.
+The reader keeps the same chapter and character when the font changes, the screen rotates, the display size changes, or a
+multi-window session resizes the page. Reopening the book returns to the page containing that character.
+
+Behind "More" in the reading menu:
+
+- **Tap zones**: the screen is a 3x3 grid, each cell opens the menu, turns back, turns forward or does nothing.
+  Default: left column back, right column forward, centre menu; one tap sets "everything but the centre
+  turns forward".
+- **Fonts**: system, serif, monospace, or any imported TTF/OTF file.
+- **Themes**: five flat colours, one theme for every picture in `app/src/main/assets/paper` (ten now: five
+  seamless paper textures from [ambientCG](https://ambientcg.com), CC0, and five sheets of old paper from
+  papertexture.io; see the `LICENSE.txt` there), and your own: background colour, text colour, one of those
+  papers or a picture. Adding a background to the app is dropping a `.jpg` or `.webp` into that folder: a
+  picture that repeats seamlessly is tiled and takes the theme's colour, any other is shown as one page.
+- **Keyboard**: arrows, PageUp/PageDown, Space and Enter turn pages (in scroll mode the up/down arrows move a
+  few lines); `[` `]` or Ctrl+arrows change chapter; Home, M/F10 (menu), T (contents), N (night), F (search),
+  B (bookmark), S (read aloud), A (auto scroll; Space pauses it), +/- (text size), Esc. The list is under Controls.
+- **Settings** opens the app settings without leaving the book.
+- **Layout**: left/right/top/bottom margins, line, paragraph and letter spacing, first-line indent, justified lines (on by default), bold,
+  header and footer on or off.
+- **Screen**: stays on always, for N minutes after the last touch (default 10), or as the system decides;
+  orientation lock; warm eye-care tint.
+- **Break reminder**: after N minutes of reading the reader locks for M minutes.
+- **Read aloud** with the system text-to-speech engine: the spoken passage is marked and the page follows,
+  speed, pitch, sleep timer, continues into the next chapter and with the screen off.
+- **Filler filter**: author notes, vote begging, thanks to donors, group plugs and lines repeated in every
+  chapter are left out at the start and end of chapters (`sniff/FillerFilter`, can be switched off).
+- **Selection**: long-press selects the word under the finger (keep the finger down and move to take more).
+  The two handles hang under the line, outside the selected text, and are held, not aimed at: the selection
+  follows the handle's corner while a magnifier shows the spot (Android 9+); pull a handle past the other
+  end and they swap; hold it past the last line and the page turns (scrolled text moves on) with the
+  selection growing along. "Expand" grows it to the sentence, then to the paragraph. Then copy, highlight,
+  note, look up, search the whole book for it, share, read aloud from there, replace or hide. Replacements (plain or regular expression, for one
+  book or all) are listed and edited on their own screen, "Text replacements"; they never change the cached text.
+- Bookmarks, search in the cached chapters. Going to a hit folds the search into a small bar in the page's
+  top right corner (previous hit, position, next hit, end); its middle opens the list again as it was left.
+- **Page curl**: a fifth page-turn mode with a folding page, its shadow and the print showing through.
+- **Two pages side by side** when the screen is wide (landscape tablets); can be switched off.
+- **Highlights and notes**: five colours, a note per highlight, a list per book, export as text. Tap a
+  highlight to edit it.
+- **Look up / translate** a selection: web search, any dictionary app that accepts text, or the AI assistant.
+  Words looked up go into a **word list** with their sentence and are reviewed at growing intervals.
+- **Reading statistics**: minutes per day (two weeks), streak, total, time in this book, reading speed and
+  the time the rest of the chapter will take. Also on the shelf menu.
+- **Gestures**: every tap zone, swipe up, swipe down and double tap can open the menu, turn a page, change
+  chapter, open the contents, switch night mode, add a bookmark, start reading aloud, start auto page, search
+  or leave. A drag along the left edge can set the brightness.
+- **Automatic scrolling** in every page mode (More > Auto scroll, the A key, or a tap zone / gesture). Scroll
+  mode moves the text up steadily. The page modes send a line down the page that uncovers the next page behind
+  it (as Legado and Moon+ Reader do), left column first when two are shown; this can be switched to a plain
+  turn when the time is up. While it runs, a tap on the menu zone opens a strip with speed, pause, stop and
+  menu; the volume keys change the speed, Space pauses, a finger on the page holds it. It runs on into the
+  next chapter and stops at the end of the book.
+- **Speed reading**: the chapter flashed piece by piece at a set pace.
+- **Reading ruler**: everything but a movable band of lines is dimmed.
+- **Simplified / traditional Chinese** conversion (character table from OpenCC, Apache-2.0).
+- **Night theme by the clock**, shake to start or pause reading aloud.
+- **Online voice**: reading aloud through a speech service of your choice instead of the system engine (an
+  address with `{{speakText}}`; the simple "httpTTS" addresses made for the Legado reader work).
+- **AI assistant** (off until you enter a service and key; Claude Messages API or an OpenAI-compatible
+  endpoint): chapter summary, "the story so far", questions answered only from what you have read, explaining
+  and translating a selection.
+
+Choose **Import local books** in the shelf menu to select one or more TXT (UTF-8, UTF-16, GBK), EPUB, DOCX or PDF files.
+A single imported book opens immediately. A batch stays on the shelf and reports any skipped or failed files.
+The first PDF in a batch lets you choose the reading mode for the remaining PDFs.
+**Backup and restore** saves the shelf, progress, settings, notes, statistics and word list in one zip.
+You can include cached text and save to a file or a WebDAV folder.
+
+When importing a PDF, choose its original pages or convert it into a text book for the native reader.
+Text mode uses the system PDF text layer where available. On older Android versions and for pages
+without embedded text, OCR builds recognize the rendered pages offline. The Chinese recognizer reads
+horizontal text lines. If conversion finds no text, the original-page option is still available.
+
+Books whose site has no contents page are read in *linked mode*: chapters are chained through their
+"next chapter" links as you read or cache.
+
+Browser settings offer pull to refresh at the top of a page, swiping inward from the left edge to go back,
+and swiping inward from the right edge to go forward when there is forward history. A progress ring follows
+the drag and fills when the action is ready. Release while it is filled to refresh or navigate. Settings
+also offer page-colored controls that follow color changes while the page is visible. Offline pages can be
+bookmarked. Browser history can group consecutive visits to a site, with a tap to inspect the pages in that group.
+
+### Module 4 - bookshelf (`shelf/`, `data/`)
+
+Long-press a book to open its action sheet. Tap a star to rate the book and tap the same star again to
+clear the rating. The icons below the stars include moving the book to a folder and marking it finished.
+The reading status and rating menus above the covers work together with the folder filter. The shelf
+remembers these choices. The small icon beside Sort clears the active filters. Open the folder filter
+and choose **Manage folders** to create, rename or delete them. Deleting a
+folder returns its books to Unfiled and preserves their reading progress.
+
+When you visit a novel’s profile in a regular browser tab, the browser can correct the title, author,
+cover and description of an existing shelf book when it recognises the book by its address or the
+chapter linked by its Start reading button. Visiting a page with a list of chapters leaves the book's
+saved chapter list and reading position intact.
+
+Tap the book discovery button to scan the current page again and open its details. Tap the cover or title
+in that sheet to pick its replacement on the page. The browser marks books already on the shelf with a check.
+Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
+the discovered profile, or the current reading chapter when the book has no known profile.
+
+The shelf menu opens reader bookmarks, reading history and the cache queue. The shelf settings control remembering filters and the cover-opening animation. The cover opens to 100° by default. Readers can also choose a 180° turn or a dissolve. Both hinged animations move the spine in a straight line to the left edge while the cover turns. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
+each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
+Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
+each book closure. Both lists support searching book titles, chapter titles and saved excerpts.
+Filter history to today, the last 7 or 30 days, or an inclusive date range. Tap an entry to return to its chapter and text offset.
+
+`ShelfActivity` is the home screen: cover grid (as many columns as the width holds, three on a phone), search box into the browser, sort orders, pinning,
+optional automatic update checks at most once every 2 hours with "N new" badges, per-book cache /
+clear cache / TXT export / remove. `DownloadService` caches chapters in a foreground service
+in reading order, following next-chapter links beyond the cached tail. Slow mode spaces requests by a user-selected interval. The cache queue shows progress and supports cancellation. PDFs imported in original-page mode retain scans and reopen at the saved page. Chapter text is stored as files,
+everything else in SQLite (`data/Db`).
+With Settings > Bookshelf and startup > "Continue reading on start" (off by default) starting the app opens the book read
+last instead of the shelf; Back from it leads to the shelf as usual. Leaving a book that is not on the shelf asks whether to add it; "Do not ask again" keeps the answer given, and the setting next to it changes it back.
+
+## Custom site rules
+
+Settings > Novel sniffing > Site rules takes a JSON array. Selector syntax is jsoup CSS, optionally followed by
+`@attr` to read an attribute:
+
+```json
+[{
+  "name": "example",
+  "host": "(^|\\.)example\\.com$",
+  "signature": "div#chapter-body",
+  "content": "div#chapter-body",
+  "chapterTitle": "h1.chapter-title",
+  "next": "a.next-chapter", "prev": "a.prev-chapter", "tocLink": "a.back-to-book",
+  "chapterList": "ul.chapters li a",
+  "bookTitle": "h1.book-name", "author": "meta[name=author]@content",
+  "cover": "img.cover@src", "intro": "div.synopsis",
+  "purify": ["Visit example\\.com for more"]
+}]
+```
+
+## Testing aids
+
+- `tools/mock_site/gen.py <dir>` generates a deliberately messy fake novel site (GBK template site with
+  ad overlays and paginated chapters, paginated chapter list, English unnumbered list, JavaScript-rendered
+  book, book without a contents page, a portal home page that must not be detected). Serve it with
+  `python -m http.server 8765 --directory <dir>` and open it from the device.
+- In debug builds the browser menu can mark a site as verified, failed, or non-novel. “Test lists” groups
+  sites by their current mark. Tapping the active mark again clears it. Subdomains share the same mark.
+- In debuggable builds the browser's "Sniff this page" button (magnifier) saves the page DOM to
+  `files/sniff/`. Pull those files into a folder and run the unit tests with `SNIFF_DIR=<folder>`:
+  `RealPagesTest` writes `report.txt` there with what the engine made of each page.
+  To copy one capture, list the filenames with
+  `adb -s DEVICE shell run-as com.rc.novelreader ls files/sniff` and run
+  `python tools/pull_sniff.py DEVICE TIMESTAMP.html`. The tool preserves the URL header and UTF-8 DOM
+  under the Git-ignored `captures/sniff/`, which can be used directly as `SNIFF_DIR`.
+- `VerifiedSitesTest` replays chapter captures offline through the app's `Sniffer.analyze` with
+  `assets/rules.json` and a fresh engine for each input. Run
+  `./gradlew.bat :app:testDebugUnitTest --tests "*VerifiedSitesTest" --offline`.
+  Gradle reports chapter recognition, book title, chapter title, complete text, and navigation
+  separately for each captured HTML or rendered DOM. These tests exercise the matching engine.
+  WebView gestures and live JavaScript navigation run on the device.
+- Git ignores `test-data/verified-sites/`. Its `sites.json` records the original marked URL and
+  manual verdict (`passed` or `failed`). Both groups run the same assertions. Entries marked
+  “Non-novel” on the device are excluded. Each site's `case.json` names the book and the captured pages in reading order. Each page
+  has its source URL, expected chapter title, HTML input files, and a UTF-8 text file containing
+  the expected prose. Review the text against the displayed page, including paragraph order and
+  image-rendered characters. Text comparisons ignore whitespace and retain punctuation.
+  When a chapter requires JavaScript, `requiresRendering` names the initial HTTP capture and
+  `inputs` holds the rendered chapter. If the same URL also returned an error page,
+  `rejectedResponse` records its HTTP status and saved HTML so the test checks that the engine rejects it.
+- Record the forward control's actual destination in `nextPage` for a chapter continuation or
+  `nextChapter` for a different chapter. Store JSON null for an absent destination. Use the
+  destination's chapter heading or the site's contents list to distinguish the two. Consecutive
+  samples must follow that link unless the later sample declares `separateSample: true`. Captures
+  can also check a previous link and consecutive chapter entries from a saved contents page.
+  For a page whose next address appears only after pulling at the bottom, keep `nextChapter` null
+  for the initial DOM and record the observed destination in `afterScroll.nextChapter`.
+  The offline device suite covers this gesture on its local server. To replay a particular live case,
+  install the debug app and instrumentation APK on the test device, then run:
+
+  ```sh
+  adb -s "$DEVICE" push path/to/case.json /data/local/tmp/novel-scroll-case.json
+  adb -s "$DEVICE" shell run-as com.rc.novelreader cp /data/local/tmp/novel-scroll-case.json cache/scroll-case.json
+  adb -s "$DEVICE" shell am instrument -w -e class com.rc.novelreader.net.LiveScrollNavigationTest com.rc.novelreader.test/com.rc.novelreader.testing.SuiteRunner
+  ```
+
+  A checkout without the local corpus skips this suite.
+
+### Inline character images and optional OCR
+
+Inline character images are stored with the book for
+offline reading and are included in backups with chapter text. A chapter already cached by an
+older version can be refreshed in the reader to capture previously missing images.
+
+Choose a build with `./gradlew.bat :app:assembleRelease` and one of these options.
+
+| Gradle option | Inline character handling |
+| --- | --- |
+| `-PchineseOcr=true` | Chinese PP-OCRv5 mobile recognition on ncnn. A high-confidence Han character becomes text. Uncertain predictions get a second reading at a different scale. |
+| `-PofflineOcr=true` | Tesseract4Android 4.9.0 with the simplified Chinese `tessdata_fast` model. Two segmentations must agree. |
+| `-PofflineOcr=false` | Display each original image at text size. |
+
+`gradle.properties` currently selects Tesseract. The Chinese switch takes precedence. Each OCR
+build bundles one engine and its model for first use offline. Both display the original image
+when recognition is uncertain. For a fresh checkout, generate the Git-ignored
+`app/src/chineseOcr/assets/chinese-ocr/recognizer.bin` from the model and conversion command
+in `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt`. The Chinese build includes the model and prebuilt CPU library
+for all four Android ABIs. To rebuild the JNI library from source, unpack the ncnn 20261020
+archive identified in `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt` and pass
+`-PncnnSourceDir=<folder>` with Android NDK 27.0.12077973 and CMake 3.22.1 installed.
+After a JNI change, copy the four stripped Release libraries back to `app/src/chineseOcr/jniLibs/<abi>/`.
+
+The local OCR benchmark uses Android instrumentation on an empty test device. Supply
+the chosen OCR option and `-PglyphBenchmarkDir=<local-folder>` when building the debug and Android test APKs.
+The folder holds the PNGs and a UTF-8 `labels.json` array with `file`, `expected`, and occurrence `count`
+for each distinct image. Set an entry's `expectChineseText` or `expectTesseractText` to true
+to require that engine to keep substituting its verified character. Run `com.rc.novelreader.data.GlyphOcrBenchmark` with the project's test
+runner. The `GlyphBench` log reports raw recognition, accepted substitutions, errors, and elapsed time.
+The Chinese build also has `com.rc.novelreader.data.ChineseGlyphTest` for cached text substitution,
+unknown images and normalization of transparent or dark backgrounds.
+
+## Hijacked navigation
+
+Some sites answer "next chapter" with an advertiser at random: a redirect to another domain, or the ad in the
+link itself. Such answers are never taken as "no more chapters". The reader asks the same address again (up to
+3 times), and at the end of a book that has no chapter list it asks the last page again for its next link. In
+the browser, on recognised novel sites, a tapped link that lands on another site is re-requested.
+
+A "next chapter" button without an address (a script decides where it goes) is pressed in the background page
+and the address it leads to is taken. Readers without any "next" link, which load the next chapter when you
+pull up at the bottom of the page, are followed too: the background page is scrolled to its end with a simulated finger drag and the address it moves
+to becomes the next chapter.
+
+No site is special-cased: built-in rules match page templates by structure only, never by host name.
+
+## Request budget
+
+Novel sites often count requests per IP, so by default the app only requests what you ask for: the page you
+browse, the chapter you turn to, a contents page you refresh. Everything else is a switch under
+Settings > Chapter loading, off by default: automatic shelf update checks, the check for
+new chapters at the last page, and preloading neighbouring chapters. On book pages the browser recognises
+the Start reading button and saves its first chapter address. The reader discovers further chapters as
+it follows the book. A manual contents refresh remains available. Covers reuse images already displayed
+by the browser. Automatic retry is enabled by default while reading. Search suggestions and restoring tabs on start are off by
+default too.
+
+## Not included
+
+Framework WebView exposes only part of the traffic available to browser extensions. WebSocket connections,
+response-header/CSP modification, subresource URL rewriting, and document-start script injection are outside
+this integration. Resource types are inferred from headers and file extensions when WebView omits the destination.
+
+Switching a book between source sites, an LLM-based sniffing engine (the second engine is algorithmic), a
+different voice per character, paragraph comments, MOBI import and automatic sync (the WebDAV backup is by
+hand). In the browser: incognito tabs keep out of history and the tab session but
+share cookies with normal tabs (a WebView limitation), `blob:` downloads, bar codes other than the square ones, page translation,
+bookmark folders and sync are not implemented.
