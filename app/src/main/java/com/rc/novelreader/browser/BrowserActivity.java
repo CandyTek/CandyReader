@@ -883,7 +883,7 @@ public class BrowserActivity extends Activity {
                 Tab t = new Tab(this, false);
                 t.pendingUrl = o.getString("u");
                 t.deferred = defer;
-                t.restoreFromCache = cache && (defer || (load && i == current));
+                t.restoreFromCache = cache;
                 t.title = o.optString("t");
                 if (o.has("desktop")) t.desktopOverride = o.getBoolean("desktop");
                 t.id = o.optLong("id", t.id);

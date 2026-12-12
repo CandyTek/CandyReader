@@ -465,7 +465,11 @@ final class Tab {
     /** Frees the WebView but keeps the tab, which reloads when shown again. */
     void sleep() {
         if (web == null) return;
-        if (!url.isEmpty()) pendingUrl = url;
+        if (!url.isEmpty()) {
+            pendingUrl = url;
+            // Recreating the WebView is not a request to refresh the restored page.
+            restoreFromCache = cacheOnly;
+        }
         destroyWeb();
     }
 
@@ -620,8 +624,17 @@ final class Tab {
         return App.prefs().getBoolean("links_new_tab", false);
     }
 
+    private boolean samePageAnchor(String u, String from) {
+        return from != null && u.contains("#") && Urls.stripFragment(u).equals(Urls.stripFragment(from));
+    }
+
+    // Only a navigation replacing this document may take the restored tab online.
+    private void allowLinkLoad(String u, String from) {
+        if (cacheOnly && !samePageAnchor(u, from)) setCacheOnly(false);
+    }
+
     private boolean openLinkInNewTab(String u, String from) {
-        if (from != null && u.contains("#") && Urls.stripFragment(u).equals(Urls.stripFragment(from))) return false;
+        if (samePageAnchor(u, from)) return false;
         Tab child = a.openLinkInNewTab(this, u);
         if (child == null) return false;
         child.clickSite = clickSite;
@@ -650,10 +663,7 @@ final class Tab {
             // Android 6 has neither a gesture flag nor a redirect flag.
             boolean linkHit = hit != null && (hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE
                     || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE);
-            if (linkHit) {
-                setCacheOnly(false);
-                if (clickSite == null) clickSite = from;
-            }
+            if (linkHit && clickSite == null) clickSite = from;
             if (blockClick(clickSite, u)) return true;
             if (strictNavigation() && (!(linkHit && u.equals(hit.getExtra()))
                     || !((LinkWebView) view).consumeLinkTap(u, true))) return true;
@@ -662,10 +672,10 @@ final class Tab {
                 a.onTabChanged(Tab.this);
                 return true;
             }
-            if (!linksInNewTabs() || !(u.startsWith("http://") || u.startsWith("https://"))) return false;
-            if (hit == null || !(hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE && u.equals(hit.getExtra())
-                    || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)) return false;
-            return openLinkInNewTab(u, from);
+            if (linkHit && (u.equals(hit.getExtra()) || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
+                    && openLinkInNewTab(u, from)) return true;
+            if (linkHit) allowLinkLoad(u, from);
+            return false;
         }
 
         @Override
@@ -695,7 +705,6 @@ final class Tab {
                 return true; // pages never launch other apps on their own
             }
             if (!request.isForMainFrame()) return false;
-            if (gesture) setCacheOnly(false);
             String cur = view.getUrl();
             final String real = hijackedFrom(view, request, u, cur);
             if (real != null) {
@@ -704,7 +713,10 @@ final class Tab {
                 a.onTabChanged(Tab.this);
                 view.post(() -> {
                     if (web != view) return;
-                    if (request.hasGesture() && !request.isRedirect() && openLinkInNewTab(real, cur)) return;
+                    if (request.hasGesture() && !request.isRedirect()) {
+                        if (openLinkInNewTab(real, cur)) return;
+                        allowLinkLoad(real, cur);
+                    }
                     navUrl = real;
                     view.loadUrl(real);
                 });
@@ -726,6 +738,7 @@ final class Tab {
             }
             if (gesture && !request.isRedirect() && "GET".equals(request.getMethod())
                     && openLinkInNewTab(u, cur)) return true;
+            if (gesture && !request.isRedirect()) allowLinkLoad(u, cur);
             applySite(u);
             return false;
         }

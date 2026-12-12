@@ -730,7 +730,7 @@
     <string name="suggest_history">地址栏搜索历史记录</string>
     <string name="restore_deferred">恢复上次页面时等待手动加载</string>
     <string name="restore_cache">使用本地缓存打开上次页面</string>
-    <string name="restore_cache_help">仅使用本地网页缓存。若没有缓存&#xFF0C;点击刷新可联网加载。</string>
+    <string name="restore_cache_help">每个恢复的标签页都只读取本地网页缓存。若没有缓存&#xFF0C;点击刷新可联网加载。</string>
     <string name="load_restored">加载此页面</string>
     <string name="checked_discovery">✓ 已在书架</string>
     <string name="pick_title">点选网页书名 · 取消</string>

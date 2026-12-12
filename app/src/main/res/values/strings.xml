@@ -735,7 +735,7 @@
     <string name="suggest_history">Search history in the address bar</string>
     <string name="restore_deferred">Wait for a tap before loading the restored page</string>
     <string name="restore_cache">Open the restored page from the local cache</string>
-    <string name="restore_cache_help">Uses cached web content only. Reload to access the site if the page is unavailable.</string>
+    <string name="restore_cache_help">Each restored tab uses only the local web cache. If the page is unavailable, tap Refresh to load it online.</string>
     <string name="load_restored">Load this page</string>
     <string name="checked_discovery">✓ On bookshelf</string>
     <string name="pick_title">Tap the book title on the page · Cancel</string>

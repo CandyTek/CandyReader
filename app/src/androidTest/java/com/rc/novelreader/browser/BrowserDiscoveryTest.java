@@ -290,13 +290,64 @@ public class BrowserDiscoveryTest {
         }
     }
 
-    @Test public void automaticCacheRestoreDoesNotFetchOnMissAndAllowsExplicitReload() throws Exception {
-        String url = site.url("/cacheable/?cold");
-        String tabs = new org.json.JSONArray().put(new org.json.JSONObject().put("u", url).put("t","")).toString();
-        App.prefs().edit().putString("tabs_json", tabs).putInt("tabs_current", 0)
+    private void restoreCachedTabs(String... paths) throws Exception {
+        org.json.JSONArray tabs = new org.json.JSONArray();
+        for (String path : paths) tabs.put(new org.json.JSONObject().put("u", site.url(path)));
+        App.prefs().edit().putString("tabs_json", tabs.toString()).putInt("tabs_current", 0)
                 .putBoolean("restore_tabs", true).putBoolean("restore_cache", true).commit();
         browser = Ui.launch(BrowserActivity.class);
         assertTrue(Ui.waitFor(8000, () -> browser.current().web != null && !browser.current().busy()));
+    }
+
+    @Test public void switchingToRestoredBackgroundTabAlsoUsesCacheOnly() throws Exception {
+        restoreCachedTabs("/links/", "/cacheable/?background");
+        Tab second = Ui.get(() -> browser.tabs.get(1));
+        assertNull(Ui.get(() -> second.web));
+        Ui.main(() -> browser.switchTo(second));
+        assertTrue(Ui.waitFor(8000, () -> second.web != null && !second.busy()));
+        assertEquals(0, site.hits("/cacheable/"));
+        Ui.main(() -> browser.findViewById(R.id.btnReload).performClick());
+        assertTrue(Ui.waitFor(8000, () -> site.hits("/cacheable/") == 1 && "Saved locally".equals(second.title)));
+    }
+
+    @Test public void cacheOnlySurvivesWebViewEviction() throws Exception {
+        restoreCachedTabs("/cacheable/?sleeping");
+        Tab first = Ui.get(browser::current);
+        assertEquals(0, site.hits("/cacheable/"));
+        Ui.main(() -> {
+            browser.openTab(null, null, false, false);
+            first.sleep();
+            browser.switchTo(first);
+        });
+        assertTrue(Ui.waitFor(8000, () -> first.web != null && !first.busy()));
+        assertEquals(0, site.hits("/cacheable/"));
+    }
+
+    @Test public void openingLinkInAnotherTabKeepsRestoredPageOffline() throws Exception {
+        open("/cacheable/");
+        assertTrue(Ui.waitFor(8000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
+        Ui.finish(browser);
+        site.resetHits();
+        restoreCachedTabs("/cacheable/");
+        Tab source = Ui.get(browser::current);
+        assertEquals("Saved locally", Ui.get(() -> source.title));
+        assertEquals(0, site.hits("/cacheable/"));
+        js("document.body.innerHTML='<a href=/links/ style=display:block;height:95vh>Open</a>'");
+        App.prefs().edit().putBoolean("links_new_tab", true).commit();
+        try {
+            BrowserScreenTest.tapLink(source, .3f);
+            assertTrue(Ui.waitFor(8000, () -> browser.current() != source && site.hits("/links/") == 1));
+            assertEquals(android.webkit.WebSettings.LOAD_CACHE_ONLY, (int) Ui.get(() -> source.web.getSettings().getCacheMode()));
+        } finally {
+            App.prefs().edit().remove("links_new_tab").commit();
+        }
+        Ui.main(() -> browser.switchTo(source));
+        BrowserScreenTest.tapLink(source, .3f);
+        assertTrue(Ui.waitFor(8000, () -> "Links".equals(source.title)));
+    }
+
+    @Test public void automaticCacheRestoreDoesNotFetchOnMissAndAllowsExplicitReload() throws Exception {
+        restoreCachedTabs("/cacheable/?cold");
         assertEquals(0, site.hits("/cacheable/"));
         Ui.main(() -> browser.findViewById(R.id.btnReload).performClick());
         assertTrue(Ui.waitFor(8000, () -> site.hits("/cacheable/") == 1 && "Saved locally".equals(browser.current().title)));
