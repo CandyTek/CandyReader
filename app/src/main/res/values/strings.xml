@@ -186,9 +186,9 @@
     <string name="chapter_page_range">Enter a page from 1 to %1$d</string>
     <string name="book_opening_style">Book opening animation</string>
     <string-array name="book_opening_names">
-        <item>Cover dissolve</item>
-        <item>Replica · 180°</item>
-        <item>Replica · 100°</item>
+        <item>Zoom and fade cover</item>
+        <item>Full cover turn</item>
+        <item>Quick cover turn</item>
     </string-array>
 
     <!-- download -->
@@ -842,12 +842,12 @@
     <string name="pref_page_privacy_hint">Cookies, site permissions and browsing data</string>
     <string name="pref_page_ad_hint">Blocking rules, pop-ups and site exceptions</string>
     <string name="pref_page_sniff_hint">Reading mode buttons and site rules</string>
-    <string name="pref_page_about_hint">App version and software updates</string>
+    <string name="pref_page_about_hint">Updates, licenses and feedback</string>
     <string name="pick_ad_element">Block ad element</string>
     <string name="pick_smaller">Smaller</string>
     <string name="pick_larger">Larger</string>
     <string name="pick_hide">Hide</string>
-    <string name="pick_element_hint">Tap an element, adjust the highlighted area, then tap Hide.</string>
+    <string name="pick_element_hint">Tap an element. Left and right switch siblings. Up expands the selection, down shrinks it. Tap Hide to finish.</string>
     <string name="pick_element_disabled">To select an ad here, enable “%s” first.</string>
     <string name="pick_element_saved">Element hidden. You can remove the rule in My filters.</string>
     <string name="run_script">Run JavaScript</string>
@@ -870,4 +870,26 @@
     <string name="sh_clear_rating">Clear rating</string>
     <string name="sh_export_txt">Export TXT</string>
     <string name="sh_export_pdf">Save PDF</string>
+    <string name="sh_search_book">Search for this book</string>
+    <string name="sh_book_interval">Preload and retry interval</string>
+    <string name="sh_book_interval_help">Applies only to “%s”. Other books keep their own settings.</string>
+    <string name="sh_use_global">Use global setting</string>
+    <string name="rd_overlay_color">Advanced · Tint picture or texture</string>
+    <string name="rd_overlay_opacity">Tint opacity · %1$d%%</string>
+    <string name="pick_previous">Previous element</string>
+    <string name="pick_next">Next element</string>
+    <string name="restore_deferred_help">Each restored tab waits until you tap Refresh in that tab.</string>
+    <string name="oss_licenses">Open source licenses</string>
+    <string name="project_feedback">Report an issue</string>
+    <string name="project_home">Visit project website</string>
+    <string name="oss_app">Candy Reader · GPL-3.0</string>
+    <string name="oss_jsoup">jsoup 1.17.2 · MIT</string>
+    <string name="oss_apache">ZXing core 3.3.3 · OpenCC · Apache-2.0</string>
+    <string name="oss_filter">Brave adblock-rust · EasyList · uBlock Origin</string>
+    <string name="oss_rust">Rust dependencies and licenses</string>
+    <string name="oss_paper">Paper textures and backgrounds</string>
+    <string name="oss_chinese">PaddleOCR · RapidOCR · ncnn</string>
+    <string name="oss_tesseract">Tesseract4Android · Tesseract OCR</string>
+    <string name="project_issues_label">GitHub Issues</string>
+    <string name="project_home_label">GitHub</string>
 </resources>

@@ -9,26 +9,52 @@
         return node && node !== document.body && node !== document.documentElement
             && document.documentElement.contains(node);
     }
+    function visible(node) {
+        return selectable(node) && node.getClientRects().length && getComputedStyle(node).visibility === 'visible'
+            && /^[A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(node.localName);
+    }
+    function sibling(node, direction) {
+        while ((node = node[direction])) if (visible(node)) return node;
+        return null;
+    }
+    function firstChild(node) {
+        var child = node.firstElementChild;
+        return !child || visible(child) ? child : sibling(child, 'nextElementSibling');
+    }
+    function setPath(hit) {
+        state = window.__candyElementPicker = { path: [], index: 0 };
+        while (selectable(hit) && state.path.length < 64) {
+            if (visible(hit)) state.path.push(hit);
+            hit = hit.parentElement;
+        }
+    }
     if (action === 'pick') {
         var viewport = window.visualViewport;
         // Touch coordinates are relative to the visible portion after pinch zoom and pan.
         var px = viewport ? viewport.offsetLeft + x * viewport.width : x * innerWidth;
         var py = viewport ? viewport.offsetTop + y * viewport.height : y * innerHeight;
-        var hit = document.elementFromPoint(px, py);
-        state = window.__candyElementPicker = { path: [], index: 0 };
-        while (selectable(hit) && state.path.length < 64) {
-            // A display:contents wrapper has no box to highlight. Some XML tags cannot
-            // be expressed in the deliberately restricted selector grammar either.
-            if (hit.getClientRects().length && /^[A-Za-z_][A-Za-z0-9_-]{0,79}$/.test(hit.localName))
-                state.path.push(hit);
-            hit = hit.parentElement;
-        }
+        setPath(document.elementFromPoint(px, py));
     }
     if (!state) return null;
     if (action === 'larger' && state.index + 1 < state.path.length) state.index++;
-    if (action === 'smaller' && state.index > 0) state.index--;
+    if (action === 'smaller') {
+        if (state.index > 0) state.index--;
+        else if (selectable(state.path[0])) {
+            // A sibling chosen with an arrow has no previously tapped descendant.
+            var child = firstChild(state.path[0]);
+            if (child) setPath(child);
+        }
+    }
     var target = state.path[state.index];
     if (!selectable(target)) return null;
+    if (action === 'previous' || action === 'next') {
+        var adjacent = sibling(target, action + 'ElementSibling');
+        if (adjacent) {
+            setPath(adjacent);
+            target = adjacent;
+            target.scrollIntoView({block: 'nearest', inline: 'nearest'});
+        }
+    }
 
     // Anchor to a named element where possible. Use sibling position only to resolve ambiguity.
     var ident = /^[A-Za-z_][A-Za-z0-9_-]{0,79}$/;
@@ -82,5 +108,6 @@
             old.forEach(function (v) { style.setProperty(v[0], v[1], v[2]); });
         }};
     }
-    return [selector, state.index > 0, state.index + 1 < state.path.length];
+    return [selector, state.index > 0 || !!firstChild(target), state.index + 1 < state.path.length,
+        !!sibling(target, 'previousElementSibling'), !!sibling(target, 'nextElementSibling')];
 })

@@ -154,6 +154,11 @@ public class BrowserActivity extends Activity {
         Intent i = new Intent(c, BrowserActivity.class);
         i.putExtra(EXTRA_QUERY, queryOrUrl);
         c.startActivity(i);
+        if (c instanceof ShelfActivity) ((ShelfActivity) c).enterBrowser();
+    }
+
+    public static void search(Context c, String words) {
+        open(c, SearchEngines.queryUrl(SearchEngines.current().url, words));
     }
 
     // ------------------------------------------------------------------ per-site JavaScript switch
@@ -393,10 +398,6 @@ public class BrowserActivity extends Activity {
             for (Tab t : tabs) {
                 if (!t.incognito && !t.address().isEmpty() && Urls.tabKey(t.address()).equals(key)) {
                     if (t != cur) switchTo(t);
-                    if (t.deferred) {
-                        t.restoreFromCache = false;
-                        t.reload();
-                    }
                     return;
                 }
             }
@@ -522,7 +523,15 @@ public class BrowserActivity extends Activity {
         t.lastActive = ++visitOrder;
         schedulePageColor();
         if (t.web != null) t.web.onResume();
-        // keep memory bounded: the least recently used tabs lose their WebView and reload on return
+        if (urlBox.hasFocus()) blurUrl();
+        starUrl = null;
+        refreshUi();
+        // which tab is in front is part of what is restored
+        saveTabsSoon();
+    }
+
+    // A deferred tab first creates its WebView on refresh, after switchTo has finished.
+    void trimWebViews() {
         while (true) {
             Tab oldest = null;
             int live = 0;
@@ -534,11 +543,6 @@ public class BrowserActivity extends Activity {
             if (live <= MAX_LIVE || oldest == null) break;
             oldest.sleep();
         }
-        if (urlBox.hasFocus()) blurUrl();
-        starUrl = null;
-        refreshUi();
-        // which tab is in front is part of what is restored
-        saveTabsSoon();
     }
 
     // ------------------------------------------------------------------ swiping between tabs
@@ -859,10 +863,15 @@ public class BrowserActivity extends Activity {
             JSONArray arr = new JSONArray(App.prefs().getString("tabs_json", "[]"));
             int current = App.prefs().getInt("tabs_current", -1);
             Tab show = null;
+            boolean restore = App.prefs().getBoolean("restore_tabs", false);
+            boolean defer = restore && App.prefs().getBoolean("restore_deferred", false);
+            boolean cache = restore && App.prefs().getBoolean("restore_cache", false);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 Tab t = new Tab(this, false);
                 t.pendingUrl = o.getString("u");
+                t.deferred = defer;
+                t.restoreFromCache = cache && (defer || (load && i == current));
                 t.title = o.optString("t");
                 if (o.has("desktop")) t.desktopOverride = o.getBoolean("desktop");
                 t.id = o.optLong("id", t.id);
@@ -872,12 +881,7 @@ public class BrowserActivity extends Activity {
                 tabs.add(t);
                 if (i == current) show = t;
             }
-            if (load && show != null) {
-                boolean restore = App.prefs().getBoolean("restore_tabs", false);
-                show.deferred = restore && App.prefs().getBoolean("restore_deferred", false);
-                show.restoreFromCache = restore && App.prefs().getBoolean("restore_cache", false);
-                switchTo(show);
-            }
+            if (load && show != null) switchTo(show);
         } catch (Exception ignored) {
         }
         TabThumbs.prune(ids);
@@ -920,6 +924,7 @@ public class BrowserActivity extends Activity {
         if (cur.web != null && cur.web.canGoBack()) {
             cur.web.goBack();
         } else if (!cur.isHome()) {
+            cur.rememberForward();
             goHome();
         } else if (tabs.size() > 1) {
             Tab previous = null;
@@ -933,7 +938,10 @@ public class BrowserActivity extends Activity {
     }
 
     private void goForward() {
-        if (cur.web != null && cur.web.canGoForward()) cur.web.goForward();
+        if (cur.isHome() && cur.canGoForward()) {
+            cur.forwardFromHome();
+            refreshUi();
+        } else if (cur.web != null && cur.web.canGoForward()) cur.web.goForward();
     }
 
     private void goHome() {
@@ -953,6 +961,7 @@ public class BrowserActivity extends Activity {
     private void toShelf() {
         // moved to the front, not "clear top": the shelf is usually underneath, and clearing would destroy this browser
         startActivity(new Intent(this, ShelfActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        overridePendingTransition(R.anim.enter_left, R.anim.exit_right);
     }
 
     /** Carries out one of the {@link BarActions}. @return false for "none", so the press ends as a tap */
@@ -1150,7 +1159,7 @@ public class BrowserActivity extends Activity {
                 : isHome ? R.drawable.ic_qr : R.drawable.ic_refresh);
         btnReload.setContentDescription(getString(editing ? R.string.search : cur.busy() ? R.string.stop
                 : isHome ? R.string.scan_qr : R.string.refresh));
-        btnForward.setAlpha(cur.web != null && cur.web.canGoForward() ? 1f : 0.3f);
+        btnForward.setAlpha(cur.canGoForward() ? 1f : 0.3f);
         tabCount.setText(String.valueOf(tabs.size()));
 
         int n = cur.blocked;

@@ -64,6 +64,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
     }
 
     public static class Prefs extends PreferenceFragment {
+        private static final String PROJECT = "https://github.com/CandyTek/CandyReader";
         private static final java.util.concurrent.ExecutorService FILTER_CHANGES =
                 java.util.concurrent.Executors.newSingleThreadExecutor();
         @Override
@@ -120,6 +121,9 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 case "ad_sites_off": adRulesDialog(false); break;
                 case "marked_ad_pages": adRulesDialog(true); break;
                 case "check_update": com.rc.novelreader.shelf.Updater.check(getActivity(), true); break;
+                case "licenses": Licenses.show(getActivity()); break;
+                case "feedback": BrowserActivity.open(getActivity(), PROJECT + "/issues"); break;
+                case "project_home": BrowserActivity.open(getActivity(), PROJECT); break;
                 case "about":
                     new AlertDialog.Builder(getActivity()).setMessage(getString(R.string.about_text,
                             getString(R.string.app_name), com.rc.novelreader.BuildConfig.VERSION_NAME))

@@ -272,6 +272,7 @@ final class Tab {
         web.setWebChromeClient(new Chrome());
         web.setDownloadListener((u, ua, disposition, mime, length) -> a.onDownload(this, u, ua, disposition, mime, length));
         web.setOnLongClickListener(v -> a.onLongPress(this));
+        a.trimWebViews();
         return web;
     }
 
@@ -366,7 +367,52 @@ final class Tab {
         if (web.getSettings().getJavaScriptEnabled() != js) web.getSettings().setJavaScriptEnabled(js);
     }
 
+    // Home is native, outside WebView history. Keep the forward list in memory only
+    // so going back to Home still stops scripts and releases the WebView.
+    private String forwardUrl;
+    private android.os.Bundle forwardHistory;
+    private boolean forwardDeferred, forwardCache;
+
+    boolean canGoForward() {
+        return isHome() ? forwardUrl != null : web != null && web.canGoForward();
+    }
+
+    void rememberForward() {
+        forwardUrl = address();
+        forwardDeferred = deferred;
+        forwardCache = cacheOnly || restoreFromCache;
+        forwardHistory = null;
+        if (web != null && !busy()) {
+            android.os.Bundle state = new android.os.Bundle();
+            if (web.saveState(state) != null) forwardHistory = state;
+        }
+    }
+
+    void forwardFromHome() {
+        pendingUrl = forwardUrl;
+        deferred = forwardDeferred;
+        restoreFromCache = forwardCache;
+        android.os.Bundle history = forwardHistory;
+        forwardUrl = null;
+        forwardHistory = null;
+        if (deferred) return;
+        if (history != null) {
+            view();
+            setCacheOnly(restoreFromCache);
+            if (web.restoreState(history) != null) {
+                url = pendingUrl;
+                pendingUrl = null;
+                restoreFromCache = false;
+                begin();
+                return;
+            }
+        }
+        load(pendingUrl);
+    }
+
     void load(String u) {
+        forwardUrl = null;
+        forwardHistory = null;
         clickSite = null;
         readingDestination = null;
         boolean cachedRestore = restoreFromCache && u.equals(pendingUrl);
@@ -482,6 +528,7 @@ final class Tab {
         if (web == null) return;
         if (web.getParent() != null) ((ViewGroup) web.getParent()).removeView(web);
         web.stopLoading();
+        web.setWebViewClient(null);
         web.setWebChromeClient(null);
         web.destroy();
         web = null;

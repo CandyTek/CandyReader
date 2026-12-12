@@ -176,6 +176,8 @@ final class ReaderSheets {
     void more() {
         final List<String> labels = new ArrayList<>();
         final List<Runnable> acts = new ArrayList<>();
+        labels.add(a.getString(R.string.book_info));
+        acts.add(() -> com.rc.novelreader.shelf.BookSheet.show(a, a.book.id));
         if (!a.book.local()) {
             labels.add(a.getString(R.string.cache));
             acts.add(a::cacheMenu);
@@ -716,6 +718,46 @@ final class ReaderSheets {
         col.addView(r1);
         col.addView(r2);
         note(col, R.string.rd_theme_note);
+        TextView tint = chip(a.getString(R.string.rd_overlay_color));
+        tint.setMinHeight(App.dp(40));
+        col.addView(tint);
+        TextView opacity = new TextView(a);
+        col.addView(opacity);
+        SeekBar strength = new SeekBar(a);
+        strength.setMax(100);
+        strength.setProgress(Math.round(Color.alpha(t.overlay) * 100f / 255));
+        col.addView(strength);
+        GradientDrawable sample = new GradientDrawable();
+        sample.setShape(GradientDrawable.OVAL);
+        sample.setSize(App.dp(18), App.dp(18));
+        sample.setStroke(App.dp(1), 0xffeeeeee);
+        tint.setCompoundDrawablesRelativeWithIntrinsicBounds(sample, null, null, null);
+        tint.setCompoundDrawablePadding(App.dp(6));
+        Runnable updateTint = () -> {
+            sample.setColor(t.overlay | 0xff000000);
+            boolean enabled = !t.paper.isEmpty() || !t.image.isEmpty();
+            tint.setEnabled(enabled);
+            tint.setAlpha(enabled ? 1f : 0.5f);
+            strength.setEnabled(enabled);
+            opacity.setText(a.getString(R.string.rd_overlay_opacity, strength.getProgress()));
+            strength.setContentDescription(opacity.getText());
+            if (preview.getBackground() instanceof BitmapDrawable) {
+                preview.getBackground().setColorFilter(t.overlay, android.graphics.PorterDuff.Mode.SRC_OVER);
+            }
+        };
+        tint.setOnClickListener(v -> color(R.string.rd_overlay_color, t.overlay, c -> {
+            t.overlay = (t.overlay & 0xff000000) | (c & 0xffffff);
+            if (strength.getProgress() == 0) strength.setProgress(30);
+            updateTint.run();
+        }));
+        strength.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                t.overlay = (Math.round(progress * 255f / 100) << 24) | (t.overlay & 0xffffff);
+                updateTint.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
         final Runnable show = () -> {
             preview.setTextColor(t.fg);
             final Backgrounds.Paper paper = Backgrounds.paper(t.paper);
@@ -732,18 +774,10 @@ final class ReaderSheets {
             }
             if (b != null) {
                 // no size of its own: a background's size is the least its view may be, and a tile is large
-                BitmapDrawable d = !t.image.isEmpty() ? new BitmapDrawable(a.getResources(), b)
-                        : new BitmapDrawable(a.getResources(), b) {
-                            @Override
-                            public int getIntrinsicWidth() {
-                                return -1;
-                            }
-
-                            @Override
-                            public int getIntrinsicHeight() {
-                                return -1;
-                            }
-                        };
+                BitmapDrawable d = new BitmapDrawable(a.getResources(), b) {
+                    @Override public int getIntrinsicWidth() { return -1; }
+                    @Override public int getIntrinsicHeight() { return -1; }
+                };
                 if (Backgrounds.tiled(t)) {
                     // the tile is made for one density; saying so lets the drawable scale it as the page does
                     b.setDensity(Math.round(Backgrounds.TILE_DENSITY * 160));
@@ -752,6 +786,7 @@ final class ReaderSheets {
                 }
                 preview.setBackground(d);
             } else preview.setBackgroundColor(t.bg);
+            updateTint.run();
         };
         bgBtn.setOnClickListener(v -> color(R.string.rd_bg_color, t.bg, c -> {
             t.bg = c;

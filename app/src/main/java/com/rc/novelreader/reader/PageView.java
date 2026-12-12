@@ -154,6 +154,9 @@ public class PageView extends View {
     private final RectF spinBox = new RectF();
     private boolean showPercent = true;
     private int battery = -1;
+    private boolean charging;
+    private final Path bolt = new Path();
+    private int backgroundOverlay;
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.US);
     private final GradientDrawable shadow = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
             new int[]{0x50000000, 0x00000000});
@@ -289,7 +292,8 @@ public class PageView extends View {
         relayout(false);
     }
 
-    public void setBattery(int pct) {
+    public void setBattery(int pct, boolean charging) {
+        this.charging = charging;
         battery = pct;
         invalidate();
     }
@@ -299,6 +303,7 @@ public class PageView extends View {
         prepareReflow();
         mode = ReaderPrefs.mode;
         bg = ReaderPrefs.bg();
+        backgroundOverlay = ReaderPrefs.theme().overlay;
         fg = ReaderPrefs.fg();
         lineMult = ReaderPrefs.linePct / 100f;
         paraMult = ReaderPrefs.paraPct / 100f;
@@ -918,6 +923,14 @@ public class PageView extends View {
         c.drawRect(0, 0, w, h, fill);
         Bitmap b = bgBitmap;
         if (b == null || b.isRecycled()) return;
+        drawPaper(c, b, w, h);
+        if ((backgroundOverlay >>> 24) != 0) {
+            fill.setColor(backgroundOverlay);
+            c.drawRect(0, 0, w, h, fill);
+        }
+    }
+
+    private void drawPaper(Canvas c, Bitmap b, int w, int h) {
         if (bgPaint.getShader() != null) {
             c.drawRect(0, 0, w, h, bgPaint);
             return;
@@ -982,7 +995,21 @@ public class PageView extends View {
         if (!footer) return;
         String left = clock.format(new Date());
         if (battery >= 0) left = battery + "%  " + left;
-        c.drawText(left, marginL, footerY, infoPaint);
+        float leftX = marginL;
+        if (charging && battery >= 0) {
+            float u = infoPaint.getTextSize() / 12f;
+            bolt.rewind();
+            bolt.moveTo(leftX + 5 * u, footerY - 11 * u);
+            bolt.lineTo(leftX, footerY - 4 * u);
+            bolt.lineTo(leftX + 3 * u, footerY - 4 * u);
+            bolt.lineTo(leftX + 2 * u, footerY + u);
+            bolt.lineTo(leftX + 8 * u, footerY - 6 * u);
+            bolt.lineTo(leftX + 4 * u, footerY - 6 * u);
+            bolt.close();
+            c.drawPath(bolt, infoPaint);
+            leftX += 10 * u;
+        }
+        c.drawText(left, leftX, footerY, infoPaint);
         int count = host == null ? 0 : host.chapterCount();
         String right = pageInfo;
         if (count > 0 && showPercent) {

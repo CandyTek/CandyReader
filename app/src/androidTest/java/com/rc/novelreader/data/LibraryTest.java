@@ -44,6 +44,26 @@ public class LibraryTest {
         return b;
     }
 
+    @Test public void readerIntervalBelongsToOneBookUntilResetOrDeletion() throws Exception {
+        Book book = open("/b/");
+        android.content.SharedPreferences prefs = com.rc.novelreader.App.prefs();
+        String old = prefs.getString("reader_interval", null);
+        try {
+            prefs.edit().putString("reader_interval", "45").apply();
+            Library.setReaderInterval(book.id, 17);
+            prefs.edit().putString("reader_interval", "25").apply();
+            assertEquals(17, Library.readerInterval(book.id));
+            assertEquals(25, Library.readerInterval(book.id + 1));
+            Library.setReaderInterval(book.id, 0);
+            assertEquals(25, Library.readerInterval(book.id));
+            Library.setReaderInterval(book.id, 12);
+            Library.deleteBook(book.id);
+            assertEquals(25, Library.readerInterval(book.id));
+        } finally {
+            prefs.edit().putString("reader_interval", old).apply();
+        }
+    }
+
     @Test public void slowCacheSpacesRequestsAndStopsAtTheRequestedCount() throws Exception {
         Book book = open("/b/");
         site.resetHits();

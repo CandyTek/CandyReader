@@ -115,6 +115,45 @@ public class BrowserDiscoveryTest {
         assertEquals(1, site.hits("/covers/jacket.png"));
     }
 
+    @Test public void homeBackPreservesForwardChainUntilNewNavigation() {
+        open("/links/");
+        assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title) && !browser.current().busy()));
+        Ui.main(() -> browser.current().load(site.url("/cacheable/")));
+        assertTrue(Ui.waitFor(8000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
+        Ui.main(() -> browser.findViewById(R.id.btnBack).performClick());
+        assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title) && !browser.current().busy()));
+        Ui.main(() -> browser.findViewById(R.id.btnBack).performClick());
+        assertTrue(Ui.get(() -> browser.current().isHome() && browser.findViewById(R.id.btnForward).getAlpha() == 1f));
+        Ui.main(() -> browser.findViewById(R.id.btnForward).performClick());
+        assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title) && browser.current().canGoForward()));
+        Ui.main(() -> browser.findViewById(R.id.btnForward).performClick());
+        assertTrue(Ui.waitFor(8000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
+        Ui.main(() -> browser.findViewById(R.id.btnHome).performClick());
+        assertFalse(Ui.get(() -> browser.current().canGoForward()));
+    }
+
+    @Test public void everyRestoredTabWaitsForItsOwnRefresh() {
+        open("/links/");
+        assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title)));
+        Ui.main(() -> browser.openTab(site.url("/b/"), null, false, true));
+        Ui.finish(browser);
+        site.resetHits();
+        App.prefs().edit().putBoolean("restore_tabs", true).putBoolean("restore_deferred", true).commit();
+        browser = Ui.launch(BrowserActivity.class);
+        Tab first = Ui.get(browser::current);
+        Tab second = Ui.get(() -> browser.tabs.get(browser.tabs.size() - 1));
+        Ui.main(() -> browser.switchTo(second));
+        assertTrue(Ui.get(() -> first != second && second.deferred && second.web == null && first.web == null));
+        assertEquals(0, site.hits("/b/"));
+        Ui.main(() -> browser.findViewById(R.id.btnReload).performClick());
+        assertTrue(Ui.waitFor(8000, () -> site.hits("/b/") == 1 && !second.busy()));
+        Ui.main(() -> browser.switchTo(first));
+        assertTrue(Ui.get(() -> first.deferred && first.web == null && !second.deferred));
+        assertEquals(0, site.hits("/links/"));
+        Ui.main(() -> browser.findViewById(R.id.loadRestored).performClick());
+        assertTrue(Ui.waitFor(8000, () -> site.hits("/links/") == 1));
+    }
+
     @Test public void restoredTabWaitsThenReadsOnlyItsHttpCache() {
         open("/cacheable/");
         assertTrue(Ui.waitFor(10000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));

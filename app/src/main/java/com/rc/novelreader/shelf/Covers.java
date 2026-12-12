@@ -46,29 +46,32 @@ public final class Covers {
     private static final class Binding {
         final String url, title;
 
-        Binding(Book book) {
-            url = book.cover;
-            title = book.title;
+        Binding(String url, String title) {
+            this.url = url;
+            this.title = title;
         }
     }
 
     public static void load(final ImageView view, final Book b) {
-        final String url = b.cover;
+        load(view, b.cover, b.title);
+    }
+
+    public static void load(ImageView view, String url, String title) {
         Binding old = (Binding) view.getTag();
-        if (old != null && old.url.equals(url) && old.title.equals(b.title)) {
+        if (old != null && old.url.equals(url) && old.title.equals(title)) {
             Bitmap cached = MEM.get(url);
             if (cached != null) view.setImageBitmap(cached);
             return;
         }
         waiting.remove(view);
-        Binding binding = new Binding(b);
+        Binding binding = new Binding(url, title);
         view.setTag(binding);
         Bitmap hit = url.isEmpty() ? null : MEM.get(url);
         if (hit != null) {
             view.setImageBitmap(hit);
             return;
         }
-        view.setImageDrawable(new TitleCover(b.title));
+        view.setImageDrawable(new TitleCover(title));
         if (!url.isEmpty()) {
             waiting.put(view, binding);
             loadWaiting();

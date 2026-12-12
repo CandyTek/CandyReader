@@ -59,6 +59,11 @@ public class ReadingPlacesTest {
         }
     }
 
+    private void checkCover(ListView list) {
+        assertTrue(Ui.waitFor(3000, () -> list.getChildCount() > 0 &&
+                ((android.widget.ImageView) list.getChildAt(0).findViewById(R.id.placeCover)).getDrawable() != null));
+    }
+
     private int markCount() {
         try (Cursor c = ReadingPlaces.list(false, 0)) { return c.getCount(); }
     }
@@ -113,6 +118,7 @@ public class ReadingPlacesTest {
                 SearchView search = marks.findViewById(R.id.placeSearch);
                 ListView bookmarks = marks.findViewById(android.R.id.list);
                 assertTrue(Ui.waitFor(3000, () -> bookmarks.getCount() == 1));
+                checkCover(bookmarks);
                 Ui.main(() -> search.setQuery("no such excerpt", false));
                 assertTrue(Ui.waitFor(3000, () -> bookmarks.getCount() == 0));
                 Ui.main(() -> search.setQuery("PASSAGE", false));
@@ -140,6 +146,7 @@ public class ReadingPlacesTest {
                 history = Ui.launch(ReadingHistoryActivity.class);
                 final ReadingHistoryActivity records = history;
                 assertTrue(Ui.waitFor(3000, () -> ((ListView) records.findViewById(android.R.id.list)).getCount() == 1));
+                checkCover(records.findViewById(android.R.id.list));
                 try (Cursor c = ReadingPlaces.list(true, id)) {
                     assertTrue(c.moveToFirst());
                     assertEquals(93, c.getInt(c.getColumnIndexOrThrow("offset")));

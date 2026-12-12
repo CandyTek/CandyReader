@@ -852,10 +852,27 @@ public final class Library {
                 new Object[]{chapter.id, offset, System.currentTimeMillis(), chapter.bookId, chapter.id});
     }
 
+    public static int readerInterval(long bookId) {
+        int override = App.prefs().getInt("reader_interval_" + bookId, 0);
+        if (override > 0) return override;
+        try {
+            int global = Integer.parseInt(App.prefs().getString("reader_interval", "60"));
+            if (global > 0) return global;
+        } catch (NumberFormatException ignored) {}
+        return 60;
+    }
+
+    public static void setReaderInterval(long bookId, int seconds) {
+        String key = "reader_interval_" + bookId;
+        if (seconds > 0) App.prefs().edit().putInt(key, seconds).apply();
+        else App.prefs().edit().remove(key).apply();
+    }
+
     public static void deleteBook(long bookId) {
         SQLiteDatabase db = Db.get();
         db.delete("chapters", "bookId=?", new String[]{String.valueOf(bookId)});
         db.delete("books", "id=?", new String[]{String.valueOf(bookId)});
+        setReaderInterval(bookId, 0);
         deleteDir(dir(bookId));
         Events.post(Events.SHELF, bookId);
     }

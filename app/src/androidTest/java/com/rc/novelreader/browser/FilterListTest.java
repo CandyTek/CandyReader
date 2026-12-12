@@ -32,7 +32,12 @@ public class FilterListTest {
                 tapBanner(browser);
                 tapButton(browser, com.rc.novelreader.R.string.pick_larger);
                 assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').getAnimations().length===1"));
+                tapButton(browser, com.rc.novelreader.R.string.pick_next);
+                assertTrue(visibleResult(browser, "document.getElementById('keep').getAnimations().length===1"));
+                tapButton(browser, com.rc.novelreader.R.string.pick_previous);
+                assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').getAnimations().length===1"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_smaller);
+                assertTrue(visibleResult(browser, "document.querySelector('#pickerFixture a').getAnimations().length===1"));
                 Ui.main(browser::onBackPressed);
                 assertEquals(previous, AdFilterLists.custom());
                 assertTrue(visibleResult(browser, "document.getAnimations().length===0"));
@@ -193,7 +198,8 @@ public class FilterListTest {
     private void tapButton(BrowserActivity browser, int label) {
         assertTrue(browser.getString(label), Ui.waitFor(4000, () -> {
             java.util.ArrayList<View> views = new java.util.ArrayList<>();
-            browser.getWindow().getDecorView().findViewsWithText(views, browser.getString(label), View.FIND_VIEWS_WITH_TEXT);
+            browser.getWindow().getDecorView().findViewsWithText(views, browser.getString(label),
+                    View.FIND_VIEWS_WITH_TEXT | View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
             for (View view : views) if (view instanceof android.widget.Button && view.isShown() && view.isEnabled())
                 return view.performClick();
             return false;

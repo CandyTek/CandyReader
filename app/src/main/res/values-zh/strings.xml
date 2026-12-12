@@ -183,9 +183,9 @@
     <string name="chapter_page_range">请输入 1 到 %1$d 之间的页码</string>
     <string name="book_opening_style">开书动画样式</string>
     <string-array name="book_opening_names">
-        <item>封面渐隐</item>
-        <item>复刻开书 · 180°</item>
-        <item>复刻开书 · 100°</item>
+        <item>封面放大淡出</item>
+        <item>完整翻开封面</item>
+        <item>快速翻开封面</item>
     </string-array>
 
     <string name="channel_download">章节缓存</string>
@@ -836,12 +836,12 @@
     <string name="pref_page_privacy_hint">Cookie、网站权限和浏览数据</string>
     <string name="pref_page_ad_hint">拦截规则、弹窗和网站例外</string>
     <string name="pref_page_sniff_hint">阅读模式按钮和网站规则</string>
-    <string name="pref_page_about_hint">应用版本和软件更新</string>
+    <string name="pref_page_about_hint">版本更新、开源许可与问题反馈</string>
     <string name="pick_ad_element">标记广告元素</string>
     <string name="pick_smaller">缩小</string>
     <string name="pick_larger">扩大</string>
     <string name="pick_hide">隐藏</string>
-    <string name="pick_element_hint">点选广告，调整高亮范围，然后点“隐藏”。</string>
+    <string name="pick_element_hint">点选广告后&#xFF0C;左右切换同级元素&#xFF0C;向上扩大、向下缩小&#xFF0C;最后点“隐藏”。</string>
     <string name="pick_element_disabled">要在此页标记广告&#xFF0C;请先开启“%s”。</string>
     <string name="pick_element_saved">元素已隐藏，可在“我的过滤规则”中删除这条规则。</string>
     <string name="run_script">运行 JS 脚本</string>
@@ -864,4 +864,26 @@
     <string name="sh_clear_rating">清除评分</string>
     <string name="sh_export_txt">导出 TXT</string>
     <string name="sh_export_pdf">保存 PDF</string>
+    <string name="sh_search_book">搜索该书</string>
+    <string name="sh_book_interval">预加载和重试间隔</string>
+    <string name="sh_book_interval_help">只对《%s》生效。保存后不再跟随全局间隔。</string>
+    <string name="sh_use_global">跟随全局设置</string>
+    <string name="rd_overlay_color">高级设置 · 选择图片或纹理的叠加色</string>
+    <string name="rd_overlay_opacity">叠加色不透明度 · %1$d%%</string>
+    <string name="pick_previous">上一个元素</string>
+    <string name="pick_next">下一个元素</string>
+    <string name="restore_deferred_help">每个恢复的标签页都要单独点击刷新才会加载。</string>
+    <string name="oss_licenses">开源许可</string>
+    <string name="project_feedback">反馈问题</string>
+    <string name="project_home">前往官网</string>
+    <string name="oss_app">糖果阅读 · GPL-3.0</string>
+    <string name="oss_jsoup">jsoup 1.17.2 · MIT</string>
+    <string name="oss_apache">ZXing core 3.3.3 · OpenCC · Apache-2.0</string>
+    <string name="oss_filter">Brave adblock-rust · EasyList · uBlock Origin</string>
+    <string name="oss_rust">Rust 依赖及许可</string>
+    <string name="oss_paper">纸张纹理与背景图来源</string>
+    <string name="oss_chinese">PaddleOCR · RapidOCR · ncnn</string>
+    <string name="oss_tesseract">Tesseract4Android · Tesseract OCR</string>
+    <string name="project_issues_label">GitHub Issues</string>
+    <string name="project_home_label">GitHub</string>
 </resources>

@@ -18,7 +18,7 @@ final class AdElementPicker extends PageElementPicker {
     private static final Pattern SEGMENT = Pattern.compile("(?:#" + NAME + "|" + NAME
             + "(?:\\." + NAME + "){0,6}(?::nth-of-type\\([1-9][0-9]{0,8}\\))?)");
     private final String script, host;
-    private final Button smaller, larger, hide;
+    private final Button smaller, larger, previous, next, hide;
     private int revision;
     private String selected;
 
@@ -27,16 +27,41 @@ final class AdElementPicker extends PageElementPicker {
         this.script = script;
         host = Urls.host(tab.url);
         button(R.string.cancel, () -> close(false));
-        smaller = button(R.string.pick_smaller, () -> select("smaller", 0, 0));
-        larger = button(R.string.pick_larger, () -> select("larger", 0, 0));
+        previous = arrow(R.string.pick_previous, 180, "previous");
+        larger = arrow(R.string.pick_larger, 270, "larger");
+        smaller = arrow(R.string.pick_smaller, 90, "smaller");
+        next = arrow(R.string.pick_next, 0, "next");
         hide = button(R.string.pick_hide, () -> select("confirm", 0, 0));
-        buttons(false, false, false);
+        buttons(false, false, false, false, false);
         App.toast(activity.getString(R.string.pick_element_hint));
     }
 
-    private void buttons(boolean down, boolean up, boolean ready) {
+    private Button arrow(int label, int degrees, String action) {
+        Button b = button(label, () -> select(action, 0, 0));
+        b.setContentDescription(b.getText());
+        b.setText(null);
+        b.setPadding(0, 0, 0, 0);
+        android.graphics.drawable.Drawable icon = activity.getDrawable(R.drawable.ic_forward).mutate();
+        icon.setTintList(b.getTextColors());
+        android.graphics.drawable.RotateDrawable rotated = new android.graphics.drawable.RotateDrawable();
+        rotated.setDrawable(icon);
+        rotated.setPivotXRelative(true);
+        rotated.setPivotYRelative(true);
+        rotated.setPivotX(0.5f);
+        rotated.setPivotY(0.5f);
+        rotated.setFromDegrees(0);
+        rotated.setToDegrees(degrees);
+        rotated.setLevel(10000);
+        b.setForeground(rotated);
+        b.setForegroundGravity(android.view.Gravity.CENTER);
+        return b;
+    }
+
+    private void buttons(boolean down, boolean up, boolean left, boolean right, boolean ready) {
         smaller.setEnabled(down);
         larger.setEnabled(up);
+        previous.setEnabled(left);
+        next.setEnabled(right);
         hide.setEnabled(ready);
     }
 
@@ -45,7 +70,7 @@ final class AdElementPicker extends PageElementPicker {
     private void select(String action, float x, float y) {
         if (!valid()) return;
         int request = ++revision;
-        buttons(false, false, false);
+        buttons(false, false, false, false, false);
         web.evaluateJavascript(script + "('" + action + "'," + x + "," + y + ")", raw -> {
             if (!valid() || revision != request) return;
             try {
@@ -58,7 +83,7 @@ final class AdElementPicker extends PageElementPicker {
                     return;
                 }
                 selected = selector;
-                buttons(result.getBoolean(1), result.getBoolean(2), true);
+                buttons(result.getBoolean(1), result.getBoolean(2), result.getBoolean(3), result.getBoolean(4), true);
             } catch (JSONException e) {
                 selected = null;
                 App.toast(activity.getString(R.string.pick_again));

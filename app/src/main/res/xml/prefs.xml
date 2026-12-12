@@ -86,7 +86,7 @@
             android:summary="@string/pref_restore_tabs_sum"
             android:title="@string/pref_restore_tabs" />
         <SwitchPreference android:key="restore_deferred" android:defaultValue="false" android:dependency="restore_tabs"
-            android:title="@string/restore_deferred" />
+            android:title="@string/restore_deferred" android:summary="@string/restore_deferred_help" />
         <SwitchPreference android:key="restore_cache" android:defaultValue="false" android:dependency="restore_tabs"
             android:title="@string/restore_cache" android:summary="@string/restore_cache_help" />
         <SwitchPreference
@@ -234,5 +234,8 @@
         <Preference
             android:key="about"
             android:title="@string/pref_about" />
+        <Preference android:key="licenses" android:title="@string/oss_licenses" />
+        <Preference android:key="feedback" android:title="@string/project_feedback" android:summary="@string/project_issues_label" />
+        <Preference android:key="project_home" android:title="@string/project_home" android:summary="@string/project_home_label" />
     </PreferenceScreen>
 </PreferenceScreen>

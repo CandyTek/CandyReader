@@ -316,12 +316,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             reprocess();
         }
         // the settings can be opened from the book, so the switch is read on every return
-        try {
-            int seconds = Integer.parseInt(App.prefs().getString("reader_interval", "60"));
-            interval = (seconds > 0 ? seconds : 60) * 1000L;
-        } catch (NumberFormatException e) {
-            interval = 60000L;
-        }
+        interval = Library.readerInterval(book.id) * 1000L;
         preloadDistance = !book.local() && App.prefs().getBoolean("preload_chapters", false)
                 ? Integer.parseInt(App.prefs().getString("reader_distance", "1")) : 0;
         postponeAutomatic();
@@ -397,7 +392,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         @Override
         public void onReceive(Context c, Intent i) {
             int level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-            if (level >= 0 && scale > 0) page.setBattery(level * 100 / scale);
+            int status = i.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN);
+            boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                    || (status == BatteryManager.BATTERY_STATUS_FULL && i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0);
+            if (level >= 0 && scale > 0) page.setBattery(level * 100 / scale, charging);
         }
     };
     private final BroadcastReceiver tick = new BroadcastReceiver() {
@@ -1030,7 +1028,13 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     public void onEvent(int type, long id) {
         if (id != bookId) return;
         if (type == Events.BOOK) reloadChapters();
-        else if (tocPanel.getVisibility() == View.VISIBLE) reloadCachedFlags();
+        else if (type == Events.SHELF) {
+            Book fresh = Db.book(bookId);
+            if (fresh != null) {
+                book.inShelf = fresh.inShelf;
+                btnShelf.setVisibility(book.inShelf ? View.GONE : View.VISIBLE);
+            }
+        } else if (tocPanel.getVisibility() == View.VISIBLE) reloadCachedFlags();
     }
 
     private void reloadCachedFlags() {
@@ -1306,6 +1310,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             }
         });
         findViewById(R.id.btnBack).setOnClickListener(v -> onBackPressed());
+        bookTitle.setOnClickListener(v -> {
+            hideMenus();
+            com.rc.novelreader.shelf.BookSheet.show(this, bookId);
+        });
         btnShelf.setOnClickListener(v -> {
             Library.setShelf(bookId, true);
             book.inShelf = true;

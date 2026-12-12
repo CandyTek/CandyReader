@@ -136,7 +136,8 @@ public final class ReadingPlaces {
             args.add(query);
         }
         return Db.get().rawQuery("SELECT p.id AS _id,COALESCE(b.pickedTitle,b.title) AS bookTitle,COALESCE(c.idx,p.idx) AS idx,"
-                + "p.bookId,p.chapterId,p.chapterTitle,p.offset,p.kind,p.time,p.excerpt,p.session,p.id FROM reader_places p"
+                + "p.bookId,p.chapterId,p.chapterTitle,p.offset,p.kind,p.time,p.excerpt,p.session,p.id,"
+                + "COALESCE(NULLIF(b.pickedCover,''),b.cover,'') AS bookCover FROM reader_places p"
                 + " JOIN books b ON b.id=p.bookId LEFT JOIN chapters c ON c.id=p.chapterId AND c.bookId=p.bookId WHERE " + where
                 + " ORDER BY p.time DESC,p.id DESC", args.toArray(new String[0]));
     }

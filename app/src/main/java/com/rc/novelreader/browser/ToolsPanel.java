@@ -51,7 +51,7 @@ final class ToolsPanel {
 
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(App.dp(8), App.dp(4), App.dp(8), App.dp(4));
+        panel.setPadding(App.dp(8), App.dp(paged ? 4 : 16), App.dp(8), App.dp(4));
         dialog = activity.sheet(panel);
         header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);

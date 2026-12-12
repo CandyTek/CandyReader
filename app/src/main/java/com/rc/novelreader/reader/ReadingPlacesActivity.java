@@ -18,6 +18,7 @@ import com.rc.novelreader.R;
 import com.rc.novelreader.data.Chapter;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.ReadingPlaces;
+import com.rc.novelreader.shelf.Covers;
 
 import java.text.DateFormat;
 import java.util.Date;
@@ -50,6 +51,8 @@ abstract class ReadingPlacesActivity extends Activity {
                 TextView position = row.findViewById(R.id.placePosition);
                 TextView info = row.findViewById(R.id.placeInfo);
                 title.setText(c.getString(c.getColumnIndexOrThrow("bookTitle")));
+                Covers.load(row.findViewById(R.id.placeCover), c.getString(c.getColumnIndexOrThrow("bookCover")),
+                        title.getText().toString());
                 position.setText(getString(R.string.reader_saved_position, c.getString(c.getColumnIndexOrThrow("chapterTitle")),
                         c.getInt(c.getColumnIndexOrThrow("offset"))));
                 String when = date.format(new Date(c.getLong(c.getColumnIndexOrThrow("time"))));

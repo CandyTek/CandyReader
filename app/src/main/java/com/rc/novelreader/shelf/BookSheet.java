@@ -37,7 +37,14 @@ public final class BookSheet {
         if (first == null || a.isFinishing()) return;
         final Dialog d = new Dialog(a);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        android.widget.ScrollView content = new android.widget.ScrollView(a);
+        android.widget.ScrollView content = new android.widget.ScrollView(a) {
+            @Override protected void onMeasure(int width, int height) {
+                int limit = getResources().getDisplayMetrics().heightPixels / 2;
+                if (MeasureSpec.getMode(height) != MeasureSpec.UNSPECIFIED)
+                    limit = Math.min(limit, MeasureSpec.getSize(height));
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+            }
+        };
         a.getLayoutInflater().inflate(R.layout.dialog_book, content, true);
         d.setContentView(content);
         Window w = d.getWindow();
@@ -76,7 +83,7 @@ public final class BookSheet {
             btnShelf.setText(b.inShelf ? R.string.checked_discovery : R.string.add_to_shelf);
             btnShelf.setAlpha(b.inShelf ? 0.5f : 1f);
             boolean started = b.curIdx > 0 || b.curOffset > 0;
-            btnRead.setText(started ? R.string.continue_reading : R.string.start_reading);
+            btnRead.setText(started || a instanceof ReaderActivity ? R.string.continue_reading : R.string.start_reading);
             Covers.load(cover, b);
         };
         bind.run();
@@ -96,7 +103,7 @@ public final class BookSheet {
         });
         btnRead.setOnClickListener(v -> {
             if (a instanceof ShelfActivity) ReaderActivity.startFromShelf(a, bookId, cover);
-            else ReaderActivity.start(a, bookId, -1);
+            else if (!(a instanceof ReaderActivity)) ReaderActivity.start(a, bookId, -1);
             d.dismiss();
         });
         btnCache.setOnClickListener(v -> {

@@ -1,0 +1,6 @@
+Tesseract4Android 4.9.0 (Adaptech and contributors)
+https://github.com/adaptech-cz/Tesseract4Android
+Tesseract OCR and chi_sim language data (Tesseract contributors)
+https://github.com/tesseract-ocr/tesseract
+https://github.com/tesseract-ocr/tessdata_fast
+Apache License 2.0

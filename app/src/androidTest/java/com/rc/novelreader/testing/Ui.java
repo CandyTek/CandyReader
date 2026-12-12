@@ -59,12 +59,27 @@ public final class Ui {
     public static void tapText(String label) throws Exception {
         android.app.UiAutomation ui = SuiteRunner.I.getUiAutomation();
         ui.waitForIdle(400, 5000);
-        android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
-        org.junit.Assert.assertNotNull(root);
-        java.util.List<android.view.accessibility.AccessibilityNodeInfo> items = root.findAccessibilityNodeInfosByText(label);
+        // When one sheet opens another, the old window can lose focus before
+        // the new one has an accessibility root.
+        long deadline = SystemClock.uptimeMillis() + 3000;
+        java.util.List<android.view.accessibility.AccessibilityNodeInfo> items = java.util.Collections.emptyList();
+        do {
+            android.view.accessibility.AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root != null) items = root.findAccessibilityNodeInfosByText(label);
+            if (!items.isEmpty()) break;
+            sleep(100);
+        } while (SystemClock.uptimeMillis() < deadline);
         org.junit.Assert.assertFalse("Missing on screen: " + label, items.isEmpty());
         android.graphics.Rect bounds = new android.graphics.Rect();
-        items.get(0).getBoundsInScreen(bounds);
+        android.view.accessibility.AccessibilityNodeInfo target = items.get(0);
+        for (android.view.accessibility.AccessibilityNodeInfo item : items) {
+            if (item.isClickable() && (label.equalsIgnoreCase(String.valueOf(item.getText()))
+                    || label.equals(String.valueOf(item.getContentDescription())))) {
+                target = item;
+                break;
+            }
+        }
+        target.getBoundsInScreen(bounds);
         try (java.io.InputStream done = new android.os.ParcelFileDescriptor.AutoCloseInputStream(
                 ui.executeShellCommand("input tap " + bounds.centerX() + " " + bounds.centerY()))) {
             while (done.read() >= 0) { }

@@ -1,0 +1,10 @@
+ZXing core 3.3.3
+Copyright ZXing authors. Apache License 2.0.
+https://github.com/zxing/zxing/tree/zxing-3.3.3/core
+https://github.com/zxing/zxing/blob/zxing-3.3.3/NOTICE
+
+OpenCC
+Copyright BYVoid and OpenCC contributors. Apache License 2.0.
+https://github.com/BYVoid/OpenCC
+Candy Reader derives hanzi.txt from STCharacters.txt and TSCharacters.txt,
+retaining only the first candidate for each character in both directions.

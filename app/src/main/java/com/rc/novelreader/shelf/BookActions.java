@@ -31,8 +31,13 @@ final class BookActions {
     private LinearLayout row;
 
     BookActions(Activity a, Book book, Rating rating) {
+        this(a, book.title, book.local() ? 3 : 4);
+        addRating(a, book, rating);
+    }
+
+    BookActions(Activity a, String bookTitle, int columns) {
         activity = a;
-        columns = book.local() ? 5 : 4;
+        this.columns = columns;
         TypedValue value = new TypedValue();
         a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, value, true);
         ripple = value.resourceId;
@@ -41,7 +46,7 @@ final class BookActions {
         panel.setPadding(dp(14), dp(16), dp(14), dp(12));
         dialog = BottomSheet.create(a, panel);
         TextView title = new TextView(a);
-        title.setText(book.title);
+        title.setText(bookTitle);
         title.setTextSize(17);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setSingleLine();
@@ -53,7 +58,9 @@ final class BookActions {
         grid = new LinearLayout(a);
         grid.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(grid);
+    }
 
+    private void addRating(Activity a, Book book, Rating rating) {
         LinearLayout stars = new LinearLayout(a);
         stars.setGravity(Gravity.CENTER);
         stars.setPadding(0, dp(6), 0, dp(6));
@@ -109,6 +116,10 @@ final class BookActions {
     private void run(Runnable action) {
         dialog.dismiss();
         action.run();
+    }
+
+    void show() {
+        dialog.show();
     }
 
     void show(Runnable remove) {

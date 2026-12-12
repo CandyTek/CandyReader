@@ -168,8 +168,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
             return false;
         });
         findViewById(R.id.shelfSort).setOnClickListener(this::sortMenu);
-        findViewById(R.id.btnBrowser).setOnClickListener(v -> startActivity(new Intent(this, BrowserActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)));
+        findViewById(R.id.btnBrowser).setOnClickListener(v -> openBrowser());
         findViewById(R.id.btnMenu).setOnClickListener(this::showMenu);
         if (savedInstanceState == null) openFile(getIntent());
         else exportBookId = savedInstanceState.getLong("export_book");
@@ -207,6 +206,11 @@ public class ShelfActivity extends Activity implements Events.Listener {
 
     private void openBrowser() {
         startActivity(new Intent(this, BrowserActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        enterBrowser();
+    }
+
+    public void enterBrowser() {
+        overridePendingTransition(R.anim.enter_right, R.anim.exit_left);
     }
 
     /** A local book handed over by a file manager. */
@@ -551,10 +555,6 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 askNotifications();
                 DownloadService.choose(this, b, 0, -1);
             });
-            sheet.add(R.drawable.ic_delete, R.string.sh_clear_cache, () -> App.IO.execute(() -> {
-                Library.clearCache(b.id);
-                App.toast(getString(R.string.cache_cleared));
-            }));
         }
         sheet.add(R.drawable.ic_save, b.pdf() ? R.string.sh_export_pdf : R.string.sh_export_txt, () -> {
             exportBookId = b.id;
@@ -569,12 +569,53 @@ public class ShelfActivity extends Activity implements Events.Listener {
         if (!b.local()) {
             sheet.add(R.drawable.ic_globe, R.string.sh_source, () -> BrowserActivity.open(this, Library.originalPage(b.id)));
         }
+        sheet.add(R.drawable.ic_more, R.string.more, () -> moreBookActions(b));
         sheet.show(() -> new AlertDialog.Builder(this).setMessage(getString(R.string.remove_confirm, b.title))
                 .setPositiveButton(R.string.ok, (dd, w) -> App.IO.execute(() -> {
                     Library.deleteBook(b.id);
                     App.toast(getString(R.string.removed));
                 }))
                 .setNegativeButton(R.string.cancel, null).show());
+    }
+
+    private void moreBookActions(Book book) {
+        BookActions sheet = new BookActions(this, book.title, book.local() ? 1 : 3);
+        sheet.add(R.drawable.ic_search, R.string.sh_search_book, () -> BrowserActivity.search(this, book.title));
+        if (!book.local()) {
+            sheet.add(R.drawable.ic_tune, R.string.sh_book_interval, () -> editBookInterval(book));
+            sheet.add(R.drawable.ic_delete, R.string.sh_clear_cache, () -> App.IO.execute(() -> {
+                Library.clearCache(book.id);
+                App.toast(getString(R.string.cache_cleared));
+            }));
+        }
+        sheet.show();
+    }
+
+    private void editBookInterval(Book book) {
+        EditText seconds = new EditText(this);
+        seconds.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        seconds.setText(String.valueOf(Library.readerInterval(book.id)));
+        seconds.selectAll();
+        android.widget.FrameLayout input = new android.widget.FrameLayout(this);
+        input.setPadding(App.dp(24), 0, App.dp(24), 0);
+        input.addView(seconds);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.reader_interval)
+                .setMessage(getString(R.string.sh_book_interval_help, book.title))
+                .setView(input)
+                .setPositiveButton(R.string.save, null)
+                .setNeutralButton(R.string.sh_use_global, (d, w) -> Library.setReaderInterval(book.id, 0))
+                .setNegativeButton(R.string.cancel, null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            try {
+                int value = Integer.parseInt(seconds.getText().toString());
+                if (value > 0) {
+                    Library.setReaderInterval(book.id, value);
+                    dialog.dismiss();
+                    return;
+                }
+            } catch (NumberFormatException ignored) {}
+            seconds.setError(getString(R.string.reader_distance_invalid));
+        });
     }
 
     private void askNotifications() {

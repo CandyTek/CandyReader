@@ -23,6 +23,8 @@ public final class ReaderPrefs {
         public String key = "";
         public String name = "";
         public int bg, fg;
+        /** ARGB tint applied over a picture or paper, transparent for existing themes. */
+        public int overlay;
         /** File name of a paper in the assets folder (see {@link Backgrounds}), "" for a flat colour. */
         public String paper = "";
         /** Path of a background picture, "" for none. Wins over the paper. */
@@ -46,6 +48,7 @@ public final class ReaderPrefs {
             t.name = name;
             t.bg = bg;
             t.fg = fg;
+            t.overlay = overlay;
             t.paper = paper;
             t.image = image;
             return t;
@@ -192,6 +195,7 @@ public final class ReaderPrefs {
                 t.name = o.optString("n");
                 t.bg = o.getInt("b");
                 t.fg = o.getInt("f");
+                t.overlay = o.optInt("overlay");
                 t.paper = o.optString("p");
                 // themes saved while textures were numbered: the number picks a paper so the theme keeps one
                 int kind = o.optInt("x");
@@ -215,7 +219,7 @@ public final class ReaderPrefs {
         try {
             for (Theme t : custom) {
                 arr.put(new JSONObject().put("k", t.key).put("n", t.name).put("b", t.bg).put("f", t.fg)
-                        .put("p", t.paper).put("i", t.image));
+                        .put("p", t.paper).put("i", t.image).put("overlay", t.overlay));
             }
         } catch (Exception ignored) {
         }

@@ -118,7 +118,8 @@ public class ReaderScreenTest {
         long id = Library.openFromReadingEntry(entry);
         assertEquals(1, Db.chapters(id).size());
         App.prefs().edit().putBoolean("preload_chapters", true).putString("reader_distance", "2")
-                .putString("reader_interval", "9").commit();
+                .putString("reader_interval", "90").commit();
+        Library.setReaderInterval(id, 9);
         try {
             open(id, 0);
             assertTrue(settled(15000));
