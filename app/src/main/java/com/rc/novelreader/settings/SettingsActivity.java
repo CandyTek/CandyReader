@@ -95,8 +95,10 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 bindPositiveNumber("reader_distance", "1");
                 bindPositiveNumber("reader_interval", "60");
             } else if ("ad_settings".equals(key)) {
-                confirmStrict(StrictSites.CLICK, R.string.strict_click_warning);
-                confirmStrict(StrictSites.NAVIGATION, R.string.strict_navigation_warning);
+                confirmStrict(StrictSites.CLICK, R.string.strict_click_confirm,
+                        R.string.strict_click_warning, R.string.strict_click_except);
+                confirmStrict(StrictSites.NAVIGATION, R.string.strict_navigation_confirm,
+                        R.string.strict_navigation_warning, R.string.strict_navigation_except);
             } else if ("shelf_settings".equals(key)) {
                 ((ListPreference) findPreference(BookOpening.STYLE_KEY)).setValue(BookOpening.style());
                 findPreference("shelf_remember").setOnPreferenceChangeListener((p, value) -> {
@@ -167,11 +169,12 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             });
         }
 
-        private void confirmStrict(StrictSites mode, int warning) {
+        private void confirmStrict(StrictSites mode, int question, int warning, int exceptionTool) {
             SwitchPreference toggle = (SwitchPreference) findPreference(mode.key);
             toggle.setOnPreferenceChangeListener((pref, value) -> {
                 if (Boolean.FALSE.equals(value)) return true;
-                new AlertDialog.Builder(getActivity()).setTitle(pref.getTitle()).setMessage(warning)
+                String message = getString(warning, getString(exceptionTool), getString(R.string.strict_blacklist_add));
+                new AlertDialog.Builder(getActivity()).setTitle(question).setMessage(message)
                         .setNegativeButton(R.string.cancel, null)
                         .setPositiveButton(R.string.strict_enable, (dialog, which) -> toggle.setChecked(true)).show();
                 return false;

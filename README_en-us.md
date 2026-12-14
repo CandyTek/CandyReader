@@ -42,10 +42,11 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   nearest card when the finger lifts and only then is that tab switched to. While swiping from the tab button,
   each preview snaps to the center and stays there through small finger movements. Hold near either edge to keep moving. The previews are drawn from what
   is on screen and kept per tab, so they cost no request.
-- **Strict mode blacklist** - choose Tools → Add to blacklist to block cross-site taps and automatic
-  navigation on the current host immediately. Long-press or right-click a link to open it explicitly.
-  The two former lists merge on upgrade. Each global switch defaults to off and uses its own exceptions
-  when on. Manage the lists under Ad blocking in Settings.
+- **Redirect blocklist** - choose Tools → Add to redirect blocklist to stop the current host from
+  redirecting you automatically or taking you to another site when you tap. To open an external
+  link once, long-press or right-click it and open it from the menu. The two former lists merge on upgrade.
+  Under Settings → Ad blocking, each option applies only to listed sites by default. If you enable
+  an option on all sites, it uses its own exceptions. Use Tools to turn it off or back on for the current site.
 - **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
   loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
   it from the WebView cache. While waiting for a tap, the tab displays its saved preview with a central refresh button.
@@ -328,6 +329,9 @@ Tap the book discovery button to scan the current page again and open its detail
 in that sheet to pick its replacement on the page. The browser marks books already on the shelf with a check.
 Long-press the discovery button to hide it for this page visit. **Open original page** on the shelf opens
 the discovered profile, or the current reading chapter when the book has no known profile.
+
+The browser slides in from the right over the shelf and slides back out to the right when you return.
+Both directions follow **Transition animation scale** in Android Developer options. Turn it off to switch instantly.
 
 The shelf menu opens reader bookmarks, reading history and the cache queue. The shelf settings control remembering filters and the cover-opening animation. The cover opens to 100° by default. Readers can also choose a 180° turn or a dissolve. Both hinged animations move the spine in a straight line to the left edge while the cover turns. Book details show rating, finished status and a QR code for the original page (the title for a local book). Each book keeps one automatic bookmark for
 each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.

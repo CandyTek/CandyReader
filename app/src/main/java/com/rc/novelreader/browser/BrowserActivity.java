@@ -19,6 +19,7 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
@@ -77,6 +78,7 @@ import com.rc.novelreader.net.WebFetcher;
 import com.rc.novelreader.reader.ReaderActivity;
 import com.rc.novelreader.settings.SettingsActivity;
 import com.rc.novelreader.shelf.BookSheet;
+import com.rc.novelreader.shelf.BrowserSlide;
 import com.rc.novelreader.shelf.ShelfActivity;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.util.Urls;
@@ -480,6 +482,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onPause() {
         browserResumed = false;
+        browserEntry.finish();
         copyingShelfCard = null;
         webSpeech.stop();
         App.MAIN.removeCallbacks(pageColorCheck);
@@ -1000,14 +1003,31 @@ public class BrowserActivity extends Activity {
         refreshUi();
     }
 
+    private final BrowserSlide browserEntry = new BrowserSlide();
     private Bitmap copyingShelfCard, shelfCard;
+
+    public boolean slideFromShelf(Drawable shelf, long duration) {
+        ViewGroup content = findViewById(android.R.id.content);
+        View card = content.getChildAt(0);
+        if (card == null || card.getWidth() == 0) return false;
+        browserEntry.finish();
+        Drawable original = getWindow().getDecorView().getBackground();
+        getWindow().setBackgroundDrawable(shelf);
+        browserEntry.start(card, shelf, true, duration,
+                () -> getWindow().setBackgroundDrawable(original));
+        return true;
+    }
 
     private void toShelf() {
         if (copyingShelfCard != null || shelfCard != null) return;
+        browserEntry.finish();
+        if (BrowserSlide.duration(this) == 0) {
+            openShelf(null, false);
+            return;
+        }
         View content = findViewById(android.R.id.content);
         int width = content.getWidth(), height = content.getHeight();
-        if (Build.VERSION.SDK_INT >= 26 && android.animation.ValueAnimator.areAnimatorsEnabled()
-                && width > 0 && height > 0 && content.isAttachedToWindow()) {
+        if (Build.VERSION.SDK_INT >= 26 && width > 0 && height > 0 && content.isAttachedToWindow()) {
             // Capture the composited WebView and chrome together. Never put the frame in an Intent or on disk.
             int[] xy = new int[2];
             content.getLocationInWindow(xy);
@@ -1021,7 +1041,7 @@ public class BrowserActivity extends Activity {
                     copyingShelfCard = null;
                     if (!isFinishing() && !isDestroyed() && browserResumed) {
                         openShelf(result == PixelCopy.SUCCESS && content.getWidth() == width
-                                && content.getHeight() == height ? frame : null);
+                                && content.getHeight() == height ? frame : null, true);
                     }
                 }, App.MAIN);
                 return;
@@ -1029,17 +1049,18 @@ public class BrowserActivity extends Activity {
                 copyingShelfCard = null;
             }
         }
-        openShelf(null);
+        openShelf(null, true);
     }
 
-    private void openShelf(Bitmap frame) {
+    private void openShelf(Bitmap frame, boolean animate) {
         // Reorder instead of clearing the stack so that the browser and all tab histories survive.
         shelfCard = frame;
         Intent shelf = new Intent(this, ShelfActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-        if (frame != null) shelf.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        boolean windowAnimation = animate && frame == null;
+        if (!windowAnimation) shelf.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
         startActivity(shelf);
-        if (frame != null) overridePendingTransition(0, 0);
-        else overridePendingTransition(R.anim.shelf_reveal, R.anim.exit_right);
+        if (windowAnimation) overridePendingTransition(R.anim.shelf_reveal, R.anim.exit_right);
+        else overridePendingTransition(0, 0);
     }
 
     public static Bitmap takeShelfCard() {

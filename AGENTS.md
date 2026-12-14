@@ -335,6 +335,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   Returning to a live browser can put the finishing shelf above it during the window transition. `ShelfActivity.enterBrowser`
   slides the live browser over a temporary shelf image in that case. A cold launch uses the window animation.
   Returning uses a one-shot PixelCopy frame above the live shelf on API 26+, with the same timing as entry.
+  `BrowserSlide` uses the system transition animation scale for both directions. At zero, skip both
+  captures. Leave the window animations to Android to scale once.
   The window exit_right and shelf_reveal animations cover older devices and unavailable frames.
 - `StrictSites` checks the source host. Click and navigation share one blacklist by default. Each global
   switch uses its own exception list when enabled. These are independent of novel-site ad filtering.

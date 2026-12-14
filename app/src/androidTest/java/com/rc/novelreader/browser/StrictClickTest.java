@@ -130,6 +130,12 @@ public class StrictClickTest {
                 };
                 Ui.main(toggle);
                 assertFalse(mode.allSites());
+                int exception = mode == StrictSites.CLICK ? R.string.strict_click_except : R.string.strict_navigation_except;
+                android.app.UiAutomation ui = SuiteRunner.I.getUiAutomation();
+                ui.waitForIdle(400, 5000);
+                AccessibilityNodeInfo dialog = ui.getRootInActiveWindow();
+                assertFalse(dialog.findAccessibilityNodeInfosByText(settings.getString(exception)).isEmpty());
+                assertFalse(dialog.findAccessibilityNodeInfosByText(settings.getString(R.string.strict_blacklist_add)).isEmpty());
                 Ui.tapText(settings.getString(R.string.cancel));
                 assertTrue(Ui.waitFor(3000, settings::hasWindowFocus));
                 assertFalse(mode.allSites());
