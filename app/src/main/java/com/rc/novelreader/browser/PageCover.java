@@ -4,6 +4,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.util.Base64;
+import android.webkit.ValueCallback;
 import android.webkit.WebView;
 import com.rc.novelreader.net.WebFetcher;
 import com.rc.novelreader.shelf.Covers;
@@ -69,6 +70,17 @@ final class PageCover {
     static void capture(Tab tab, String url, long book) {
         WebView web = tab.web;
         if (web == null || tab.incognito || url == null || url.isEmpty() || Covers.inMemory(url)) return;
+        read(tab, url, bitmap -> Covers.store(url, bitmap, book), () -> copyArchivedImage(web, url, book));
+    }
+
+    /** Review only the current page's loaded pixels. Do not save a cover or an archive. */
+    static void preview(Tab tab, String url, ValueCallback<Bitmap> show) {
+        read(tab, url, show, null);
+    }
+
+    private static void read(Tab tab, String url, ValueCallback<Bitmap> show, Runnable archive) {
+        WebView web = tab.web;
+        if (web == null) return;
         int document = tab.pageSeq;
         String script = "(function(u){var i=Array.from(document.images).find(function(e){"
                 + "return e.complete && e.naturalWidth && (e.currentSrc===u || e.src===u)});"
@@ -85,7 +97,7 @@ final class PageCover {
             if (tab.web != web || tab.pageSeq != document || tab.a.isDestroyed()) return;
             String result = WebFetcher.decodeJs(raw);
             if ("archive".equals(result)) {
-                copyArchivedImage(web, url, book);
+                if (archive != null) archive.run();
                 return;
             }
             try {
@@ -111,7 +123,7 @@ final class PageCover {
                     canvas.translate(-x - web.getScrollX(), -y - web.getScrollY());
                     web.draw(canvas);
                 }
-                if (bitmap != null) Covers.store(url, bitmap, book);
+                if (bitmap != null) show.onReceiveValue(bitmap);
             } catch (RuntimeException ignored) {}
         });
     }

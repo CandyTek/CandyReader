@@ -55,7 +55,6 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.widget.BaseAdapter;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -1892,48 +1891,6 @@ public class BrowserActivity extends Activity {
         testBadge.setVisibility(View.VISIBLE);
     }
 
-    private void editTestProfile(SiteTests.Entry entry, String page, Runnable changed) {
-        boolean editing = page.equals(entry.profile);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(App.dp(22), App.dp(12), App.dp(22), App.dp(6));
-        TextView addresses = new TextView(this);
-        addresses.setText(getString(R.string.site_test_addresses, entry.url, page));
-        if (entry.profile != null && !editing) addresses.append(getString(R.string.site_test_replace, entry.profile));
-        addresses.setTextIsSelectable(true);
-        addresses.setPadding(0, 0, 0, App.dp(8));
-        box.addView(addresses);
-        Set<SiteTests.Check> checks = java.util.EnumSet.noneOf(SiteTests.Check.class);
-        if (editing) checks.addAll(entry.checks);
-        for (SiteTests.Check check : SiteTests.Check.values()) {
-            CheckBox option = new CheckBox(this);
-            option.setText(check.label);
-            option.setMinHeight(App.dp(46));
-            option.setChecked(checks.contains(check));
-            option.setOnCheckedChangeListener((button, correct) -> {
-                if (correct) checks.add(check);
-                else checks.remove(check);
-            });
-            box.addView(option);
-        }
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(box);
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
-                .setTitle(editing ? R.string.site_test_edit_profile : R.string.site_test_bind_profile)
-                .setView(scroll).setNegativeButton(R.string.cancel, null)
-                .setPositiveButton(R.string.save, (d, w) -> {
-                    if (SiteTests.bind(entry.url, page, checks)) {
-                        App.toast(getString(R.string.site_test_profile_saved));
-                        changed.run();
-                    }
-                });
-        if (editing) dialog.setNeutralButton(R.string.site_test_unbind, (d, w) -> {
-            SiteTests.unbind(entry.url);
-            changed.run();
-        });
-        dialog.show();
-    }
-
     private void showSiteTests() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1997,7 +1954,7 @@ public class BrowserActivity extends Activity {
                         results.setTextColor(getColor(R.color.brand));
                         results.setGravity(Gravity.CENTER_VERTICAL);
                         results.setMinHeight(App.dp(44));
-                        results.setOnClickListener(v -> editTestProfile(e, e.profile, fill[0]));
+                        results.setOnClickListener(v -> new SiteProfileDialog(this, e, e.profile, fill[0]).show());
                         texts.addView(results);
                     }
                     row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
@@ -2191,7 +2148,7 @@ public class BrowserActivity extends Activity {
             }
             boolean bound = entry != null && pageUrl.equals(entry.profile);
             items.add(new Item(R.drawable.ic_book_checked, bound ? R.string.site_test_edit_profile : R.string.site_test_bind_profile,
-                    bound, entry != null && entry.canBind(pageUrl), () -> editTestProfile(entry, pageUrl, this::refreshUi),
+                    bound, entry != null && entry.canBind(pageUrl), () -> new SiteProfileDialog(this, entry, pageUrl, this::refreshUi).show(),
                     R.string.site_test_bind_profile));
             items.add(new Item(R.drawable.ic_copy, R.string.site_test_lists, false, true, this::showSiteTests));
         }

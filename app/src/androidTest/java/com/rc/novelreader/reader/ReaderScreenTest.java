@@ -172,11 +172,27 @@ public class ReaderScreenTest {
                     return bars.isVisible(top) == status && (bars.getInsetsIgnoringVisibility(bottom).equals(android.graphics.Insets.NONE)
                             || bars.isVisible(bottom) == nav);
                 }));
+                if (status) Ui.main(() -> {
+                    assertEquals(android.graphics.Color.TRANSPARENT, reader.getWindow().getStatusBarColor());
+                    int[] position = new int[2];
+                    reader.page.getLocationInWindow(position);
+                    assertEquals(0, position[1]);
+                    assertStatusIcons(!ReaderPrefs.isNight());
+                    reader.onCenterTap();
+                    assertStatusIcons(false);
+                    reader.onCenterTap();
+                    assertStatusIcons(!ReaderPrefs.isNight());
+                });
                 assertEquals(1400, (int) Ui.get(() -> reader.page.currentOffset()));
             }
         } finally {
             App.prefs().edit().remove("reader_status_bar").remove("reader_nav_bar").commit();
         }
+    }
+
+    private void assertStatusIcons(boolean darkIcons) {
+        int flags = reader.getWindow().getInsetsController().getSystemBarsAppearance();
+        assertEquals(darkIcons, (flags & android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS) != 0);
     }
 
     @Test public void contentsDragNeverStartsAPreviousChapterRequest() throws Exception {

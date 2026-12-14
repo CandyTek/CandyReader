@@ -14,6 +14,47 @@ import org.junit.Test;
 import java.util.List;
 
 public class SnifferTest {
+    @Test public void profilePreviewShowsRuleMatchesAlongsideTheBrowserValues() {
+        String url = "https://river.example/books/7/";
+        String html = "<div class=work><h1>《山河》</h1><span data-by='作者:溪客'></span>"
+                + "<img src='jacket.jpg'><p>船从哪里来。</p>"
+                + "<button id=read data-url='one'>开始阅读</button></div>";
+        SiteRule rule = new SiteRule();
+        rule.signature = ".work";
+        rule.bookTitle = ".work h1";
+        rule.author = "[data-by]@data-by";
+        rule.cover = ".work img@src";
+        rule.intro = ".work p";
+        Sniffer sniffer = new Sniffer();
+        sniffer.rules.setUser(java.util.Collections.singletonList(rule));
+        ProfilePreview p = sniffer.previewProfile(url, html);
+        assertEquals(rule.bookTitle, p.title.selector);
+        assertEquals("《山河》", p.title.matched);
+        assertEquals("山河", p.title.value);
+        assertEquals("作者:溪客", p.author.matched);
+        assertEquals("溪客", p.author.value);
+        assertEquals(url + "jacket.jpg", p.cover.value);
+        assertEquals("船从哪里来。", p.description.value);
+        assertEquals("开始阅读", p.start.matched);
+        assertEquals(url + "one", p.start.value);
+    }
+
+    @Test public void profilePreviewKeepsPartialFieldsWithoutPickingAnAmbiguousButtonOrLearning() {
+        Sniffer sniffer = new Sniffer();
+        String url = "https://mist.example/works/5";
+        String html = "<meta property='og:novel:author' content='山客'><h1>山中</h1>"
+                + "<a href='/first'>开始阅读</a><a href='/other'>开始阅读</a>";
+        ProfilePreview p = sniffer.previewProfile(url, html);
+        assertEquals("山客", p.author.value);
+        assertEquals("山中", p.title.value);
+        assertEquals("", p.cover.value);
+        assertEquals("", p.start.value);
+        assertEquals("", p.start.matched);
+        assertEquals("", sniffer.previewProfile(url, "<body></body>").title.selector);
+        sniffer.previewProfile(url, classicChapter());
+        assertEquals(0, sniffer.rules.count());
+    }
+
     @Test public void genericTemplatesUseStructuralSignaturesOnly() throws Exception {
         String json = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get("src/main/assets/rules.json")),
                 java.nio.charset.StandardCharsets.UTF_8);

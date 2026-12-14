@@ -498,6 +498,10 @@
     <string name="site_test_author">Correct author</string>
     <string name="site_test_start">Correct Start reading button</string>
     <string name="site_test_description">Correct description</string>
+    <string name="site_test_no_match">Not detected</string>
+    <string name="site_test_open_profile">Open the book details page to see the detected fields.</string>
+    <string name="site_test_preview_failed">Could not read this page. Check that JavaScript is enabled and the page has loaded.</string>
+    <string name="site_test_source">%1$s · %2$s</string>
     <string name="site_test_profile_saved">Saved the link and review</string>
     <string name="site_test_unbind">Unlink</string>
     <string name="site_test_profile_link">Book details · %s</string>

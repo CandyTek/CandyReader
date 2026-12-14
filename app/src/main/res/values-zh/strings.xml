@@ -493,6 +493,10 @@
     <string name="site_test_author">作者正确</string>
     <string name="site_test_start">开始阅读按钮正确</string>
     <string name="site_test_description">描述文本正确</string>
+    <string name="site_test_no_match">未识别到</string>
+    <string name="site_test_open_profile">打开该简介页后即可查看识别结果。</string>
+    <string name="site_test_preview_failed">无法读取当前页面。请确认网页已加载且已启用 JavaScript。</string>
+    <string name="site_test_source">%1$s · %2$s</string>
     <string name="site_test_profile_saved">简介页和核对结果已保存</string>
     <string name="site_test_unbind">解除绑定</string>
     <string name="site_test_profile_link">简介页 · %s</string>

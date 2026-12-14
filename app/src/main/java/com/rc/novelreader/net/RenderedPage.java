@@ -9,6 +9,8 @@ public final class RenderedPage {
     private RenderedPage() {}
     private static final String SCRIPT = script();
     public static final String VISIBLE_PAGE = SCRIPT + "(false)";
+    public static final String BROWSER_SNAPSHOT = "(function(){var h=" + VISIBLE_PAGE
+            + ";return h.length>5000000?'':h})()";
     static final String REQUESTED_HTML = SCRIPT + "(true)";
 
     private static String script() {

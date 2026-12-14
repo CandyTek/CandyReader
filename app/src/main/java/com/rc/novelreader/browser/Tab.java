@@ -1119,8 +1119,7 @@ final class Tab {
         if (seq != sniffSeq || web == null) return;
         final String u = web.getUrl();
         if (u == null || !u.startsWith("http")) return;
-        web.evaluateJavascript("(function(){var h=" + RenderedPage.VISIBLE_PAGE
-                + ";return h.length>5000000?'':h})()", v -> {
+        web.evaluateJavascript(RenderedPage.BROWSER_SNAPSHOT, v -> {
             final String page = WebFetcher.decodeJs(v);
             final int cut = page.indexOf('\n');
             if (cut < 0 || !Urls.sameSite(u, page.substring(0, cut)) || seq != sniffSeq) {

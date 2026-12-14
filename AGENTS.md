@@ -209,6 +209,8 @@ and "Test lists". Tapping the active mark again removes it. `SiteTests` stores o
 verified badge, a red failed badge or a blue-grey non-novel badge. It is a notebook for the owner's manual
 testing only: it must never influence sniffing, fetching or ad blocking (that would be a hard-coded site list).
 “Link book details” pairs a verified or failed chapter with another page on the same primary domain.
+`SiteProfileDialog` previews each field from the displayed DOM through `Sniffer.previewProfile`.
+Keep previews read-only, including on partially recognised pages. Never fetch the profile or its cover.
 The original verdict string stays intact. A companion `profile:<domain>` string set holds the URL and the
 names of the correct fields. Changing chapters, clearing the verdict or marking non-novel removes the set.
 
@@ -430,7 +432,8 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 ### Reader
 
 - Reader system bars are independent preferences, also available in the More bottom sheet. Reserve space
-  only for persistent bars during reading. The font catalogue uses local labels and official links in
+  only for persistent bars during reading. Keep the status bar transparent over the full page background
+  and inset the header and text. The font catalogue uses local labels and official links in
   `res/values/font_links.xml`. Keep personal-use downloads separate from open-source fonts and show their
   terms before opening the selected site. No bundled catalogue fonts or automatic requests. User imports
   are included in backups.

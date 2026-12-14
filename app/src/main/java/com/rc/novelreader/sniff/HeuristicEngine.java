@@ -87,10 +87,10 @@ public final class HeuristicEngine {
     // ------------------------------------------------------------------ entry point
 
     public PageResult analyze(String url, Document doc, SiteRule rule) {
-        return analyze(url, doc, rule, true);
+        return analyze(url, doc, rule, true, null);
     }
 
-    PageResult analyze(String url, Document doc, SiteRule rule, boolean catalogue) {
+    PageResult analyze(String url, Document doc, SiteRule rule, boolean catalogue, ProfilePreview preview) {
         PageResult r = new PageResult();
         r.url = url;
         String[] vars = scriptVars(doc, url);
@@ -215,9 +215,9 @@ public final class HeuristicEngine {
             else ds += toc.links.size() >= 10 ? 55 : 40;
         }
         if (ogNovel) ds += 30;
-        String author = author(doc, body, meta, rule);
+        String author = author(doc, body, meta, rule, preview);
         if (catalogue) r.moreTocUrl = moreToc(doc, url, toc, meta);
-        fillBook(r, doc, body, meta, docTitle, author, rule);
+        fillBook(r, doc, body, meta, docTitle, author, rule, preview);
         // Profiles can put the entire catalogue behind a link. Require book metadata as well:
         // navigation to a contents page alone is common on chapter pages.
         boolean profile = toc == null && !nav.hasChapterNav && !Texts.empty(r.book.title)
@@ -235,13 +235,14 @@ public final class HeuristicEngine {
                 && (r.chapter.wlen >= 120 || (content.byRule && nav.hasChapterNav));
         boolean detailOk = ds >= 50 && (toc != null || profile || (ogNovel && meta.containsKey("og:novel:book_name")));
         if (!catalogue) {
-            String entry = chapterOk ? null : readingEntry(doc, url);
+            String entry = chapterOk ? null : readingEntry(doc, url, preview);
             if (!chapterOk && entry == null && meta.containsKey("og:novel:book_name")) {
                 String declared = Urls.resolve(url, meta.get("og:novel:read_url"));
                 if (Urls.sameSite(url, declared) && !Urls.normalize(url).equals(Urls.normalize(declared))) {
                     for (Element a : doc.select("a[href]")) {
                         if (declared.equals(abs(a, url)) && Texts.isChapterTitle(a.text())) {
                             entry = declared;
+                            if (preview != null) preview.start.record(a, a.text());
                             break;
                         }
                     }
@@ -275,7 +276,7 @@ public final class HeuristicEngine {
             }
             // Only an unambiguous reading button can identify a book; recommendation panels
             // often contain reading links for many different books.
-            String entry = readingEntry(doc, url);
+            String entry = readingEntry(doc, url, null);
             if (entry != null) r.bookEntryUrls.add(entry);
         }
         if (r.chapter != null) {
@@ -478,18 +479,23 @@ public final class HeuristicEngine {
     }
 
     private void fillBook(PageResult r, Document doc, Element body, Map<String, String> meta,
-                          String docTitle, String author, SiteRule rule) {
+                          String docTitle, String author, SiteRule rule, ProfilePreview preview) {
         PageResult.BookInfo b = r.book;
         String title = rule != null ? Dom.value(doc, rule.bookTitle) : null;
-        if (title == null) title = meta.get("og:novel:book_name");
-        if (title == null) title = meta.get("og:title");
+        if (preview != null && title != null) preview.title.record(rule.bookTitle, title);
+        if (title == null) title = metadata(meta, "og:novel:book_name", preview == null ? null : preview.title);
+        if (title == null) title = metadata(meta, "og:title", preview == null ? null : preview.title);
         if (title == null) {
             Element h1 = body.selectFirst("h1");
-            if (h1 != null && h1.text().length() <= 40 && !h1.text().trim().isEmpty()) title = h1.text();
+            if (h1 != null && h1.text().length() <= 40 && !h1.text().trim().isEmpty()) {
+                title = h1.text();
+                if (preview != null) preview.title.record(h1, title);
+            }
         }
         if (title == null) {
             String[] seg = TITLE_SPLIT.split(docTitle);
             title = seg.length > 0 ? seg[0] : docTitle;
+            if (preview != null && !docTitle.isEmpty()) preview.title.record("title", docTitle);
         }
         b.title = cleanBookTitle(title);
         if (rule == null || rule.bookTitle == null)
@@ -497,7 +503,8 @@ public final class HeuristicEngine {
         b.author = author;
 
         String cover = rule != null ? Dom.value(doc, rule.cover) : null;
-        if (cover == null) cover = Urls.resolve(r.url, meta.get("og:image"));
+        if (preview != null && cover != null) preview.cover.record(rule.cover, cover);
+        if (cover == null) cover = Urls.resolve(r.url, metadata(meta, "og:image", preview == null ? null : preview.cover));
         if (cover == null) {
             for (Element img : body.select("img")) {
                 String src = imgSrc(img);
@@ -506,6 +513,7 @@ public final class HeuristicEngine {
                 boolean altIsTitle = !b.title.isEmpty() && img.attr("alt").contains(b.title);
                 if (COVER_HINT.matcher(hint).find() || altIsTitle) {
                     cover = src;
+                    if (preview != null) preview.cover.record(img, src);
                     break;
                 }
             }
@@ -513,17 +521,25 @@ public final class HeuristicEngine {
         b.cover = Texts.or(cover, "");
 
         String intro = rule != null ? Dom.value(doc, rule.intro) : null;
-        if (intro == null) intro = meta.get("og:description");
+        if (preview != null && intro != null) preview.description.record(rule.intro, intro);
+        if (intro == null) intro = metadata(meta, "og:description", preview == null ? null : preview.description);
         if (intro == null) {
             for (Element e : body.select("div,p,dd,section")) {
                 if (INTRO_HINT.matcher(Dom.idClass(e)).find() && Texts.wlen(e.text()) >= 30) {
                     intro = e.text();
+                    if (preview != null) preview.description.record(e, intro);
                     break;
                 }
             }
         }
-        if (intro == null) intro = meta.get("description");
+        if (intro == null) intro = metadata(meta, "description", preview == null ? null : preview.description);
         b.intro = intro == null ? "" : Texts.trim(intro);
+    }
+
+    private static String metadata(Map<String, String> meta, String key, ProfilePreview.Field field) {
+        String value = meta.get(key);
+        if (field != null && value != null) field.record(key, value);
+        return value;
     }
 
     private static String imgSrc(Element img) {
@@ -536,16 +552,19 @@ public final class HeuristicEngine {
         return null;
     }
 
-    private static String author(Document doc, Element body, Map<String, String> meta, SiteRule rule) {
+    private static String author(Document doc, Element body, Map<String, String> meta, SiteRule rule, ProfilePreview preview) {
         String a = rule != null ? Dom.value(doc, rule.author) : null;
-        if (a == null) a = meta.get("og:novel:author");
-        if (a == null) a = meta.get("book:author");
+        if (preview != null && a != null) preview.author.record(rule.author, a);
+        if (a == null) a = metadata(meta, "og:novel:author", preview == null ? null : preview.author);
+        if (a == null) a = metadata(meta, "book:author", preview == null ? null : preview.author);
         if (a == null) {
             String text = body.text();
             if (text.length() > 20000) text = text.substring(0, 20000);
             Matcher m = AUTHOR_CN.matcher(text);
-            if (m.find()) a = m.group(1);
-            else {
+            if (m.find()) {
+                a = m.group(1);
+                if (preview != null) preview.author.record("body", m.group());
+            } else {
                 int seen = 0;
                 for (Element e : body.select("span,p,div,li,td,dd,h2,h3,h4,h5,font,b,strong,em,small")) {
                     if (++seen > 4000) break;
@@ -557,6 +576,7 @@ public final class HeuristicEngine {
                     else m.reset();
                     if (m.find()) {
                         a = m.group(1);
+                        if (preview != null) preview.author.record(e, t);
                         break;
                     }
                 }
@@ -675,8 +695,10 @@ public final class HeuristicEngine {
         r.profileChapters.addAll(urls);
     }
 
-    private static String readingEntry(Document doc, String url) {
+    private static String readingEntry(Document doc, String url, ProfilePreview preview) {
         String result = null;
+        Element button = null;
+        String text = null;
         for (Element a : doc.select("a,button,input[type=button],[data-href],[data-url],[onclick]")) {
             String label = Texts.or(a.text(), Texts.or(a.attr("aria-label"), a.attr("value")));
             if (!READ_BOOK.matcher(navText(label)).matches()
@@ -685,7 +707,10 @@ public final class HeuristicEngine {
             if (!Urls.sameSite(url, entry) || Urls.normalize(url).equals(Urls.normalize(entry))) continue;
             if (result != null && !result.equals(entry)) return null;
             result = entry;
+            button = a;
+            text = label;
         }
+        if (preview != null && button != null) preview.start.record(button, text);
         return result;
     }
 

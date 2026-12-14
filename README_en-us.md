@@ -231,7 +231,10 @@ The five reader buttons pair icons with labels. Tap **More** to open a bottom sh
 and direct access to appearance, controls, text and voice options.
 
 **Settings > Reader** lets you keep the system status bar and navigation bar visible independently.
-Both switches are off by default and are also available in **More**. A new book joins the shelf after
+Both switches are off by default and are also available in **More**. When the status bar stays visible,
+the reading background extends behind its icons. The header and book text start below them.
+
+A new book joins the shelf after
 21,000 characters by default, about seven chapters of 3,000 characters each. Forward page turns and
 scrolling count across sessions for each book. Jumps and layout changes add nothing. Enter 0 to disable
 automatic additions. The existing exit preference still applies to unshelved books.
@@ -398,6 +401,7 @@ and custom rules. Enter custom rules as a JSON array using jsoup CSS selectors w
   sites by their current mark. Tapping the active mark again clears it. Subdomains share the same mark.
 - After marking a chapter verified or failed, visit the book details page on the same primary domain and
   choose Tools → Link book details. Check the cover, title, author, Start reading button and description.
+  Each checkbox shows the detected value and its source on the open page. The preview makes no requests.
   Test lists lets you open either address, edit the review or unlink it. These manual checks are independent
   of page recognition, the bookshelf and fetching.
 - In debuggable builds the browser's "Sniff this page" button (magnifier) saves the page DOM to

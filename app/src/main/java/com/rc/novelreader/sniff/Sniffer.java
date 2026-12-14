@@ -42,9 +42,22 @@ public final class Sniffer {
         return analyze(url, Jsoup.parse(html, url), false);
     }
 
+    /** Use browser detection even on unrecognised pages, without learning from a manual review. */
+    public ProfilePreview previewProfile(String url, String html) {
+        Document doc = Jsoup.parse(html, url);
+        ProfilePreview preview = new ProfilePreview();
+        PageResult r = heuristics.analyze(url, doc, rules.match(url, doc), false, preview);
+        preview.title.value = r.book.title;
+        preview.author.value = r.book.author;
+        preview.cover.value = r.book.cover;
+        preview.description.value = r.book.intro;
+        if (!r.bookEntryUrls.isEmpty()) preview.start.value = r.bookEntryUrls.get(0);
+        return preview;
+    }
+
     private PageResult analyze(String url, Document doc, boolean catalogue) {
         SiteRule rule = rules.match(url, doc);
-        PageResult r = heuristics.analyze(url, doc, rule, catalogue);
+        PageResult r = heuristics.analyze(url, doc, rule, catalogue, null);
         if (rule == null || SiteRule.LEARNED.equals(rule.source)) learn(url, r, rule);
         return r;
     }

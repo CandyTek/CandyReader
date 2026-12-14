@@ -44,10 +44,12 @@ public class BrowserDiscoveryTest {
         browser = Ui.launch(new Intent(App.I, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_QUERY, site.url(path)));
     }
 
-    private void js(String script) throws Exception {
+    private String js(String script) throws Exception {
         ArrayBlockingQueue<String> result = new ArrayBlockingQueue<>(1);
         Ui.main(() -> browser.current().web.evaluateJavascript(script, v -> result.offer(v)));
-        assertNotNull(result.poll(5, TimeUnit.SECONDS));
+        String value = result.poll(5, TimeUnit.SECONDS);
+        assertNotNull(value);
+        return value;
     }
 
     private void clickDialog(String id) {
@@ -102,8 +104,15 @@ public class BrowserDiscoveryTest {
         assertTrue(Ui.waitFor(4000, () -> Db.book(book.id).title.equals("我选的书名")));
         clickDialog("com.rc.novelreader:id/cover");
         js(String.format(java.util.Locale.ROOT, insert, "img", "el.src='/covers/jacket.png'"));
+        // Inserting an image only starts the request. The picker copies already decoded pixels.
+        long deadline = SystemClock.uptimeMillis() + 4000;
+        while (!"true".equals(js("el.complete && el.naturalWidth > 0"))) {
+            if (SystemClock.uptimeMillis() >= deadline) fail("Cover did not load");
+            Ui.sleep(50);
+        }
         tapPageCenter();
         assertTrue(Ui.waitFor(4000, () -> Db.book(book.id).cover.equals(site.url("/covers/jacket.png"))));
+        assertTrue(Ui.waitFor(4000, () -> com.rc.novelreader.shelf.Covers.inMemory(site.url("/covers/jacket.png"))));
         SuiteRunner.I.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
         Ui.main(() -> browser.findViewById(R.id.fab).performLongClick());
         assertEquals(View.GONE, (int) Ui.get(() -> browser.findViewById(R.id.fab).getVisibility()));
@@ -213,11 +222,25 @@ public class BrowserDiscoveryTest {
         try {
             SiteTests.mark(chapter, SiteTests.FAIL);
             open("/b/");
-            assertTrue(Ui.waitFor(8000, () -> profile.equals(browser.current().url) && !browser.current().busy()));
+            assertTrue(Ui.waitFor(8000, () -> profile.equals(browser.current().url) && browser.current().sniffed != null));
+            js("document.querySelector('h1').textContent='《新书名》'");
             Ui.main(() -> browser.findViewById(R.id.btnMenu).performClick());
             Ui.tapText(browser.getString(R.string.site_test_bind_profile));
-            Ui.tapText(browser.getString(R.string.site_test_author));
-            Ui.tapText(browser.getString(R.string.site_test_start));
+            AccessibilityNodeInfo review = waitForReview("#info h1");
+            for (String text : new String[]{"新书名", "青山客", "开始阅读", "少年自山中来",
+                    browser.getString(R.string.site_test_no_match)}) {
+                assertFalse(text, review.findAccessibilityNodeInfosByText(text).isEmpty());
+            }
+            // The chapter address is also in the header. Check the separate button target.
+            boolean foundTarget = false;
+            for (AccessibilityNodeInfo item : review.findAccessibilityNodeInfosByText(chapter)) {
+                if (chapter.contentEquals(item.getText())) foundTarget = true;
+            }
+            assertTrue(foundTarget);
+            for (int label : new int[]{R.string.site_test_author, R.string.site_test_start}) {
+                assertTrue(review.findAccessibilityNodeInfosByText(browser.getString(label)).get(0)
+                        .performAction(AccessibilityNodeInfo.ACTION_CLICK));
+            }
             Ui.tapText(browser.getString(R.string.save));
             assertTrue(Ui.waitFor(3000, browser::hasWindowFocus));
             SiteTests.Entry saved = SiteTests.entry(chapter);
@@ -236,6 +259,17 @@ public class BrowserDiscoveryTest {
             SiteTests.mark(chapter, SiteTests.NONE);
             App.prefs().edit().remove("tools_order").commit();
         }
+    }
+
+    private static AccessibilityNodeInfo waitForReview(String selector) {
+        UiAutomation ui = SuiteRunner.I.getUiAutomation();
+        long deadline = SystemClock.uptimeMillis() + 5000;
+        do {
+            AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root != null && !root.findAccessibilityNodeInfosByText(selector).isEmpty()) return root;
+            Ui.sleep(100);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("Missing profile preview " + selector);
     }
 
     @Test public void shelfReturnReleasesTheCardAndPreservesTheLivePage() {
