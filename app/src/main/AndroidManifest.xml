@@ -77,6 +77,8 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="text/html" />
+                <data android:scheme="content" android:mimeType="text/javascript" />
+                <data android:scheme="content" android:mimeType="application/javascript" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -143,6 +145,7 @@
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".settings.ScriptsActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize"
             android:exported="false"
             android:label="@string/user_scripts"
             android:theme="@style/SettingsTheme"

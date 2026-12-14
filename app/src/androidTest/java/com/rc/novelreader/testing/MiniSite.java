@@ -187,6 +187,15 @@ public final class MiniSite implements Closeable {
     }
 
     private Answer answer(String path) {
+        if (path.equals("/test.user.js")) return html("// ==UserScript==\n// @name Test script\n// @version 1.1\n"
+                + "// @match " + url("/links/*") + "\n// @require " + url("/script-lib.js") + "\n"
+                + "// @resource sample " + url("/script-text") + "\n// @grant GM_getResourceText\n"
+                + "// @grant GM_getValue\n// @grant GM_setValue\n// @grant GM_addStyle\n// @grant GM_registerMenuCommand\n"
+                + "// ==/UserScript==\nGM_addStyle('body{color:blue}');GM_setValue('k',42);"
+                + "GM_registerMenuCommand('Example',function(){return 9});"
+                + "return lib + GM_getResourceText('sample') + GM_getValue('k');");
+        if (path.equals("/script-lib.js")) return html("var lib='dependency ';");
+        if (path.equals("/script-text")) return html("resource ");
         Answer a;
         int n = number(path);
         if (path.equals("/filters.txt")) {

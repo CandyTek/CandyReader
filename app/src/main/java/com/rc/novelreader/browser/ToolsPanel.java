@@ -112,7 +112,7 @@ final class ToolsPanel {
     }
 
     private String key(Item item) {
-        return activity.getResources().getResourceEntryName(item.orderKey);
+        return item.customKey == null ? activity.getResources().getResourceEntryName(item.orderKey) : item.customKey;
     }
 
     private int pages() {
@@ -172,8 +172,26 @@ final class ToolsPanel {
 
     private TextView tile(int index) {
         Item item = items.get(index);
-        TextView t = new TextView(activity);
-        t.setText(item.label);
+        TextView t = item.count == 0 ? new TextView(activity) : new TextView(activity) {
+            final android.graphics.Paint ink = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(android.graphics.Canvas canvas) {
+                super.onDraw(canvas);
+                float x = getWidth() / 2f + App.dp(13), y = App.dp(11);
+                ink.setColor(activity.getColor(R.color.brand));
+                canvas.drawCircle(x, y, App.dp(9), ink);
+                ink.setColor(activity.getColor(R.color.surface));
+                ink.setTextSize(App.dp(10));
+                ink.setTextAlign(android.graphics.Paint.Align.CENTER);
+                canvas.drawText(item.count > 99 ? "99+" : Integer.toString(item.count),
+                        x, y - (ink.ascent() + ink.descent()) / 2, ink);
+            }
+        };
+        if (item.title != null) {
+            t.setText(item.title);
+            t.setMaxLines(2);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+        } else t.setText(item.label);
+        if (item.count > 0) t.setContentDescription(activity.getString(item.label) + " · " + item.count);
         t.setTextSize(11.5f);
         t.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         t.setMinHeight(App.dp(72));

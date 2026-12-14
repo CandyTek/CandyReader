@@ -150,7 +150,7 @@ final class Tab {
     int sniffSeq;
     /** Counts page loads: what was started for an earlier page gives up. */
     int pageSeq;
-    private int scriptsDocument = -1;
+    final ScriptRunner scripts = new ScriptRunner(this);
 
     boolean scriptPage(String address, int document) {
         return web != null && documentVisible && document == pageSeq && address != null
@@ -160,12 +160,13 @@ final class Tab {
 
     void runScript(String address, int document, String code, ValueCallback<String> callback) {
         if (!scriptPage(address, document)) return;
-        String body = "(function(){\n" + code + "\n}).call(window)";
-        String action = callback == null ? body + ";" :
-                "var v=" + body + ";if(v===undefined)return ['ok'];"
-                + "var s=typeof v==='object'?JSON.stringify(v,null,2):String(v);return ['ok',String(s).slice(0,16000)];";
-        web.evaluateJavascript("(function(){if(location.href!==" + org.json.JSONObject.quote(address)
-                + ")return;try{" + action + "}catch(e){console.error('userscript',e);return ['error',String(e).slice(0,16000)]}})()", callback);
+        UserScripts.Script temp = new UserScripts.Script();
+        temp.code = code;
+        temp.privateTabs = incognito;
+        scripts.run(temp, address, -1, false, r -> {
+            if (callback != null) callback.onReceiveValue(r.raw != null ? r.raw
+                    : new org.json.JSONArray().put("error").put(r.message).toString());
+        });
     }
     /** The reading-mode button asked for this look: a novel found by it is opened at once. */
     private boolean readAfterSniff;
@@ -524,6 +525,7 @@ final class Tab {
         desktopScale = bypassUaCache = cacheOnly = false;
         readingDestination = null;
         sniffSeq++;
+        scripts.reset();
         pageSeq++;
         sniffed = null;
         shelfDetailOffered = false;
@@ -672,6 +674,7 @@ final class Tab {
                 a.onTabChanged(Tab.this);
                 return true;
             }
+            if (linkHit && a.current() == Tab.this && a.offerScript(u)) return true;
             if (linkHit && (u.equals(hit.getExtra()) || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
                     && openLinkInNewTab(u, from)) return true;
             if (linkHit) allowLinkLoad(u, from);
@@ -737,6 +740,8 @@ final class Tab {
                 return true;
             }
             if (gesture && !request.isRedirect() && "GET".equals(request.getMethod())
+                    && a.current() == Tab.this && a.offerScript(u)) return true;
+            if (gesture && !request.isRedirect() && "GET".equals(request.getMethod())
                     && openLinkInNewTab(u, cur)) return true;
             if (gesture && !request.isRedirect()) allowLinkLoad(u, cur);
             applySite(u);
@@ -768,6 +773,7 @@ final class Tab {
             sniffed = null;
             shelfDetailOffered = false;
             sniffSeq++;
+            scripts.reset();
             pageSeq++;
             readAfterSniff = false;
             if (readingDestination != null && !Urls.sameSite(url, readingDestination)) readingDestination = null;
@@ -782,6 +788,7 @@ final class Tab {
             ((LinkWebView) view).clearTap();
             documentVisible = true;
             committedPage = u;
+            scripts.committed(u);
             rememberIcon(view);
             clickSite = null;
             inject();
@@ -810,12 +817,7 @@ final class Tab {
                 return;
             }
             inject();
-            if (web == view && scriptsDocument != pageSeq && scriptPage(u, pageSeq)) {
-                scriptsDocument = pageSeq;
-                for (UserScripts.Script script : UserScripts.all()) {
-                    if (script.on && script.applies(u)) runScript(u, pageSeq, script.code, null);
-                }
-            }
+            if (web == view) scripts.stage(u, UserScripts.LOAD);
             final String pageTitle = title;
             if (!incognito) App.IO.execute(() -> Db.addHistory(u, pageTitle));
             if (readingDestination != null && a.current() == Tab.this && Urls.sameSite(u, readingDestination)) {
@@ -830,6 +832,7 @@ final class Tab {
         public void doUpdateVisitedHistory(WebView view, String u, boolean isReload) {
             if (u != null && !u.startsWith("about:") && !u.startsWith("data:")) url = pageAddress(u);
             a.onTabChanged(Tab.this);
+            if (web == view && u != null) scripts.changed(u);
             // single-page sites change the URL without a page load
             if (!loading && sniffed != null && u != null && !Urls.normalize(u).equals(Urls.normalize(sniffed.url))) {
                 sniffed = null;
@@ -942,6 +945,9 @@ final class Tab {
     }
 
     private final class Chrome extends WebChromeClient {
+        @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage message) {
+            return scripts.console(message) || super.onConsoleMessage(message);
+        }
         @Override
         public void onProgressChanged(WebView view, int p) {
             // link taps, history moves and redirects report progress before onPageStarted: that is a load too

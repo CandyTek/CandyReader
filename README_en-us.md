@@ -103,13 +103,29 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
 - **Settings** opens a category index. Each category has its own page. Browser options include the
   15 built-in search engines and any number of named custom engines, user agent, cookies, clear data (also on exit), default browser,
-  and user scripts. In **User scripts**, paste JavaScript or import a UTF-8 script file up to 1 MiB.
-  Review its name, included and excluded pages, and automatic-run switch before saving.
-- **Run JavaScript** in the tools menu opens matching saved scripts or a temporary editor for the current
-  HTTP(S) page. Use `return document.title;` to display a synchronous result. Edits in this runner last
-  until the dialog closes. Automatic scripts run individually after page load. The manager reads
-  `@name`, `@match`, `@include`, `@exclude` and `@exclude-match` from userscript headers. Scripts use
-  the page's JavaScript environment and require JavaScript to be enabled for the site.
+  and user scripts. Search by name, group or site. Sort by execution order, recent use, favorites or group.
+  The list checkbox enables or disables the script. Configure automatic execution separately in the editor.
+- **Run JavaScript** in the tools menu or page information shows matching scripts, last results, console output,
+  timings and available error line numbers. Tap to run or hold to edit. Pin scripts, add favorites, show a script
+  in the tools menu, or assign one to a long press on a browser button. The badge counts successful saved scripts.
+- **Editing and trials** start with the current host and manual execution. Select an exact page, a domain with
+  subdomains or all sites. Test a URL against the displayed rules. These rules take precedence until you explicitly
+  reapply the header. Use `return document.title;`, promises or `await`, or evaluate an expression.
+  Tap a result to expand and copy it. Drafts and recent usage are not recorded in private tabs.
+- **Automatic execution** supports visible commit, DOM ready, page load, a delay and optional reruns on URL changes
+  within a document. Scripts in the same phase start in execution order. Pause future runs globally or per host.
+  Reload to clear page changes. Saved scripts require separate opt-in for private tabs.
+- **Installation and updates** accept pasted code, `.user.js` links, URLs and UTF-8 files up to 1 MiB.
+  Review source, version, author, grants and compatibility before saving. Replace a duplicate or keep both.
+  Export or share individual source files. Check for updates manually or once a day when opening the manager.
+  Updates require review. Dependency downloads, GM requests and automatic update checks default to off.
+- **Compatibility** covers `@match`, `@include`, exclusions, `@run-at`, `@grant`, `@require` and `@resource`.
+  Confirm downloads of dependencies and resources in the editor. Fetch them again after clearing the cache.
+  Supported grants include `GM_addStyle`, `GM_getValue`, `GM_setValue`, `GM_deleteValue`, `GM_listValues`,
+  `GM_registerMenuCommand`, `GM_getResourceText`, `GM_getResourceURL` and basic `GM_xmlhttpRequest`.
+  Only run trusted scripts. Code shares the page environment. Storage is per origin and script, and document-only
+  in private tabs. Browser cross-origin rules apply. Visible commit may follow site scripts. Stop cancels waiting
+  and tracked timers and requests but cannot interrupt a synchronous loop.
 
 `AdBlocker` works in three layers:
 

@@ -27,7 +27,7 @@ public final class BarActions {
             "bookmark", "find", "share", "copy_link",
             "fullscreen", "desktop", "night", "no_images",
             "settings", "clear_data", "exit",
-            "shelf", "reading_mode", "detect_novel", "continue_reading", "scan_qr"};
+            "shelf", "reading_mode", "detect_novel", "continue_reading", "scan_qr", "scripts"};
     private static final int[] NAMES = {R.string.none,
             R.string.act_close_tab, R.string.new_tab, R.string.incognito_tab, R.string.reopen_closed, R.string.act_tab_list,
             R.string.back, R.string.forward, R.string.act_back_list, R.string.start_page, R.string.refresh,
@@ -36,7 +36,7 @@ public final class BarActions {
             R.string.add_bookmark, R.string.find_in_page, R.string.share, R.string.copy_link,
             R.string.fullscreen, R.string.desktop_mode, R.string.night_mode, R.string.no_images,
             R.string.settings, R.string.clear_data, R.string.exit,
-            R.string.bookshelf, R.string.reading_mode, R.string.detect_novel, R.string.act_continue, R.string.scan_qr};
+            R.string.bookshelf, R.string.reading_mode, R.string.detect_novel, R.string.act_continue, R.string.scan_qr, R.string.run_script};
 
     private BarActions() {
     }
@@ -47,6 +47,7 @@ public final class BarActions {
         for (int i = 0; i < BUTTONS.length; i++) if (BUTTONS[i].equals(button)) def = DEFAULTS[i];
         String id = App.prefs().getString("long_" + button, def);
         // an id from a newer version, or a damaged value: the button's own default
+        if (id.startsWith("script:") && UserScripts.find(id.substring(7)) != null) return id;
         return index(id) < 0 ? def : id;
     }
 
@@ -59,7 +60,10 @@ public final class BarActions {
     public static void configure(final Activity a) {
         CharSequence[] rows = new CharSequence[BUTTONS.length];
         for (int i = 0; i < rows.length; i++) {
-            rows[i] = a.getString(BUTTON_NAMES[i]) + "  →  " + a.getString(NAMES[index(of(BUTTONS[i]))]);
+            String id = of(BUTTONS[i]);
+            String label = id.startsWith("script:") ? a.getString(R.string.js_run_named,
+                    ScriptEditor.display(a, UserScripts.find(id.substring(7)))) : a.getString(NAMES[index(id)]);
+            rows[i] = a.getString(BUTTON_NAMES[i]) + "  →  " + label;
         }
         new AlertDialog.Builder(a).setTitle(R.string.pref_long_press)
                 .setItems(rows, (d, which) -> choose(a, which))
@@ -73,11 +77,16 @@ public final class BarActions {
     }
 
     private static void choose(final Activity a, final int button) {
-        CharSequence[] names = new CharSequence[IDS.length];
-        for (int i = 0; i < names.length; i++) names[i] = a.getString(NAMES[i]);
+        java.util.List<String> ids = new java.util.ArrayList<>(java.util.Arrays.asList(IDS));
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (int name : NAMES) names.add(a.getString(name));
+        for (UserScripts.Script s : UserScripts.all()) {
+            names.add(a.getString(R.string.js_run_named, ScriptEditor.display(a, s)));
+            ids.add("script:" + s.id);
+        }
         new AlertDialog.Builder(a).setTitle(BUTTON_NAMES[button])
-                .setSingleChoiceItems(names, index(of(BUTTONS[button])), (d, which) -> {
-                    App.prefs().edit().putString("long_" + BUTTONS[button], IDS[which]).apply();
+                .setSingleChoiceItems(names.toArray(new String[0]), ids.indexOf(of(BUTTONS[button])), (d, which) -> {
+                    App.prefs().edit().putString("long_" + BUTTONS[button], ids.get(which)).apply();
                     d.dismiss();
                     configure(a);
                 })

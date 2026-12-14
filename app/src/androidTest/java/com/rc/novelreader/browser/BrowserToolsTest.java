@@ -29,6 +29,7 @@ public class BrowserToolsTest {
             UserScripts.Script invalid = new UserScripts.Script(), valid = new UserScripts.Script();
             String address = site.url("/links/");
             valid.match = invalid.match = address;
+            invalid.on = valid.on = true;
             invalid.code = "var = ;";
             valid.code = "document.title='Script '+(window.count=(window.count || 0)+1);";
             UserScripts.Script manual = new UserScripts.Script();
@@ -58,12 +59,20 @@ public class BrowserToolsTest {
                 assertFalse(Ui.get(() -> tab.scriptPage(address, document - 1)));
                 Ui.main(() -> PageInfoSheet.scripts(a, tab));
                 Ui.tapText(a.getString(R.string.script_disabled_name, manual.name));
-                scriptDialogNode(manual.code);
-                AccessibilityNodeInfo run = scriptDialogNode(a.getString(R.string.run_script));
-                assertTrue(run.performAction(AccessibilityNodeInfo.ACTION_CLICK));
                 scriptDialogNode("Script 1 manual");
                 assertTrue(scriptDialogNode(a.getString(R.string.ok)).performAction(AccessibilityNodeInfo.ACTION_CLICK));
-                assertTrue(scriptDialogNode(a.getString(R.string.cancel)).performAction(AccessibilityNodeInfo.ACTION_CLICK));
+                assertEquals(R.string.script_error, (int) Ui.get(() -> tab.scripts.runs.get(invalid.id).state));
+                assertEquals(R.string.js_success, (int) Ui.get(() -> tab.scripts.runs.get(valid.id).state));
+                result.set(null);
+                Ui.main(() -> tab.runScript(address, document, "console.log('async'); return await Promise.resolve(42);", result::set));
+                assertTrue(Ui.waitFor(3000, () -> result.get() != null));
+                org.json.JSONArray async = new org.json.JSONArray(result.get());
+                assertEquals("42", async.getString(1));
+                assertTrue(async.getString(2).contains("async"));
+                result.set(null);
+                Ui.main(() -> tab.runScript(address, document, "return 'x'.repeat(17000)", result::set));
+                assertTrue(Ui.waitFor(3000, () -> result.get() != null));
+                assertTrue(new org.json.JSONArray(result.get()).getBoolean(3));
                 Ui.main(() -> tab.web.getSettings().setJavaScriptEnabled(false));
                 assertFalse(Ui.get(() -> tab.scriptPage(address, document)));
             } finally {
@@ -72,6 +81,211 @@ public class BrowserToolsTest {
                     UserScripts.all().remove(invalid);
                     UserScripts.all().remove(manual);
                 });
+                Ui.finish(a);
+            }
+        }
+    }
+
+    @Test public void scriptsHaveExplicitDownloadsAndPageScopedState() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            String url = site.url("/links/");
+            String source = site.url("/test.user.js");
+            App.prefs().edit().remove("script_dependencies").remove("script_network").remove("script_updates").apply();
+            UserScripts.Script s = com.rc.novelreader.net.ScriptFiles.download(source);
+            assertFalse(s.on);
+            assertEquals(1, site.hits("/test.user.js"));
+            assertNull(com.rc.novelreader.net.ScriptFiles.update(s));
+            s.code = s.code.replace("1.1\n", "1.0\n");
+            assertNotNull(com.rc.novelreader.net.ScriptFiles.update(s));
+            assertEquals(0, site.hits("/script-lib.js"));
+            BrowserActivity a = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, url));
+            try {
+                Tab tab = Ui.get(a::current);
+                assertTrue(Ui.waitFor(8000, () -> tab.scriptPage(url, tab.pageSeq) && !tab.busy()));
+                ScriptRunner.Run missing = Ui.get(() -> tab.scripts.run(s, url, -1, false, null));
+                assertTrue(Ui.waitFor(3000, () -> missing.state == R.string.script_error));
+                assertEquals(0, site.hits("/script-lib.js"));
+                App.prefs().edit().putBoolean("script_dependencies", true).apply();
+                com.rc.novelreader.net.ScriptFiles.dependencies(s, UserScripts.parse(s.code), true);
+                App.prefs().edit().remove("script_dependencies").apply();
+                ScriptRunner.Run run = Ui.get(() -> tab.scripts.run(s, url, -1, false, null));
+                assertTrue(Ui.waitFor(3000, () -> !run.running()));
+                assertEquals("dependency resource 42", run.message);
+                assertEquals("Example", run.commands.get(0));
+                ScriptRunner.Run menu = Ui.get(() -> tab.scripts.run(s, url, 0, false, null));
+                assertTrue(Ui.waitFor(3000, () -> !menu.running()));
+                assertEquals("9", menu.message);
+                assertEquals(1, site.hits("/script-lib.js"));
+                assertEquals(1, site.hits("/script-text"));
+                s.code = "return new Promise(resolve => setTimeout(resolve, 4000))";
+                ScriptRunner.Run waiting = Ui.get(() -> tab.scripts.run(s, url, -1, false, null));
+                Ui.sleep(200);
+                Ui.main(waiting::stop);
+                assertEquals(R.string.js_stopped, waiting.state);
+                s.code = "// ==UserScript==\n// @grant GM_xmlhttpRequest\n// ==/UserScript==\n"
+                        + "GM_xmlhttpRequest({url:'/script-text'});";
+                ScriptRunner.Run denied = Ui.get(() -> tab.scripts.run(s, url, -1, false, null));
+                assertTrue(Ui.waitFor(3000, () -> denied.state == R.string.script_error));
+                assertEquals(1, site.hits("/script-text"));
+                App.prefs().edit().putBoolean("script_network", true).apply();
+                ScriptRunner.Run granted = Ui.get(() -> tab.scripts.run(s, url, -1, false, null));
+                assertTrue(Ui.waitFor(3000, () -> granted.state == R.string.js_success));
+                assertEquals(2, site.hits("/script-text"));
+            } finally {
+                App.prefs().edit().remove("script_network").apply();
+                Ui.finish(a);
+            }
+        }
+    }
+
+    @Test public void scriptsRespectRoutesPauseAndPrivateTabs() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            String url = site.url("/links/");
+            UserScripts.Script s = new UserScripts.Script();
+            s.on = s.changes = true;
+            s.timing = UserScripts.DOM;
+            s.match = url + "*";
+            s.code = "return window.steps = (window.steps || 0) + 1;";
+            Ui.main(() -> UserScripts.all().add(s));
+            BrowserActivity a = Ui.launch(new Intent(App.I, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_QUERY, url));
+            try {
+                Tab tab = Ui.get(a::current);
+                assertTrue(Ui.waitFor(8000, () -> tab.scripts.runs.containsKey(s.id)
+                        && "1".equals(tab.scripts.runs.get(s.id).message)));
+                Ui.main(() -> tab.web.evaluateJavascript("history.pushState({},'', '#one')", null));
+                assertTrue(Ui.waitFor(3000, () -> tab.scripts.runs.containsKey(s.id)
+                        && "2".equals(tab.scripts.runs.get(s.id).message)));
+                Ui.main(() -> {
+                    UserScripts.pauseSite(url, true);
+                    tab.web.evaluateJavascript("history.pushState({},'', '#two')", null);
+                });
+                assertTrue(Ui.waitFor(3000, () -> tab.address().endsWith("#two")));
+                Ui.sleep(300);
+                assertEquals("2", Ui.get(() -> tab.scripts.runs.get(s.id).message));
+                Ui.main(() -> UserScripts.pauseSite(url, false));
+                Tab other = Ui.get(() -> a.openTab(url, null, true, false));
+                assertTrue(Ui.waitFor(8000, () -> other.scriptPage(url, other.pageSeq) && !other.busy()));
+                assertFalse(Ui.get(() -> other.scripts.runs.containsKey(s.id)));
+                long recent = s.recent();
+                Ui.main(() -> { s.privateTabs = true; other.reload(); });
+                assertTrue(Ui.waitFor(8000, () -> other.scripts.runs.containsKey(s.id)
+                        && "1".equals(other.scripts.runs.get(s.id).message)));
+                assertEquals(recent, s.recent());
+            } finally {
+                Ui.main(() -> { UserScripts.pauseSite(url, false); UserScripts.all().remove(s); });
+                Ui.finish(a);
+            }
+        }
+    }
+
+    @Test public void scriptEditorCanTryWithoutOverwritingAndSaveWithoutWideningScope() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            String url = site.url("/links/");
+            UserScripts.Script s = UserScripts.metadata("// ==UserScript==\n// @name Edit example\n// @match "
+                    + url + "\n// ==/UserScript==\nreturn 1;");
+            Ui.main(() -> UserScripts.all().add(s));
+            BrowserActivity a = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, url));
+            try {
+                Tab tab = Ui.get(a::current);
+                assertTrue(Ui.waitFor(8000, () -> tab.scriptPage(url, tab.pageSeq) && !tab.busy()));
+                Ui.main(() -> ScriptEditor.page(a, tab, s, false));
+                AccessibilityNodeInfo code = scriptDialogNode(s.code);
+                android.os.Bundle text = new android.os.Bundle();
+                text.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "return 1234;");
+                assertTrue(code.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, text));
+                Ui.tapText(a.getString(R.string.js_run));
+                assertTrue(Ui.waitFor(3500, () -> tab.scripts.runs.containsKey(s.id)
+                        && "1234".equals(tab.scripts.runs.get(s.id).message)));
+                assertTrue(s.code.contains("@match"));
+                Ui.tapText(a.getString(R.string.save));
+                assertTrue(Ui.waitFor(3000, () -> UserScripts.find(s.id) != s));
+                UserScripts.Script updated = Ui.get(() -> UserScripts.find(s.id));
+                assertEquals(url, updated.match);
+                assertEquals("return 1234;", updated.code);
+                assertFalse(updated.on);
+                assertFalse(updated.applies(site.url("/other/")));
+                Ui.main(() -> ScriptEditor.confirmDelete(a, updated, () -> {}));
+                Ui.tapText(a.getString(R.string.cancel));
+                assertSame(updated, Ui.get(() -> UserScripts.find(s.id)));
+            } finally {
+                Ui.main(() -> { UserScripts.all().remove(UserScripts.find(s.id)); UserScripts.save(); });
+                Ui.finish(a);
+            }
+        }
+    }
+
+    @Test public void userScriptLinkNeedsReviewAndDoesNotDownloadDependencies() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            String url = site.url("/test.user.js");
+            BrowserActivity a = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, url));
+            int before = Ui.get(() -> UserScripts.all().size());
+            android.app.Instrumentation.ActivityMonitor monitor = SuiteRunner.I.addMonitor(
+                    com.rc.novelreader.settings.ScriptsActivity.class.getName(), null, false);
+            android.app.Activity manager = null;
+            try {
+                scriptDialogNode(url);
+                assertEquals(0, site.hits("/test.user.js"));
+                Ui.tapText(a.getString(R.string.js_review));
+                manager = monitor.waitForActivityWithTimeout(4000);
+                assertNotNull(manager);
+                scriptDialogNode("Test script");
+                assertEquals(before, (int) Ui.get(() -> UserScripts.all().size()));
+                Ui.tapText(a.getString(R.string.save));
+                assertTrue(Ui.waitFor(3000, () -> UserScripts.all().size() == before + 1));
+                UserScripts.Script installed = Ui.get(() -> UserScripts.all().get(before));
+                assertFalse(installed.on);
+                assertFalse(installed.privateTabs);
+                assertEquals(url, installed.source);
+                assertEquals(1, site.hits("/test.user.js"));
+                assertEquals(0, site.hits("/script-lib.js"));
+                assertEquals(0, site.hits("/script-text"));
+            } finally {
+                SuiteRunner.I.removeMonitor(monitor);
+                Ui.main(() -> {
+                    if (UserScripts.all().size() > before) UserScripts.all().remove(before);
+                    UserScripts.save();
+                });
+                Ui.finish(manager);
+                Ui.finish(a);
+            }
+        }
+    }
+
+    @Test public void scriptStagesAreOrderedAndPendingWorkCannotFollowNavigation() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            String url = site.url("/links/");
+            java.util.List<UserScripts.Script> ordered = new java.util.ArrayList<>();
+            for (int timing : new int[]{UserScripts.LOAD, UserScripts.START, UserScripts.DOM, UserScripts.LOAD, UserScripts.DELAY}) {
+                UserScripts.Script s = new UserScripts.Script();
+                s.on = true;
+                s.match = url;
+                s.timing = timing;
+                s.delay = 350;
+                s.code = "return window.order = (window.order || '') + '" + ordered.size() + "';";
+                ordered.add(s);
+            }
+            Ui.main(() -> UserScripts.all().addAll(ordered));
+            BrowserActivity a = Ui.launch(new Intent(App.I, BrowserActivity.class).putExtra(BrowserActivity.EXTRA_QUERY, url));
+            try {
+                Tab t = Ui.get(a::current);
+                String id = ordered.get(4).id;
+                assertTrue(Ui.waitFor(8000, () -> t.scripts.runs.containsKey(id)
+                        && "12034".equals(t.scripts.runs.get(id).message)));
+                assertEquals(5, (int) Ui.get(t.scripts::count));
+                Ui.main(() -> {
+                    ordered.get(4).delay = 1000;
+                    t.reload();
+                });
+                assertTrue(Ui.waitFor(8000, () -> t.scripts.count() == 4));
+                Ui.main(() -> t.load(site.url("/cacheable/")));
+                assertTrue(Ui.waitFor(5000, () -> t.address().endsWith("/cacheable/") && !t.busy()));
+                Ui.sleep(1100);
+                assertEquals(0, (int) Ui.get(t.scripts::count));
+            } finally {
+                Ui.main(() -> UserScripts.all().removeAll(ordered));
                 Ui.finish(a);
             }
         }

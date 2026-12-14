@@ -134,6 +134,12 @@
             android:key="user_scripts"
             android:summary="@string/pref_scripts_sum"
             android:title="@string/user_scripts" />
+        <SwitchPreference android:key="script_dependencies" android:defaultValue="false"
+            android:title="@string/js_deps_switch" android:summary="@string/js_deps_hint" />
+        <SwitchPreference android:key="script_network" android:defaultValue="false"
+            android:title="@string/js_network" android:summary="@string/js_network_hint" />
+        <SwitchPreference android:key="script_updates" android:defaultValue="false"
+            android:title="@string/js_updates" android:summary="@string/js_updates_hint" />
     </PreferenceScreen>
     <PreferenceScreen android:key="privacy_settings" android:title="@string/pref_cat_privacy"
         android:summary="@string/pref_page_privacy_hint" android:icon="@drawable/ic_lock">

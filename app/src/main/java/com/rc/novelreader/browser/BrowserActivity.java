@@ -187,6 +187,26 @@ public class BrowserActivity extends Activity {
         App.prefs().edit().putStringSet("js_off_hosts", new HashSet<>(jsOffSet())).apply();
     }
 
+    void toggleSiteJs(Tab t, String url) {
+        if (t != cur || !url.equals(t.address())) return;
+        String host = Urls.host(url);
+        setJsOff(host, !jsOff(host));
+        for (Tab other : tabs) if (Urls.host(other.address()).equals(host)) other.applySettings();
+        App.toast(getString(jsOff(host) ? R.string.js_site_off : R.string.js_site_on));
+        t.reload();
+    }
+
+    boolean offerScript(String address) {
+        if (!UserScripts.matches("*", address) || !Urls.path(address).toLowerCase(java.util.Locale.ROOT).endsWith(".user.js"))
+            return false;
+        new AlertDialog.Builder(this).setTitle(R.string.js_install).setMessage(address)
+                .setNegativeButton(R.string.cancel, null)
+                .setNeutralButton(R.string.err_open_web, (d,w) -> { cur.load(address); refreshUi(); })
+                .setPositiveButton(R.string.js_review, (d,w) -> startActivity(new Intent(this,
+                        com.rc.novelreader.settings.ScriptsActivity.class).putExtra("install", address))).show();
+        return true;
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     @Override
@@ -383,7 +403,12 @@ public class BrowserActivity extends Activity {
                 } catch (SecurityException ignored) {
                 }
             }
-            if (readable && "text/html".equalsIgnoreCase(documentType)) {
+            if (readable && ("text/javascript".equalsIgnoreCase(documentType)
+                    || "application/javascript".equalsIgnoreCase(documentType))) {
+                if (cur == null) openTab(null, null, false, false);
+                startActivity(new Intent(this, com.rc.novelreader.settings.ScriptsActivity.class)
+                        .setData(document).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            } else if (readable && "text/html".equalsIgnoreCase(documentType)) {
                 Tab t = cur != null && cur.isHome() ? cur : openTab(null, cur, cur != null && cur.incognito, false);
                 t.allowDocument(document);
                 t.load(document.toString());
@@ -396,6 +421,10 @@ public class BrowserActivity extends Activity {
         }
         String u = q == null ? null : resolve(q);
         if (u != null) {
+            if (u.startsWith("http") && Urls.path(u).toLowerCase(java.util.Locale.ROOT).endsWith(".user.js")) {
+                if (cur == null) openTab(null, null, false, false);
+                if (offerScript(u)) return;
+            }
             if (libraryLink && openLinkInNewTab(cur, u) != null) return;
             // coming back from the reader to the page it was opened from: no second tab for the same address
             String key = Urls.tabKey(u);
@@ -916,6 +945,7 @@ public class BrowserActivity extends Activity {
         String url = resolve(input);
         if (url == null) return;
         blurUrl();
+        if (offerScript(url)) return;
         cur.load(url);
         refreshUi();
         cur.web.requestFocus();
@@ -1026,7 +1056,15 @@ public class BrowserActivity extends Activity {
         if (urlBox.hasFocus()) blurUrl();
         final boolean page = cur.url.startsWith("http");
         final android.content.SharedPreferences p = App.prefs();
+        if (id.startsWith("script:")) {
+            UserScripts.Script script = UserScripts.find(id.substring(7));
+            if (script != null) ScriptPanel.quick(this, cur, script, cur.address(), cur.pageSeq, -1);
+            return true;
+        }
         switch (id) {
+            case "scripts":
+                ScriptPanel.show(this, cur);
+                break;
             case "close_tab":
                 closeTab(cur);
                 break;
@@ -1750,6 +1788,8 @@ public class BrowserActivity extends Activity {
     static final class Item {
         final int icon, label;
         final int orderKey;
+        String customKey, title;
+        int count;
         final boolean on, enabled;
         final Runnable action;
 
@@ -2091,7 +2131,26 @@ public class BrowserActivity extends Activity {
         if (allNavigation) items.add(strictTool(StrictSites.NAVIGATION.exceptions, site, R.drawable.ic_strict_navigation,
                 R.string.strict_navigation_except, R.string.strict_navigation_restore));
         items.add(new Item(R.drawable.ic_info, R.string.page_info, false, any, this::showPageInfo));
-        items.add(new Item(R.drawable.ic_code, R.string.run_script, false, page, () -> PageInfoSheet.scripts(this, cur)));
+        Tab target = cur;
+        int document = target.pageSeq;
+        Item scripts = new Item(R.drawable.ic_code, R.string.run_script, false, page, () -> PageInfoSheet.scripts(this, cur));
+        scripts.count = cur.scripts.count();
+        items.add(scripts);
+        for (UserScripts.Script s : UserScripts.all()) if (s.tool) {
+            Item shortcut = new Item(R.drawable.ic_code, R.string.run_script, s.favorite,
+                    page && s.allowed(pageUrl, target.incognito) && !UserScripts.paused(pageUrl),
+                    () -> ScriptPanel.quick(this, target, s, pageUrl, document, -1));
+            shortcut.title = ScriptEditor.display(this, s);
+            shortcut.customKey = "script:" + s.id;
+            items.add(shortcut);
+        }
+        items.add(new Item(R.drawable.ic_code, R.string.javascript, page && p.getBoolean("javascript", true)
+                && !jsOff(site), page, () -> {
+            if (!p.getBoolean("javascript", true)) {
+                App.toast(getString(R.string.js_global_off));
+                startActivity(new Intent(this, SettingsActivity.class));
+            } else toggleSiteJs(target, pageUrl);
+        }));
         items.add(new Item(R.drawable.ic_code, R.string.view_source, false, page, this::viewSource));
 
         items.add(new Item(R.drawable.ic_print, R.string.print_or_pdf, false, any, this::printPage));

@@ -66,6 +66,48 @@ public class BrowserLogicTest {
         assertFalse(UserScripts.matches("", "https://c.com/page"));
     }
 
+    @Test public void newScriptsNeedExplicitAutomationAndPrivateAccess() {
+        UserScripts.Script s = UserScripts.metadata("return 42;");
+        assertFalse(s.on);
+        assertFalse(s.allowed("https://a.invalid/", true));
+        s.match = "*.a.invalid";
+        assertTrue(s.applies("https://m.a.invalid/x"));
+        assertFalse(s.applies("https://not-a.invalid/"));
+        s.match = "a.invalid/book/*";
+        assertTrue(s.applies("https://a.invalid/book/1?next=2"));
+        assertFalse(s.applies("https://a.invalid/home"));
+        s.match = "=https://a.invalid/book/1,2#p";
+        assertTrue(s.applies("https://a.invalid/book/1,2#p"));
+        assertFalse(s.applies("https://a.invalid/book/1,2#q"));
+        s.enabled = false;
+        assertFalse(s.allowed("https://a.invalid/book/1,2#p", false));
+        assertFalse(UserScripts.matches("https://a.invalid/book/1,2","https://a.invalid/book/1"));
+    }
+
+    @Test public void scopeSurvivesHeaderRemovalAndRoundTrip() throws Exception {
+        UserScripts.Header h = UserScripts.parse("// ==UserScript==\n// @name Test\n// @version 2.1\n"
+                + "// @match https://a.invalid/*\n// @author Reader\n// @run-at document-start\n"
+                + "// @grant GM_getValue\n// @grant GM_other\n// @require https://a.invalid/lib.js\n// ==/UserScript==\nreturn 1;");
+        assertEquals("2.1", h.version);
+        assertEquals("Reader", h.author);
+        assertEquals(UserScripts.START, h.defaults.timing);
+        assertTrue(h.dependencies());
+        assertEquals(Collections.singletonList("GM_other"), h.unsupported);
+        UserScripts.Script s = h.defaults;
+        s.code = "return 2;";
+        s.on = s.privateTabs = s.favorite = s.pinned = s.changes = s.tool = true;
+        s.group = "Reading";
+        UserScripts.Script copy = UserScripts.Script.from(new org.json.JSONObject(s.json().toString()));
+        assertEquals(s.id, copy.id);
+        assertEquals("Reading", copy.group);
+        assertTrue(copy.on && copy.favorite && copy.pinned && copy.changes && copy.tool);
+        assertTrue(copy.allowed("https://a.invalid/test", true));
+        assertFalse(copy.allowed("https://b.invalid/test", false));
+        UserScripts.Script legacy = UserScripts.Script.from(new org.json.JSONObject().put("code", "return 1;"));
+        assertTrue(legacy.on);
+        assertFalse(legacy.privateTabs);
+    }
+
     @Test
     public void userScriptHeaderIsRead() {
         UserScripts.Script s = UserScripts.metadata("// ==UserScript==\n// @name   Hide footer\n// @match  https://*.example.com/*\n"
