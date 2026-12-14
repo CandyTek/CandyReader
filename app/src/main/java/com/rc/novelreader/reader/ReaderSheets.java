@@ -667,7 +667,7 @@ final class ReaderSheets {
                     x.dismiss();
                 })
                 .setNeutralButton(R.string.rd_font_import, (x, w) -> a.pick(ReaderActivity.REQ_FONT))
-                .setPositiveButton(R.string.rd_font_download, (x, w) -> fontSources())
+                .setPositiveButton(R.string.rd_font_download, (x, w) -> new FontSources().show())
                 .setNegativeButton(R.string.cancel, null).create();
         d.getListView().setOnItemLongClickListener((p, v, pos, id) -> {
             if (pos < 3) return false;
@@ -684,33 +684,102 @@ final class ReaderSheets {
         if (keys.size() > 3) App.toast(a.getString(R.string.rd_hold_to_delete));
     }
 
-    private void fontSources() {
-        LinearLayout col = column();
-        note(col, R.string.rd_font_help).setTextColor(a.getColor(R.color.reader_panel_text));
-        AlertDialog dialog = dlg(R.string.rd_font_sources).setView(scroll(col))
-                .setNegativeButton(R.string.cancel, null).create();
-        int[][] links = {
-                {R.string.rd_font_wenkai, R.string.font_wenkai_url},
-                {R.string.rd_font_screen, R.string.font_screen_url},
-                {R.string.rd_font_serif_sc, R.string.font_serif_url},
-                {R.string.rd_font_sans_sc, R.string.font_sans_url},
-                {R.string.rd_font_maple, R.string.font_maple_url}
-        };
-        for (int[] link : links) {
+    private final class FontSources {
+        final LinearLayout body = column();
+        final View list = scroll(body);
+        final TextView open = chip(a.getString(R.string.rd_font_open));
+        final TextView personal = chip(a.getString(R.string.rd_font_personal));
+        AlertDialog dialog;
+
+        void show() {
+            LinearLayout panel = new LinearLayout(a);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout tabs = new LinearLayout(a);
+            tabs.setPadding(App.dp(22), App.dp(12), App.dp(22), App.dp(4));
+            for (TextView tab : new TextView[]{open, personal}) {
+                tab.setMinHeight(App.dp(48));
+                tab.setOnClickListener(v -> select(tab));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+                lp.setMargins(App.dp(3), 0, App.dp(3), 0);
+                tabs.addView(tab, lp);
+            }
+            panel.addView(tabs);
+            panel.addView(list);
+            dialog = dlg(R.string.rd_font_download).setView(panel)
+                    .setNegativeButton(R.string.cancel, null).create();
+            select(open);
+            dialog.show();
+        }
+
+        void select(TextView tab) {
+            if (tab.isSelected()) return;
+            open.setSelected(tab == open);
+            personal.setSelected(tab == personal);
+            body.removeAllViews();
+            list.scrollTo(0, 0);
+            note(body, R.string.rd_font_help).setTextColor(a.getColor(R.color.reader_panel_text));
+            note(body, R.string.rd_font_steps);
+            if (tab == personal) {
+                heading(R.string.rd_font_personal_help);
+                link(R.string.rd_font_kesong, R.string.font_kesong_url);
+                link(R.string.rd_font_songran, R.string.font_songran_url);
+                link(R.string.rd_font_benhei, R.string.font_benhei_url);
+                link(R.string.rd_font_jianyuan, R.string.font_jianyuan_url);
+                return;
+            }
+            heading(R.string.rd_font_screen_group);
+            link(R.string.rd_font_screen, R.string.font_screen_url);
+            link(R.string.rd_font_xizhi, R.string.font_xizhi_url);
+            heading(R.string.rd_font_kai_group);
+            link(R.string.rd_font_wenkai, R.string.font_wenkai_url);
+            link(R.string.rd_font_wenkai_gb, R.string.font_wenkai_gb_url);
+            link(R.string.rd_font_wenkai_tc, R.string.font_wenkai_tc_url);
+            heading(R.string.rd_font_serif_group);
+            link(R.string.rd_font_serif_sc, R.string.font_serif_url);
+            link(R.string.rd_font_zhisong, R.string.font_zhisong_url);
+            link(R.string.rd_font_zhuque, R.string.font_zhuque_url);
+            link(R.string.rd_font_genryu, R.string.font_genryu_url);
+            heading(R.string.rd_font_sans_group);
+            link(R.string.rd_font_sans_sc, R.string.font_sans_url);
+            link(R.string.rd_font_xihei, R.string.font_xihei_url);
+            link(R.string.rd_font_glow, R.string.font_glow_url);
+            link(R.string.rd_font_gensen, R.string.font_gensen_url);
+            heading(R.string.rd_font_latin_group);
+            link(R.string.rd_font_charis, R.string.font_charis_url);
+            link(R.string.rd_font_gentium, R.string.font_gentium_url);
+            link(R.string.rd_font_maple, R.string.font_maple_url);
+        }
+
+        void heading(int label) {
+            TextView t = note(body, label);
+            t.setTextColor(a.getColor(R.color.reader_accent));
+            t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            t.setPadding(0, App.dp(12), 0, App.dp(4));
+        }
+
+        void link(int name, int url) {
             android.widget.Button item = new android.widget.Button(a, null, android.R.attr.borderlessButtonStyle);
             item.setAllCaps(false);
             item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            item.setText(link[0]);
-            item.setTextColor(a.getColor(R.color.reader_accent));
+            item.setText(name);
+            item.setTextColor(a.getColor(R.color.reader_panel_text));
             item.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_globe, 0);
-            item.setCompoundDrawableTintList(item.getTextColors());
+            item.setCompoundDrawablePadding(App.dp(8));
+            item.setCompoundDrawableTintList(a.getColorStateList(R.color.reader_accent));
             item.setOnClickListener(v -> {
-                dialog.dismiss();
-                com.rc.novelreader.browser.BrowserActivity.open(a, a.getString(link[1]));
+                if (personal.isSelected()) {
+                    dlg(name).setMessage(R.string.rd_font_personal_terms)
+                            .setNegativeButton(R.string.cancel, null)
+                            .setPositiveButton(R.string.rd_font_visit, (d, w) -> visit(url)).show();
+                } else visit(url);
             });
-            col.addView(item, new LinearLayout.LayoutParams(-1, -2));
+            body.addView(item, new LinearLayout.LayoutParams(-1, -2));
         }
-        dialog.show();
+
+        void visit(int url) {
+            dialog.dismiss();
+            com.rc.novelreader.browser.BrowserActivity.open(a, a.getString(url));
+        }
     }
 
     static String nameOf(ReaderActivity a, Uri uri, String fallback) {

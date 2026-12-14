@@ -2,7 +2,22 @@
 <resources>
     <string name="font_wenkai_url" translatable="false">https://github.com/lxgw/LxgwWenKai/releases</string>
     <string name="font_screen_url" translatable="false">https://github.com/lxgw/LxgwWenKai-Screen/releases</string>
+    <string name="font_xizhi_url" translatable="false">https://github.com/lxgw/LxgwNeoXiZhi-Screen/releases</string>
+    <string name="font_wenkai_gb_url" translatable="false">https://github.com/lxgw/LxgwWenkaiGB/releases</string>
+    <string name="font_wenkai_tc_url" translatable="false">https://github.com/lxgw/LxgwWenkaiTC/releases</string>
     <string name="font_serif_url" translatable="false">https://github.com/adobe-fonts/source-han-serif/releases</string>
+    <string name="font_zhisong_url" translatable="false">https://github.com/lxgw/LxgwNeoZhiSong/releases</string>
+    <string name="font_zhuque_url" translatable="false">https://github.com/TrionesType/zhuque/releases</string>
+    <string name="font_genryu_url" translatable="false">https://github.com/ButTaiwan/genryu-font/releases</string>
     <string name="font_sans_url" translatable="false">https://github.com/adobe-fonts/source-han-sans/releases</string>
+    <string name="font_xihei_url" translatable="false">https://github.com/lxgw/LxgwNeoXiHei/releases</string>
+    <string name="font_glow_url" translatable="false">https://github.com/welai/glow-sans/releases</string>
+    <string name="font_gensen_url" translatable="false">https://github.com/ButTaiwan/gensen-font/releases</string>
     <string name="font_maple_url" translatable="false">https://github.com/subframe7536/maple-font/releases</string>
+    <string name="font_charis_url" translatable="false">https://software.sil.org/charis/download/</string>
+    <string name="font_gentium_url" translatable="false">https://software.sil.org/gentium/download/</string>
+    <string name="font_kesong_url" translatable="false">https://www.makefont.com/font-1610.html</string>
+    <string name="font_songran_url" translatable="false">https://www.makefont.com/font-1698.html</string>
+    <string name="font_benhei_url" translatable="false">https://www.makefont.com/font-1691.html</string>
+    <string name="font_jianyuan_url" translatable="false">https://www.makefont.com/font-1731.html</string>
 </resources>

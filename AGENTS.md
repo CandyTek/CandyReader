@@ -430,7 +430,10 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 ### Reader
 
 - Reader system bars are independent preferences, also available in the More bottom sheet. Reserve space
-  only for persistent bars during reading. The font catalogue opens user-selected release pages in the browser.
+  only for persistent bars during reading. The font catalogue uses local labels and official links in
+  `res/values/font_links.xml`. Keep personal-use downloads separate from open-source fonts and show their
+  terms before opening the selected site. No bundled catalogue fonts or automatic requests. User imports
+  are included in backups.
 - Forward turns and scrolling report passed text through `PageView.Host.onRead`. Keep jumps and reflows out
   of that count. `reader_auto_shelf` defaults to 21000 characters, with 0 disabling automatic additions.
   Unshelved book counts survive sessions and are cleared on shelving or deletion.

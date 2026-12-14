@@ -2,8 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-def chineseOcr = true
-//def chineseOcr = providers.gradleProperty('chineseOcr').map { it.toBoolean() }.getOrElse(false)
+def chineseOcr = providers.gradleProperty('chineseOcr').map { it.toBoolean() }.getOrElse(false)
 def offlineOcr = providers.gradleProperty('offlineOcr').map { it.toBoolean() }.getOrElse(false) && !chineseOcr
 def ncnnSource = providers.gradleProperty('ncnnSourceDir')
 def buildChineseNative = chineseOcr && ncnnSource.isPresent()
