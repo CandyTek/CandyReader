@@ -839,11 +839,20 @@ public final class Library {
 
     // ------------------------------------------------------------------ shelf maintenance
 
+    public static int autoShelfThreshold() {
+        try {
+            int chars = Integer.parseInt(App.prefs().getString("reader_auto_shelf", "21000"));
+            if (chars >= 0) return chars;
+        } catch (NumberFormatException ignored) {}
+        return 21000;
+    }
+
     public static void setShelf(long bookId, boolean in) {
         ContentValues v = new ContentValues();
         v.put("inShelf", in ? 1 : 0);
         if (in) v.put("addedAt", System.currentTimeMillis());
         Db.updateBook(bookId, v);
+        App.prefs().edit().remove("unshelved_chars_" + bookId).apply();
         Events.post(Events.SHELF, bookId);
     }
 
@@ -884,6 +893,7 @@ public final class Library {
         db.delete("chapters", "bookId=?", new String[]{String.valueOf(bookId)});
         db.delete("books", "id=?", new String[]{String.valueOf(bookId)});
         setReaderInterval(bookId, 0);
+        App.prefs().edit().remove("unshelved_chars_" + bookId).apply();
         deleteDir(dir(bookId));
         Events.post(Events.SHELF, bookId);
     }

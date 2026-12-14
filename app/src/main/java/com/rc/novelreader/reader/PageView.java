@@ -62,6 +62,9 @@ public class PageView extends View {
 
         void onPosition(int idx, int page, int pages, int offset);
 
+        /** Text passed by forward reading, excluding jumps and layout changes. */
+        void onRead(int chars);
+
         /** The user tried to go before the first or past the last chapter. */
         void onEdge(boolean end);
 
@@ -90,6 +93,7 @@ public class PageView extends View {
         int idx;
         int state = LOADING;
         String title = "", text;
+        int readThrough;
         /** ERROR: what went wrong. LOADING: what the loader is doing right now (may be empty). */
         CharSequence message = "";
         /** When loading began, for the "waited so long" line. */
@@ -475,6 +479,14 @@ public class PageView extends View {
             return i < cur.layout.lines.size() ? cur.layout.lines.get(i).offset : cur.text.length();
         }
         return cur.layout.pageOffset(page * cols);
+    }
+
+    private void readTo(Slot chapter, int from, int to) {
+        // A line can cross the top edge repeatedly during a small back-and-forth drag.
+        from = Math.max(from, chapter.readThrough);
+        if (to <= from) return;
+        chapter.readThrough = to;
+        host.onRead(to - from);
     }
 
     /** One page forward/back (volume keys, tap zones). */
@@ -1101,6 +1113,7 @@ public class PageView extends View {
         }
         if (targetSlot == null) {
             dragDir = 0;
+            if (dir > 0 && ready()) readTo(cur, currentOffset(), cur.text.length());
             host.onEdge(dir > 0);
             return false;
         }
@@ -1110,6 +1123,9 @@ public class PageView extends View {
 
     private void commit() {
         if (targetSlot == null) return;
+        if (dragDir > 0 && ready()) {
+            readTo(cur, currentOffset(), targetSlot == cur ? cur.layout.pageOffset(targetPage * cols) : cur.text.length());
+        }
         anchorOffset = -1;
         dropSelection();
         sweep = 0;
@@ -1204,10 +1220,17 @@ public class PageView extends View {
 
     private void scrollBy(float dy) {
         if (cur == null || dy == 0) return;
+        Slot before = cur;
+        int from = dy > 0 && ready() ? currentOffset() : -1;
         // An opening offset still belongs to a chapter whose text hasn't arrived yet.
         if (ready()) anchorOffset = -1;
         scrollY += dy;
         clampScroll(dy > 0);
+        if (from >= 0) {
+            boolean end = cur != before || (next == null && cur.idx + 1 >= count()
+                    && scrollY + contentBottom - contentTop >= columnHeight(cur));
+            readTo(before, from, end ? before.text.length() : currentOffset());
+        }
         invalidate();
     }
 

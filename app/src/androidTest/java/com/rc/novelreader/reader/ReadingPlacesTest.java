@@ -62,6 +62,11 @@ public class ReadingPlacesTest {
     private void checkCover(ListView list) {
         assertTrue(Ui.waitFor(3000, () -> list.getChildCount() > 0 &&
                 ((android.widget.ImageView) list.getChildAt(0).findViewById(R.id.placeCover)).getDrawable() != null));
+        for (int id : new int[]{R.id.placeTitle, R.id.placePosition, R.id.placeInfo}) {
+            android.widget.TextView text = Ui.get(() -> list.getChildAt(0).findViewById(id));
+            assertEquals(2, text.getMaxLines());
+            assertEquals(android.text.TextUtils.TruncateAt.END, text.getEllipsize());
+        }
     }
 
     private int markCount() {

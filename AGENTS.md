@@ -429,6 +429,12 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
 
 ### Reader
 
+- Reader system bars are independent preferences, also available in the More bottom sheet. Reserve space
+  only for persistent bars during reading. The font catalogue opens user-selected release pages in the browser.
+- Forward turns and scrolling report passed text through `PageView.Host.onRead`. Keep jumps and reflows out
+  of that count. `reader_auto_shelf` defaults to 21000 characters, with 0 disabling automatic additions.
+  Unshelved book counts survive sessions and are cleared on shelving or deletion.
+
 - **Shown text is derived, cached text is raw.** `ReaderActivity.display()` = `FillerFilter.strip` (when on)
   then `TextRules.apply`; the result lives only in the `memory` cache. Offsets (progress, bookmarks, selection,
   speech) refer to the shown text. After changing a rule or the filter call `reprocess()`.
@@ -707,7 +713,9 @@ exceptions must reach the native parser intact. List updates are explicit user a
 
 Still automatic because the book cannot be read without them: the contents fetch when a legacy book has no chapters,
 and the WebView retry in `PageFetcher` when
-plain HTTP yields nothing usable. Whole-book caching is user-started and sequential. Slow mode lets the user choose the request interval.
+plain HTTP yields nothing usable. Whole-book caching is user-started. `cache_concurrency` allows 1 to 10
+books at once (default 3). Additional books wait in submission order. Each book runs sequentially with
+its own cancellation flag and slow-mode request interval. Lower limits take effect between chapters.
 
 ### App update (owner's request, 2026-11-25)
 

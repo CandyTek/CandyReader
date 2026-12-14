@@ -68,7 +68,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     /** Highlights per chapter id as the page view wants them; dropped whenever text or notes change. */
     private final java.util.HashMap<Long, int[]> noteRanges = new java.util.HashMap<>();
     private long lastTouch, pendingChars;
-    private int statIdx = -1, statOffset;
+    private int autoShelfChars;
+    private long unshelvedChars;
     private float brightAcc;
     private android.hardware.SensorManager sensors;
     private long lastShake;
@@ -86,6 +87,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     /** Reading time since the last break; kept across reader sessions of one app run. */
     private static long readMs, lastSeen;
     private View topBar, bottomBar, displayPanel, tocPanel;
+    private boolean keepStatusBar, keepNavBar;
     private TocDrawerLayout drawer;
     private TextView bookTitle, sourceUrl, btnShelf, btnNight, seekTip, tocInfo;
     private SeekBar seek;
@@ -237,25 +239,35 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         drawer = findViewById(R.id.root);
         drawer.bind(this::prepareToc, this::tocOpened, this::hideMenus);
         drawer.setOnApplyWindowInsetsListener((v, insets) -> {
-            int top = insets.getSystemWindowInsetTop(), bottom = insets.getSystemWindowInsetBottom();
+            int top = insets.getStableInsetTop(), bottom = insets.getStableInsetBottom();
+            int left = insets.getStableInsetLeft(), right = insets.getStableInsetRight();
             if (Build.VERSION.SDK_INT >= 30) {
                 // bar sizes even while the bars are hidden, so the menus never jump
                 android.graphics.Insets bars = insets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars());
                 top = bars.top;
                 bottom = bars.bottom;
+                left = bars.left;
+                right = bars.right;
                 drawer.setBackInset(insets.getInsets(android.view.WindowInsets.Type.systemGestures()).left);
             } else if (Build.VERSION.SDK_INT >= 29) {
                 drawer.setBackInset(insets.getSystemGestureInsets().left);
             }
-            topBar.setPadding(0, top, 0, 0);
-            bottomBar.setPadding(0, 0, 0, bottom);
-            displayPanel.setPadding(displayPanel.getPaddingLeft(), displayPanel.getPaddingTop(), displayPanel.getPaddingRight(), bottom + App.dp(10));
-            speechPanel.setPadding(App.dp(14), App.dp(12), App.dp(14), bottom + App.dp(10));
-            autoPanel.setPadding(App.dp(14), App.dp(12), App.dp(14), bottom + App.dp(10));
-            findViewById(R.id.tocBody).setPadding(0, top, 0, bottom);
+            topBar.setPadding(left, top, right, 0);
+            bottomBar.setPadding(left, 0, right, bottom);
+            displayPanel.setPadding(left + App.dp(18), App.dp(14), right + App.dp(18), bottom + App.dp(10));
+            speechPanel.setPadding(left + App.dp(14), App.dp(12), right + App.dp(14), bottom + App.dp(10));
+            autoPanel.setPadding(left + App.dp(14), App.dp(12), right + App.dp(14), bottom + App.dp(10));
+            findViewById(R.id.tocBody).setPadding(left, top, 0, bottom);
             int cutTop = 0;
             if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) cutTop = insets.getDisplayCutout().getSafeInsetTop();
-            page.setSafeInsets(cutTop, 0);
+            // Opening the menu temporarily reveals both bars without repaginating the book.
+            page.setSafeInsets(keepStatusBar ? Math.max(top, cutTop) : cutTop, keepNavBar ? bottom : 0);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) page.getLayoutParams();
+            int l = keepNavBar ? left : 0, r = keepNavBar ? right : 0;
+            if (lp.leftMargin != l || lp.rightMargin != r) {
+                lp.setMargins(l, 0, r, 0);
+                page.setLayoutParams(lp);
+            }
             return insets;
         });
 
@@ -263,8 +275,6 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         setupDisplayPanel();
         setupToc();
         applyWindowPrefs();
-        showSystemUi(false);
-
         chapters = Db.chapters(bookId, tocCached);
         int want = getIntent().getIntExtra(EXTRA_CHAPTER, -1);
         if (state != null) want = -1;
@@ -306,6 +316,9 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     protected void onResume() {
         super.onResume();
         if (book == null) return;
+        refreshSystemBars();
+        autoShelfChars = Library.autoShelfThreshold();
+        unshelvedChars = App.prefs().getLong("unshelved_chars_" + bookId, 0);
         if (drawer.isContentsOpen()) reloadCachedFlags();
         App.prefs().edit().putLong("reader_front", bookId).putLong("reader_last", bookId).apply();
         long now = System.currentTimeMillis();
@@ -374,8 +387,36 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private void saveProgress() {
-        if (book == null || !opened || page.currentIdx() >= chapters.size()) return;
+        if (book == null || !opened) return;
+        saveUnshelvedChars();
+        if (page.currentIdx() >= chapters.size()) return;
         storePosition(page.currentIdx(), page.currentOffset());
+    }
+
+    private void saveUnshelvedChars() {
+        if (!book.inShelf && unshelvedChars > 0) {
+            App.prefs().edit().putLong("unshelved_chars_" + bookId, unshelvedChars).apply();
+        }
+    }
+
+    @Override public void onRead(int chars) {
+        if (!inFront || resting()) return;
+        pendingChars += chars;
+        if (book.inShelf || book.local() || autoShelfChars == 0) return;
+        unshelvedChars += chars;
+        if (unshelvedChars >= autoShelfChars) addToShelf();
+    }
+
+    private void addToShelf() {
+        markShelved();
+        App.toast(getString(R.string.added_to_shelf));
+    }
+
+    private void markShelved() {
+        Library.setShelf(bookId, true);
+        book.inShelf = true;
+        unshelvedChars = 0;
+        btnShelf.setVisibility(View.GONE);
     }
 
     private void storePosition(int idx, int offset) {
@@ -727,13 +768,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             lastReadChapter = chapters.get(idx);
             lastReadOffset = offset;
         }
-        // text passed since the last position, for the statistics; jumps are not reading
-        if (idx == statIdx && offset > statOffset && offset - statOffset < 4000) pendingChars += offset - statOffset;
-        statIdx = idx;
-        statOffset = offset;
         if (seek.getProgress() != idx && !seekTracking) seek.setProgress(idx);
         if (idx != lastSavedIdx) {
             lastSavedIdx = idx;
+            saveUnshelvedChars();
             storePosition(idx, offset);
             bindBook();
         } else {
@@ -924,8 +962,14 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         ReaderPrefs.toggleNight();
         ReaderPrefs.save();
         page.applyPrefs();
-        btnNight.setText(ReaderPrefs.isNight() ? R.string.day : R.string.night);
+        bindNightButton();
         bindDisplayPanel();
+    }
+
+    private void bindNightButton() {
+        boolean night = ReaderPrefs.isNight();
+        btnNight.setText(night ? R.string.day : R.string.night);
+        btnNight.setCompoundDrawablesWithIntrinsicBounds(0, night ? R.drawable.ic_day : R.drawable.ic_night, 0, 0);
     }
 
     @Override
@@ -1047,6 +1091,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             Book fresh = Db.book(bookId);
             if (fresh != null) {
                 book.inShelf = fresh.inShelf;
+                if (book.inShelf) unshelvedChars = 0;
                 btnShelf.setVisibility(book.inShelf ? View.GONE : View.VISIBLE);
             }
         } else {
@@ -1210,7 +1255,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             stopAuto();
             page.clearSelection();
             bindBook();
-            btnNight.setText(ReaderPrefs.isNight() ? R.string.day : R.string.night);
+            bindNightButton();
             topBar.setVisibility(View.VISIBLE);
             bottomBar.setVisibility(View.VISIBLE);
             bindChapterPages();
@@ -1230,19 +1275,32 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         showSystemUi(false);
     }
 
+    void refreshSystemBars() {
+        keepStatusBar = App.prefs().getBoolean("reader_status_bar", false);
+        keepNavBar = App.prefs().getBoolean("reader_nav_bar", false);
+        getWindow().setStatusBarColor(keepStatusBar ? getColor(R.color.reader_panel) : android.graphics.Color.TRANSPARENT);
+        showSystemUi(menuVisible());
+        drawer.requestApplyInsets();
+    }
+
     @SuppressWarnings("deprecation")
     private void showSystemUi(boolean show) {
+        boolean status = show || keepStatusBar, nav = show || keepNavBar;
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             android.view.WindowInsetsController c = getWindow().getInsetsController();
             if (c == null) return;
             c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            if (show) c.show(android.view.WindowInsets.Type.systemBars());
-            else c.hide(android.view.WindowInsets.Type.systemBars());
+            int visible = (status ? android.view.WindowInsets.Type.statusBars() : 0)
+                    | (nav ? android.view.WindowInsets.Type.navigationBars() : 0);
+            c.hide(android.view.WindowInsets.Type.systemBars() & ~visible);
+            c.show(visible);
             return;
         }
         int f = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-        if (!show) f |= View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        if (!status) f |= View.SYSTEM_UI_FLAG_FULLSCREEN;
+        if (!nav) f |= View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
+        if (!status || !nav) f |= View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
         getWindow().getDecorView().setSystemUiVisibility(f);
     }
 
@@ -1283,7 +1341,6 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     private void seekPage(int index) {
         if (index == page.chapterPage() || index < 0 || index >= page.chapterPageCount()) return;
-        statIdx = -1;
         page.jumpToChapterPage(index);
         if (speaker.active()) startSpeech(page.currentOffset());
     }
@@ -1354,12 +1411,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             hideMenus();
             com.rc.novelreader.shelf.BookSheet.show(this, bookId);
         });
-        btnShelf.setOnClickListener(v -> {
-            Library.setShelf(bookId, true);
-            book.inShelf = true;
-            btnShelf.setVisibility(View.GONE);
-            App.toast(getString(R.string.added_to_shelf));
-        });
+        btnShelf.setOnClickListener(v -> addToShelf());
         findViewById(R.id.btnReload).setOnClickListener(v -> {
             int idx = page.currentIdx();
             if (idx >= chapters.size()) return;
@@ -2361,7 +2413,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         }
         if (!book.inShelf && opened) {
             String standing = App.prefs().getString("leave_unshelved", "ask");
-            if ("add".equals(standing)) Library.setShelf(bookId, true);
+            if ("add".equals(standing)) markShelved();
             else if (!"skip".equals(standing)) {
                 askShelf();
                 return;
@@ -2383,7 +2435,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 .setView(box)
                 .setPositiveButton(R.string.add, (d, w) -> {
                     if (again.isChecked()) App.prefs().edit().putString("leave_unshelved", "add").apply();
-                    Library.setShelf(bookId, true);
+                    markShelved();
                     finish();
                 })
                 .setNegativeButton(R.string.not_now, (d, w) -> {

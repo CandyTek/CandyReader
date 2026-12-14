@@ -175,26 +175,31 @@
             <TextView
                 android:id="@+id/btnToc"
                 style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_contents"
                 android:text="@string/contents" />
 
             <TextView
                 android:id="@+id/btnNight"
                 style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_night"
                 android:text="@string/night" />
 
             <TextView
                 android:id="@+id/btnDisplay"
                 style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_tune"
                 android:text="@string/display" />
 
             <TextView
                 android:id="@+id/btnSpeak"
                 style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_read_aloud"
                 android:text="@string/read_aloud" />
 
             <TextView
                 android:id="@+id/btnMore"
                 style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_more"
                 android:text="@string/more" />
         </LinearLayout>
     </LinearLayout>

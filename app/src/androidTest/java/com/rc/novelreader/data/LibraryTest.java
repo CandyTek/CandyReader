@@ -8,8 +8,11 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.rc.novelreader.net.PageFetcher;
+import com.rc.novelreader.shelf.CacheJobsActivity;
+import com.rc.novelreader.shelf.DownloadService;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.testing.MiniSite;
+import com.rc.novelreader.testing.Ui;
 
 import org.junit.After;
 import org.junit.Before;
@@ -61,6 +64,33 @@ public class LibraryTest {
             assertEquals(25, Library.readerInterval(book.id));
         } finally {
             prefs.edit().putString("reader_interval", old).apply();
+        }
+    }
+
+    @Test public void secondBookFinishesWhileFirstWaitsForItsNextRequest() throws Exception {
+        Book first = open("/b/");
+        long second = Library.openFromChapter(PageFetcher.fetch(site.url("/solo/1.html"), null, true))[0];
+        assertTrue(second != first.id);
+        site.resetHits();
+        CacheJobsActivity queue = Ui.launch(CacheJobsActivity.class);
+        try {
+            android.content.Intent slow = new android.content.Intent(queue, DownloadService.class)
+                    .putExtra("book", first.id).putExtra("count", 3).putExtra("interval", 30);
+            if (android.os.Build.VERSION.SDK_INT >= 26) queue.startForegroundService(slow);
+            else queue.startService(slow);
+            assertTrue(Ui.waitFor(10000, () -> Db.cachedCount(first.id) == 1));
+            DownloadService.start(queue, first.id, 0, 3); // Duplicate must not bypass pacing.
+            DownloadService.start(queue, second, 1, 1);
+            assertTrue(Ui.waitFor(10000, () -> Db.cachedCount(second) == 2 && DownloadService.job(second) == null));
+            assertNotNull(DownloadService.job(first.id));
+            assertEquals(1, Db.cachedCount(first.id));
+            assertEquals(1, site.hits("/solo/2.html"));
+            assertEquals(2, site.totalHits());
+        } finally {
+            DownloadService.cancel(first.id);
+            DownloadService.cancel(second);
+            Ui.waitFor(5000, () -> DownloadService.job(first.id) == null && DownloadService.job(second) == null);
+            Ui.finish(queue);
         }
     }
 

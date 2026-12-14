@@ -3,6 +3,9 @@
     <PreferenceScreen android:key="shelf_settings" android:title="@string/pref_page_shelf"
         android:summary="@string/pref_page_shelf_hint" android:icon="@drawable/ic_book">
         <SwitchPreference android:key="shelf_remember" android:title="@string/shelf_remember" android:defaultValue="true" />
+        <ListPreference android:key="cache_concurrency" android:defaultValue="3"
+            android:title="@string/cache_concurrency" android:summary="@string/cache_concurrency_summary"
+            android:entries="@array/cache_concurrency_values" android:entryValues="@array/cache_concurrency_values" />
         <SwitchPreference android:key="shelf_animation" android:title="@string/shelf_animation" android:defaultValue="true" />
         <ListPreference android:key="debug_book_opening" android:dependency="shelf_animation"
             android:title="@string/book_opening_style" android:defaultValue="replica100" android:summary="%s"
@@ -23,6 +26,14 @@
             android:key="leave_unshelved"
             android:summary="%s"
             android:title="@string/pref_leave_unshelved" />
+    </PreferenceScreen>
+    <PreferenceScreen android:key="reader_settings" android:title="@string/pref_page_reader"
+        android:summary="@string/pref_page_reader_hint" android:icon="@drawable/ic_book_checked">
+        <SwitchPreference android:key="reader_status_bar" android:title="@string/reader_status_bar" android:defaultValue="false" />
+        <SwitchPreference android:key="reader_nav_bar" android:title="@string/reader_nav_bar" android:defaultValue="false" />
+        <EditTextPreference android:key="reader_auto_shelf" android:title="@string/reader_auto_shelf"
+            android:defaultValue="21000" android:dialogMessage="@string/reader_auto_shelf_hint"
+            android:inputType="number" android:singleLine="true" />
     </PreferenceScreen>
     <PreferenceScreen android:key="loading_settings" android:title="@string/pref_page_loading"
         android:summary="@string/pref_page_loading_hint" android:icon="@drawable/ic_download">

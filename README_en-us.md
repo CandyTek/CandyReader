@@ -227,12 +227,20 @@ a request every time.
 The reader keeps the same chapter and character when the font changes, the screen rotates, the display size changes, or a
 multi-window session resizes the page. Reopening the book returns to the page containing that character.
 
-Behind "More" in the reading menu:
+The five reader buttons pair icons with labels. Tap **More** to open a bottom sheet with book tools
+and direct access to appearance, controls, text and voice options.
+
+**Settings > Reader** lets you keep the system status bar and navigation bar visible independently.
+Both switches are off by default and are also available in **More**. A new book joins the shelf after
+21,000 characters by default, about seven chapters of 3,000 characters each. Forward page turns and
+scrolling count across sessions for each book. Jumps and layout changes add nothing. Enter 0 to disable
+automatic additions. The existing exit preference still applies to unshelved books.
 
 - **Tap zones**: the screen is a 3x3 grid, each cell opens the menu, turns back, turns forward or does nothing.
   Default: left column back, right column forward, centre menu; one tap sets "everything but the centre
   turns forward".
-- **Fonts**: system, serif, monospace, or any imported TTF/OTF file.
+- **Fonts** include system, serif and monospace. Use **Find fonts** to open an open-source font release
+  in the browser. Download and unzip if necessary, then use **Import font file** to select a TTF or OTF.
 - **Themes**: five flat colours, one theme for every picture in `app/src/main/assets/paper` (ten now: five
   seamless paper textures from [ambientCG](https://ambientcg.com), CC0, and five sheets of old paper from
   papertexture.io; see the `LICENSE.txt` there), and your own: background colour, text colour, one of those
@@ -270,7 +278,7 @@ Behind "More" in the reading menu:
   the time the rest of the chapter will take. Also on the shelf menu.
 - **Gestures**: swipe right from the left edge to pull out the contents. Drag back before lifting to cancel.
   Swipe left on the drawer to close it. With Android gesture navigation, start just inside the Back gesture area.
-  More > Controls > Gestures lets you switch off the drawer gesture or turn on vertical brightness control
+  More > Gestures lets you switch off the drawer gesture or turn on vertical brightness control
   along the left edge. Every tap zone, swipe up, swipe down and double tap can open the menu, turn a page, change
   chapter, open the contents, switch night mode, add a bookmark, start reading aloud, start auto page, search
   or leave.
@@ -337,11 +345,16 @@ The shelf menu opens reader bookmarks, reading history and the cache queue. The 
 each of its three most recent app sessions. Reading the same book again in one session updates that bookmark.
 Manual bookmarks remain until removed. Reading history in the shelf menu lists the time and position of
 each book closure. Both lists support searching book titles, chapter titles and saved excerpts.
+Titles, chapter positions and descriptions each take up to two lines.
 Filter history to today, the last 7 or 30 days, or an inclusive date range. Tap an entry to return to its chapter and text offset.
 
 `ShelfActivity` is the home screen: cover grid (as many columns as the width holds, three on a phone), search box into the browser, sort orders, pinning,
 optional automatic update checks at most once every 2 hours with "N new" badges, per-book cache /
-clear cache / TXT export / remove. `DownloadService` caches chapters in a foreground service
+clear cache / TXT export / remove. By default, three books can cache at once. Choose a limit of 1 to 10 in
+**Settings > Bookshelf and startup > Books to cache at once** or from **Cache progress**.
+Additional books wait in the order added and show a queued badge on the shelf. Raising the limit starts
+waiting books immediately. Lowering it lets excess books finish the current chapter before waiting.
+Each book has its own request interval and stop button. `DownloadService` caches each book
 in reading order, following next-chapter links beyond the cached tail. Slow mode spaces requests by a user-selected interval. The cache queue shows progress and supports cancellation. PDFs imported in original-page mode retain scans and reopen at the saved page. Chapter text is stored as files,
 everything else in SQLite (`data/Db`).
 With Settings > Bookshelf and startup > "Continue reading on start" (off by default) starting the app opens the book read

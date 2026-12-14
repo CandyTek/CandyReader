@@ -163,127 +163,194 @@ final class ReaderSheets {
         return a.getString(on ? R.string.rd_on : R.string.rd_off);
     }
 
-    // ------------------------------------------------------------------ the "More" list
-
-    private void menu(int title, final List<String> labels, final List<Runnable> acts) {
-        dlg(title).setItems(labels.toArray(new String[0]), (d, w) -> acts.get(w).run()).show();
-    }
+    // ------------------------------------------------------------------ More
 
     private String state(int label, String value) {
         return a.getString(label) + " · " + value;
     }
 
     void more() {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        labels.add(a.getString(R.string.book_info));
-        acts.add(() -> com.rc.novelreader.shelf.BookSheet.show(a, a.book.id));
-        if (!a.book.local()) {
-            labels.add(a.getString(R.string.cache));
-            acts.add(a::cacheMenu);
-        }
-        labels.add(a.getString(R.string.rd_bookmark_add));
-        acts.add(this::addBookmark);
-        labels.add(a.getString(R.string.bookmarks));
-        acts.add(this::bookmarks);
-        labels.add(a.getString(R.string.rt_notes));
-        acts.add(tools::notesList);
-        labels.add(a.getString(R.string.rd_search));
-        acts.add(this::search);
-        labels.add(a.getString(R.string.rd_auto_page));
-        acts.add(this::autoPage);
-        labels.add(a.getString(R.string.rt_speed_read));
-        acts.add(tools::speedRead);
-        labels.add(a.getString(R.string.rt_stats));
-        acts.add(tools::stats);
-        labels.add(a.getString(R.string.rt_vocab));
-        acts.add(tools::vocab);
-        labels.add(a.getString(R.string.rt_ai));
-        acts.add(tools::ai);
-        labels.add(a.getString(R.string.rt_group_look));
-        acts.add(this::appearance);
-        labels.add(a.getString(R.string.rt_group_controls));
-        acts.add(this::controls);
-        labels.add(a.getString(R.string.rt_group_text));
-        acts.add(this::textOptions);
-        labels.add(a.getString(R.string.rd_net_test));
-        acts.add(this::netTest);
-        labels.add(a.getString(R.string.settings));
-        acts.add(() -> a.startActivity(new android.content.Intent(a, com.rc.novelreader.settings.SettingsActivity.class)));
-        menu(R.string.more, labels, acts);
-    }
+        MoreSheet sheet = new MoreSheet();
+        sheet.tool(R.string.book_info, R.drawable.ic_book, () -> com.rc.novelreader.shelf.BookSheet.show(a, a.book.id));
+        if (!a.book.local()) sheet.tool(R.string.cache, R.drawable.ic_download, a::cacheMenu);
+        sheet.tool(R.string.rd_search, R.drawable.ic_search, this::search);
+        sheet.tool(R.string.rt_stats, R.drawable.ic_chart, tools::stats);
+        sheet.tool(R.string.rd_bookmark_add, R.drawable.ic_add, this::addBookmark);
+        sheet.tool(R.string.bookmarks, R.drawable.ic_star_border, this::bookmarks);
+        sheet.tool(R.string.rt_notes, R.drawable.ic_note, tools::notesList);
+        sheet.tool(R.string.rt_vocab, R.drawable.ic_vocab, tools::vocab);
+        sheet.tool(R.string.rd_auto_page, R.drawable.ic_auto_read, this::autoPage);
+        sheet.tool(R.string.rt_speed_read, R.drawable.ic_speed_read, tools::speedRead);
+        sheet.tool(R.string.rt_ai, R.drawable.ic_spark, tools::ai);
+        sheet.tool(R.string.rd_net_test, R.drawable.ic_globe, this::netTest);
 
-    private void appearance() {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        labels.add(a.getString(R.string.font));
-        acts.add(this::fonts);
-        labels.add(a.getString(R.string.rd_new_theme));
-        acts.add(() -> editTheme(null));
-        labels.add(a.getString(R.string.page_layout));
-        acts.add(this::layout);
-        labels.add(state(R.string.rt_two_page, onOff(ReaderPrefs.twoPage)));
-        acts.add(() -> {
-            ReaderPrefs.twoPage = !ReaderPrefs.twoPage;
+        sheet.section(R.string.rt_group_look);
+        sheet.option(R.string.font, null, this::fonts);
+        sheet.option(R.string.page_layout, null, this::layout);
+        sheet.option(R.string.rd_new_theme, null, () -> editTheme(null));
+        sheet.option(R.string.rd_orientation, null, this::orientation);
+        sheet.option(R.string.rd_eye, ReaderPrefs.eye == 0 ? onOff(false) : ReaderPrefs.eye + "%", this::eye);
+        sheet.option(R.string.rt_night_schedule, ReaderPrefs.nightFrom < 0 ? onOff(false)
+                : ReaderTools.clock(ReaderPrefs.nightFrom) + " – " + ReaderTools.clock(ReaderPrefs.nightTo), tools::nightSchedule);
+        sheet.check(R.string.rt_two_page, ReaderPrefs.twoPage, on -> {
+            ReaderPrefs.twoPage = on == 1;
             a.changed();
-            App.toast(state(R.string.rt_two_page, onOff(ReaderPrefs.twoPage)));
         });
-        labels.add(state(R.string.rt_ruler, onOff(ReaderPrefs.ruler)));
-        acts.add(() -> {
-            ReaderPrefs.ruler = !ReaderPrefs.ruler;
+        sheet.check(R.string.rt_ruler, ReaderPrefs.ruler, on -> {
+            ReaderPrefs.ruler = on == 1;
             a.changed();
-            App.toast(a.getString(ReaderPrefs.ruler ? R.string.rt_ruler_tip : R.string.rt_ruler) + (ReaderPrefs.ruler ? "" : " · " + onOff(false)));
+            if (ReaderPrefs.ruler) App.toast(a.getString(R.string.rt_ruler_tip));
         });
-        labels.add(state(R.string.rd_eye, ReaderPrefs.eye == 0 ? onOff(false) : ReaderPrefs.eye + "%"));
-        acts.add(this::eye);
-        labels.add(state(R.string.rt_night_schedule, ReaderPrefs.nightFrom < 0 ? onOff(false)
-                : ReaderTools.clock(ReaderPrefs.nightFrom) + " - " + ReaderTools.clock(ReaderPrefs.nightTo)));
-        acts.add(tools::nightSchedule);
-        labels.add(a.getString(R.string.rd_orientation));
-        acts.add(this::orientation);
-        menu(R.string.rt_group_look, labels, acts);
-    }
+        sheet.systemBar(R.string.rd_status_bar, "reader_status_bar");
+        sheet.systemBar(R.string.rd_nav_bar, "reader_nav_bar");
 
-    private void controls() {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        labels.add(a.getString(R.string.rd_tap_zones));
-        acts.add(this::zones);
-        labels.add(a.getString(R.string.rt_gestures));
-        acts.add(tools::gestures);
-        labels.add(state(R.string.rd_screen_on, screenLabel(ReaderPrefs.screenMin)));
-        acts.add(this::screenOn);
-        labels.add(state(R.string.rd_rest, ReaderPrefs.restEvery == 0 ? onOff(false) : minutes(ReaderPrefs.restEvery)));
-        acts.add(this::rest);
-        labels.add(state(R.string.rt_shake, onOff(ReaderPrefs.shake)));
-        acts.add(() -> {
-            ReaderPrefs.shake = !ReaderPrefs.shake;
+        sheet.section(R.string.rt_group_controls);
+        sheet.option(R.string.rd_tap_zones, null, this::zones);
+        sheet.option(R.string.rt_gestures, null, tools::gestures);
+        sheet.option(R.string.rd_screen_on, screenLabel(ReaderPrefs.screenMin), this::screenOn);
+        sheet.option(R.string.rd_rest, ReaderPrefs.restEvery == 0 ? onOff(false) : minutes(ReaderPrefs.restEvery), this::rest);
+        sheet.option(R.string.rd_keys, null, () -> dlg(R.string.rd_keys).setMessage(R.string.rd_keys_help)
+                .setPositiveButton(R.string.ok, null).show());
+        sheet.check(R.string.rt_shake, ReaderPrefs.shake, on -> {
+            ReaderPrefs.shake = on == 1;
             a.changed();
-            App.toast(state(R.string.rt_shake, onOff(ReaderPrefs.shake)));
         });
-        labels.add(a.getString(R.string.rd_keys));
-        acts.add(() -> dlg(R.string.rd_keys).setMessage(R.string.rd_keys_help).setPositiveButton(R.string.ok, null).show());
-        menu(R.string.rt_group_controls, labels, acts);
-    }
 
-    private void textOptions() {
-        final List<String> labels = new ArrayList<>();
-        final List<Runnable> acts = new ArrayList<>();
-        labels.add(state(R.string.rd_filler, onOff(ReaderPrefs.filler)));
-        acts.add(() -> {
-            ReaderPrefs.filler = !ReaderPrefs.filler;
+        sheet.section(R.string.rt_group_text);
+        sheet.option(R.string.rd_replacements, null, this::replacements);
+        sheet.option(R.string.rt_convert, a.getString(ReaderPrefs.convert == 1 ? R.string.rt_to_traditional
+                : ReaderPrefs.convert == 2 ? R.string.rt_to_simplified : R.string.rd_off), tools::convert);
+        sheet.option(R.string.rt_voice_system, null, () -> Speaker.openSystemSettings(a));
+        sheet.option(R.string.rt_voice_online, onOff(ReaderPrefs.ttsOnline), tools::onlineVoice);
+        sheet.check(R.string.rd_filler, ReaderPrefs.filler, on -> {
+            ReaderPrefs.filler = on == 1;
             ReaderPrefs.save();
             a.reprocess();
-            App.toast(state(R.string.rd_filler, onOff(ReaderPrefs.filler)));
         });
-        labels.add(a.getString(R.string.rd_replacements));
-        acts.add(this::replacements);
-        labels.add(state(R.string.rt_convert, a.getString(ReaderPrefs.convert == 1 ? R.string.rt_to_traditional
-                : ReaderPrefs.convert == 2 ? R.string.rt_to_simplified : R.string.rd_off)));
-        acts.add(tools::convert);
-        labels.add(state(R.string.rt_voice_online, onOff(ReaderPrefs.ttsOnline)));
-        acts.add(tools::onlineVoice);
-        menu(R.string.rt_group_text, labels, acts);
+        sheet.dialog.show();
+    }
+
+    /** Actions are one tap away. Switches stay open so several settings can be changed together. */
+    private final class MoreSheet {
+        final LinearLayout panel = new LinearLayout(a) {
+            @Override protected void onMeasure(int w, int h) {
+                // The activity handles rotation itself. Keep the entire scroll range reachable after a resize.
+                int cap = Math.round(getResources().getDisplayMetrics().heightPixels * .84f);
+                if (MeasureSpec.getMode(h) != MeasureSpec.UNSPECIFIED) cap = Math.min(cap, MeasureSpec.getSize(h));
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST));
+            }
+        };
+        final LinearLayout body = new LinearLayout(a);
+        final android.app.Dialog dialog = com.rc.novelreader.BottomSheet.create(a, panel);
+        final int accent = a.getColor(R.color.reader_accent);
+        final int ripple;
+        LinearLayout row;
+        int columns;
+
+        MoreSheet() {
+            android.util.TypedValue style = new android.util.TypedValue();
+            a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, style, true);
+            ripple = style.resourceId;
+            panel.setOrientation(LinearLayout.VERTICAL);
+            panel.setBackgroundResource(R.drawable.reader_sheet_bg);
+            LinearLayout header = new LinearLayout(a);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setPadding(App.dp(20), App.dp(4), App.dp(8), 0);
+            TextView title = label(R.string.more, 18);
+            title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView settings = label(R.string.settings, 14);
+            settings.setPadding(App.dp(12), 0, App.dp(12), 0);
+            settings.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_settings, 0, 0, 0);
+            settings.setCompoundDrawablePadding(App.dp(6));
+            action(settings, () -> a.startActivity(new android.content.Intent(a, com.rc.novelreader.settings.SettingsActivity.class)));
+            header.addView(settings, new LinearLayout.LayoutParams(-2, App.dp(48)));
+            panel.addView(header);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setPadding(App.dp(8), 0, App.dp(8), App.dp(16));
+            panel.addView(scroll(body), new LinearLayout.LayoutParams(-1, -2, 1));
+        }
+
+        TextView label(int id, int sp) {
+            TextView t = new TextView(a);
+            t.setText(id);
+            t.setTextColor(a.getColor(R.color.reader_panel_text));
+            t.setTextSize(sp);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(accent));
+            return t;
+        }
+
+        void action(View v, Runnable run) {
+            v.setBackgroundResource(ripple);
+            v.setOnClickListener(view -> {
+                dialog.dismiss();
+                run.run();
+            });
+        }
+
+        void cell(View v, int count) {
+            if (row == null || columns != count || row.getChildCount() == columns) {
+                row = new LinearLayout(a);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                columns = count;
+                row.setWeightSum(columns);
+                body.addView(row);
+            }
+            row.addView(v, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+
+        void tool(int label, int icon, Runnable run) {
+            TextView t = label(label, 12);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(App.dp(2), App.dp(11), App.dp(2), App.dp(9));
+            t.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0);
+            t.setCompoundDrawablePadding(App.dp(5));
+            action(t, run);
+            cell(t, a.getResources().getConfiguration().fontScale > 1.3f ? 3 : 4);
+        }
+
+        void section(int id) {
+            row = null;
+            TextView title = label(id, 13);
+            title.setPadding(App.dp(12), App.dp(16), 0, App.dp(4));
+            title.setTextColor(accent);
+            title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            body.addView(title);
+        }
+
+        void option(int id, String value, Runnable run) {
+            TextView t = label(id, 14);
+            if (value != null) {
+                android.text.SpannableString detail = new android.text.SpannableString(value);
+                detail.setSpan(new android.text.style.ForegroundColorSpan(accent), 0, value.length(), 0);
+                t.append("  ");
+                t.append(detail);
+            }
+            t.setMinHeight(App.dp(48));
+            t.setPadding(App.dp(12), App.dp(6), App.dp(8), App.dp(6));
+            action(t, run);
+            cell(t, 2);
+        }
+
+        void systemBar(int id, String key) {
+            check(id, App.prefs().getBoolean(key, false), on -> {
+                App.prefs().edit().putBoolean(key, on == 1).apply();
+                a.refreshSystemBars();
+            });
+        }
+
+        void check(int id, boolean current, Set set) {
+            Switch toggle = new Switch(a);
+            toggle.setPadding(App.dp(12), App.dp(6), App.dp(8), App.dp(6));
+            toggle.setText(id);
+            toggle.setTextColor(a.getColor(R.color.reader_panel_text));
+            toggle.setTextSize(14);
+            toggle.setMinHeight(App.dp(48));
+            toggle.setChecked(current);
+            toggle.setOnCheckedChangeListener((button, checked) -> set.set(checked ? 1 : 0));
+            cell(toggle, id == R.string.rd_filler || a.getResources().getConfiguration().fontScale > 1.3f ? 1 : 2);
+        }
     }
 
     void voiceMenu() {
@@ -586,6 +653,7 @@ final class ReaderSheets {
                     x.dismiss();
                 })
                 .setNeutralButton(R.string.rd_font_import, (x, w) -> a.pick(ReaderActivity.REQ_FONT))
+                .setPositiveButton(R.string.rd_font_download, (x, w) -> fontSources())
                 .setNegativeButton(R.string.cancel, null).create();
         d.getListView().setOnItemLongClickListener((p, v, pos, id) -> {
             if (pos < 3) return false;
@@ -600,6 +668,35 @@ final class ReaderSheets {
         });
         d.show();
         if (keys.size() > 3) App.toast(a.getString(R.string.rd_hold_to_delete));
+    }
+
+    private void fontSources() {
+        LinearLayout col = column();
+        note(col, R.string.rd_font_help).setTextColor(a.getColor(R.color.reader_panel_text));
+        AlertDialog dialog = dlg(R.string.rd_font_sources).setView(scroll(col))
+                .setNegativeButton(R.string.cancel, null).create();
+        int[][] links = {
+                {R.string.rd_font_wenkai, R.string.font_wenkai_url},
+                {R.string.rd_font_screen, R.string.font_screen_url},
+                {R.string.rd_font_serif_sc, R.string.font_serif_url},
+                {R.string.rd_font_sans_sc, R.string.font_sans_url},
+                {R.string.rd_font_maple, R.string.font_maple_url}
+        };
+        for (int[] link : links) {
+            android.widget.Button item = new android.widget.Button(a, null, android.R.attr.borderlessButtonStyle);
+            item.setAllCaps(false);
+            item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            item.setText(link[0]);
+            item.setTextColor(a.getColor(R.color.reader_accent));
+            item.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_globe, 0);
+            item.setCompoundDrawableTintList(item.getTextColors());
+            item.setOnClickListener(v -> {
+                dialog.dismiss();
+                com.rc.novelreader.browser.BrowserActivity.open(a, a.getString(link[1]));
+            });
+            col.addView(item, new LinearLayout.LayoutParams(-1, -2));
+        }
+        dialog.show();
     }
 
     static String nameOf(ReaderActivity a, Uri uri, String fallback) {

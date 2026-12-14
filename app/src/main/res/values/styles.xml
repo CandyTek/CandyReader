@@ -12,6 +12,7 @@
     <color name="reader_panel">#FF222624</color>
     <color name="reader_panel_text">#E8ECE9</color>
     <color name="reader_panel_dim">#8C9792</color>
+    <color name="reader_accent">#6FBFAE</color>
 
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorPrimary">@color/surface</item>
@@ -26,7 +27,7 @@
     </style>
 
     <style name="ReaderTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:colorAccent">#6FBFAE</item>
+        <item name="android:colorAccent">@color/reader_accent</item>
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">#202422</item>
@@ -83,10 +84,15 @@
 
     <style name="ReaderMenuButton">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">60dp</item>
+        <item name="android:paddingTop">7dp</item>
+        <item name="android:paddingBottom">7dp</item>
+        <item name="android:drawableTint">@color/reader_panel_text</item>
+        <item name="android:drawablePadding">3dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:gravity">center</item>
-        <item name="android:textSize">14sp</item>
+        <item name="android:textSize">11sp</item>
         <item name="android:textColor">@color/reader_panel_text</item>
         <item name="android:background">?android:attr/selectableItemBackground</item>
     </style>

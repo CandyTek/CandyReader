@@ -29,6 +29,22 @@
             android:textSize="10sp"
             android:visibility="gone" />
 
+        <TextView
+            android:id="@+id/cacheQueued"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|start"
+            android:layout_margin="4dp"
+            android:background="@drawable/badge_bg"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:text="@string/cache_queued"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
         <ProgressBar
             android:id="@+id/dl"
             style="?android:attr/progressBarStyleHorizontal"

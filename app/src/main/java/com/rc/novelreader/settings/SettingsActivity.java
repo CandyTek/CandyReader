@@ -25,6 +25,7 @@ import com.rc.novelreader.browser.SearchEnginesActivity;
 import com.rc.novelreader.browser.StrictSites;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.shelf.BookOpening;
+import com.rc.novelreader.shelf.DownloadService;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -91,7 +92,21 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             }
             String key = getArguments().getString("section");
             setPreferenceScreen((PreferenceScreen) findPreference(key));
-            if ("loading_settings".equals(key)) {
+            if ("reader_settings".equals(key)) {
+                Preference threshold = findPreference("reader_auto_shelf");
+                threshold.setSummary(shelfSummary(com.rc.novelreader.data.Library.autoShelfThreshold()));
+                threshold.setOnPreferenceChangeListener((pref, value) -> {
+                    try {
+                        int chars = Integer.parseInt(value.toString());
+                        if (chars >= 0) {
+                            pref.setSummary(shelfSummary(chars));
+                            return true;
+                        }
+                    } catch (NumberFormatException ignored) {}
+                    App.toast(getString(R.string.reader_auto_shelf_invalid));
+                    return false;
+                });
+            } else if ("loading_settings".equals(key)) {
                 bindPositiveNumber("reader_distance", "1");
                 bindPositiveNumber("reader_interval", "60");
             } else if ("ad_settings".equals(key)) {
@@ -153,6 +168,10 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             bind();
         }
 
+        private String shelfSummary(int chars) {
+            return chars == 0 ? getString(R.string.rd_off) : getString(R.string.reader_auto_shelf_value, chars);
+        }
+
         private void bindPositiveNumber(String key, String defaultValue) {
             Preference number = findPreference(key);
             number.setSummary(App.prefs().getString(key, defaultValue));
@@ -212,6 +231,10 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
         private void bind() {
             if (getArguments() == null) return;
             switch (getPreferenceScreen().getKey()) {
+                case "shelf_settings":
+                    // The cache progress screen can also change this limit.
+                    ((ListPreference) findPreference(DownloadService.LIMIT_KEY)).setValue(String.valueOf(DownloadService.limit()));
+                    break;
                 case "tabs_settings":
                     findPreference("manage_engines").setSummary(SearchEngines.name(getActivity()));
                     break;

@@ -74,13 +74,108 @@ public class ReaderScreenTest {
         return Ui.waitFor(ms, () -> !reader.page.isLoading());
     }
 
-    private void touch(long down, int action, float x) {
+    private void touch(long down, int elapsed, int action, float x) {
         View root = reader.findViewById(R.id.root);
-        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, root.getHeight() / 2f, 0);
+        // A 1 ms first move followed by a layout wait looks like a reverse fling to VelocityTracker.
+        MotionEvent event = MotionEvent.obtain(down, down + elapsed, action, x, root.getHeight() / 2f, 0);
         try {
             root.dispatchTouchEvent(event);
         } finally {
             event.recycle();
+        }
+    }
+
+    @Test public void automaticShelfCountsTurnsAcrossSessionsButNotJumpsOrReflow() throws Exception {
+        site.longChapter = 1;
+        long id = Library.openFromDetail(PageFetcher.fetch(site.url("/b/"), null, false));
+        String key = "unshelved_chars_" + id;
+        try {
+            App.prefs().edit().putString("reader_auto_shelf", "21000").commit();
+            open(id, 0);
+            assertTrue(settled(15000));
+            Ui.main(() -> {
+                ReaderPrefs.mode = PageView.NONE;
+                reader.changed();
+                reader.page.jumpToChapterPage(2);
+                reader.page.jumpToChapterPage(0);
+                reader.page.turn(true);
+                reader.page.turn(false);
+                reader.page.turn(true);
+            });
+            int passed = Ui.get(() -> reader.page.currentOffset());
+            assertTrue(passed > 0);
+            Ui.finish(reader);
+            reader = null;
+            assertEquals(passed, App.prefs().getLong(key, 0));
+            assertTrue(!Db.book(id).inShelf);
+            App.prefs().edit().putString("reader_auto_shelf", String.valueOf(passed + 1)).commit();
+            open(id, -1);
+            assertTrue(settled(15000));
+            Ui.main(() -> {
+                reader.page.jumpToChapterPage(2);
+                ReaderPrefs.textSp++;
+                reader.changed();
+            });
+            assertTrue(!Db.book(id).inShelf);
+            Ui.main(() -> reader.page.turn(true));
+            assertTrue(Ui.waitFor(2000, () -> Db.book(id).inShelf && !App.prefs().contains(key)
+                    && reader.findViewById(R.id.btnShelf).getVisibility() == View.GONE));
+        } finally {
+            App.prefs().edit().remove("reader_auto_shelf").commit();
+        }
+    }
+
+    @Test public void scrollReadingRespectsDisabledThresholdAndCountsWhenEnabled() throws Exception {
+        site.longChapter = 1;
+        long id = Library.openFromDetail(PageFetcher.fetch(site.url("/b/"), null, false));
+        try {
+            App.prefs().edit().putString("reader_auto_shelf", "0").commit();
+            open(id, 0);
+            assertTrue(settled(15000));
+            Ui.main(() -> {
+                ReaderPrefs.mode = PageView.SCROLL;
+                reader.changed();
+                reader.page.turn(true);
+            });
+            assertTrue(Ui.waitFor(3000, () -> reader.page.currentOffset() > 0));
+            Ui.finish(reader);
+            reader = null;
+            assertTrue(!Db.book(id).inShelf && !App.prefs().contains("unshelved_chars_" + id));
+            App.prefs().edit().putString("reader_auto_shelf", "1").commit();
+            open(id, -1);
+            assertTrue(settled(15000));
+            assertTrue(!Db.book(id).inShelf);
+            Ui.main(() -> reader.page.turn(true));
+            assertTrue(Ui.waitFor(3000, () -> Db.book(id).inShelf));
+        } finally {
+            App.prefs().edit().remove("reader_auto_shelf").commit();
+        }
+    }
+
+    @Test public void readerBarsAreIndependentAndDoNotMoveTheReadingPosition() throws Exception {
+        if (android.os.Build.VERSION.SDK_INT < 30) return;
+        site.longChapter = 1;
+        long id = book();
+        Library.saveProgress(id, 0, 1400);
+        open(id, -1);
+        assertTrue(settled(15000));
+        try {
+            for (int flags : new int[]{1, 3, 2, 0}) {
+                boolean status = (flags & 1) != 0, nav = (flags & 2) != 0;
+                Ui.main(() -> {
+                    App.prefs().edit().putBoolean("reader_status_bar", status).putBoolean("reader_nav_bar", nav).apply();
+                    reader.refreshSystemBars();
+                });
+                assertTrue("visibility flags " + flags, Ui.waitFor(4000, () -> {
+                    android.view.WindowInsets bars = reader.page.getRootWindowInsets();
+                    int top = android.view.WindowInsets.Type.statusBars(), bottom = android.view.WindowInsets.Type.navigationBars();
+                    return bars.isVisible(top) == status && (bars.getInsetsIgnoringVisibility(bottom).equals(android.graphics.Insets.NONE)
+                            || bars.isVisible(bottom) == nav);
+                }));
+                assertEquals(1400, (int) Ui.get(() -> reader.page.currentOffset()));
+            }
+        } finally {
+            App.prefs().edit().remove("reader_status_bar").remove("reader_nav_bar").commit();
         }
     }
 
@@ -96,29 +191,29 @@ public class ReaderScreenTest {
             Ui.main(() -> {
                 ReaderPrefs.mode = mode;
                 reader.changed();
-                long down = SystemClock.uptimeMillis();
-                touch(down, MotionEvent.ACTION_DOWN, start);
-                touch(down, MotionEvent.ACTION_MOVE, end);
-                touch(down, MotionEvent.ACTION_CANCEL, end);
+                long down = SystemClock.uptimeMillis() - 96;
+                touch(down, 0, MotionEvent.ACTION_DOWN, start);
+                touch(down, 80, MotionEvent.ACTION_MOVE, end);
+                touch(down, 96, MotionEvent.ACTION_CANCEL, end);
             });
             assertTrue(Ui.waitFor(2000, () -> panel.getVisibility() == View.GONE));
-            long down = SystemClock.uptimeMillis();
+            long down = SystemClock.uptimeMillis() - 96;
             Ui.main(() -> {
-                touch(down, MotionEvent.ACTION_DOWN, start);
-                touch(down, MotionEvent.ACTION_MOVE, start + App.dp(48));
+                touch(down, 0, MotionEvent.ACTION_DOWN, start);
+                touch(down, 32, MotionEvent.ACTION_MOVE, start + App.dp(48));
             });
             assertTrue(Ui.waitFor(2000, () -> panel.isShown() && body.getWidth() > 0
                     && body.getTranslationX() < 0 && body.getTranslationX() > -body.getWidth()));
             Ui.main(() -> {
-                touch(down, MotionEvent.ACTION_MOVE, end);
-                touch(down, MotionEvent.ACTION_UP, end);
+                touch(down, 80, MotionEvent.ACTION_MOVE, end);
+                touch(down, 96, MotionEvent.ACTION_UP, end);
             });
             assertTrue(Ui.waitFor(2000, () -> panel.isShown() && body.getTranslationX() == 0));
             Ui.main(() -> {
-                long close = SystemClock.uptimeMillis();
-                touch(close, MotionEvent.ACTION_DOWN, end);
-                touch(close, MotionEvent.ACTION_MOVE, start);
-                touch(close, MotionEvent.ACTION_UP, start);
+                long close = SystemClock.uptimeMillis() - 96;
+                touch(close, 0, MotionEvent.ACTION_DOWN, end);
+                touch(close, 80, MotionEvent.ACTION_MOVE, start);
+                touch(close, 96, MotionEvent.ACTION_UP, start);
             });
             assertTrue(Ui.waitFor(2000, () -> panel.getVisibility() == View.GONE));
             assertEquals(1, (int) Ui.get(() -> reader.page.currentIdx()));

@@ -42,6 +42,7 @@ public class SuiteRunner extends Instrumentation {
             "com.rc.novelreader.shelf.HingedOpeningTest",
             "com.rc.novelreader.data.LibraryTest",
             "com.rc.novelreader.shelf.CacheNavigationTest",
+            "com.rc.novelreader.shelf.CacheQueueTest",
             "com.rc.novelreader.data.LinkedIdentityTest",
             "com.rc.novelreader.data.LocalBooksTest",
             "com.rc.novelreader.data.BackupTest",

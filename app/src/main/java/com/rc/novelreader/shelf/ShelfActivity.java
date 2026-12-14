@@ -497,8 +497,11 @@ public class ShelfActivity extends Activity implements Events.Listener {
     private static void bindDownload(View cell, long bookId) {
         ProgressBar dl = cell.findViewById(R.id.dl);
         DownloadService.Job job = DownloadService.job(bookId);
-        dl.setVisibility(job == null ? View.GONE : View.VISIBLE);
-        if (job != null) {
+        boolean queued = job != null && job.queued;
+        cell.findViewById(R.id.cacheQueued).setVisibility(queued ? View.VISIBLE : View.GONE);
+        dl.setVisibility(job == null || queued ? View.GONE : View.VISIBLE);
+        if (job != null && !queued) {
+            dl.setIndeterminate(job.total == 0);
             dl.setMax(Math.max(1, job.total));
             dl.setProgress(job.done.get());
         }
@@ -618,10 +621,13 @@ public class ShelfActivity extends Activity implements Events.Listener {
         }
         sheet.add(R.drawable.ic_more, R.string.more, () -> moreBookActions(b));
         sheet.show(() -> new AlertDialog.Builder(this).setMessage(getString(R.string.remove_confirm, b.title))
-                .setPositiveButton(R.string.ok, (dd, w) -> App.IO.execute(() -> {
-                    Library.deleteBook(b.id);
-                    App.toast(getString(R.string.removed));
-                }))
+                .setPositiveButton(R.string.ok, (dd, w) -> {
+                    DownloadService.cancel(b.id);
+                    App.IO.execute(() -> {
+                        Library.deleteBook(b.id);
+                        App.toast(getString(R.string.removed));
+                    });
+                })
                 .setNegativeButton(R.string.cancel, null).show());
     }
 
@@ -630,10 +636,13 @@ public class ShelfActivity extends Activity implements Events.Listener {
         sheet.add(R.drawable.ic_search, R.string.sh_search_book, () -> BrowserActivity.search(this, book.title));
         if (!book.local()) {
             sheet.add(R.drawable.ic_tune, R.string.sh_book_interval, () -> editBookInterval(book));
-            sheet.add(R.drawable.ic_delete, R.string.sh_clear_cache, () -> App.IO.execute(() -> {
-                Library.clearCache(book.id);
-                App.toast(getString(R.string.cache_cleared));
-            }));
+            sheet.add(R.drawable.ic_delete, R.string.sh_clear_cache, () -> {
+                DownloadService.cancel(book.id);
+                App.IO.execute(() -> {
+                    Library.clearCache(book.id);
+                    App.toast(getString(R.string.cache_cleared));
+                });
+            });
         }
         sheet.show();
     }
