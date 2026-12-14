@@ -92,6 +92,8 @@ public class SuiteRunner extends Instrumentation {
                 for (String n : only == null ? ALL : only.split(",")) classes.add(Class.forName(n.trim()));
                 if (only == null && BuildConfig.CHINESE_OCR)
                     classes.add(Class.forName("com.rc.novelreader.data.ChineseGlyphTest"));
+                if (only == null && BuildConfig.OFFLINE_TRANSLATE)
+                    classes.add(Class.forName("com.rc.novelreader.reader.TranslationTest"));
                 JUnitCore core = new JUnitCore();
                 core.addListener(new RunListener() {
                     long at;

@@ -1,0 +1,11 @@
+Firefox Translations English to Simplified Chinese (en-zh), base-memory
+Mozilla and the Bergamot project, MPL 2.0. See LICENSE-MPL-2.0.txt.
+https://github.com/mozilla/translations
+https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/db/models.json
+
+Unmodified model and vocabulary files, decompressed from
+https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/models/en-zh/llmaat_finetune10M_qe8_f2_ByQcSxGXQRqGi-UTxYE43g/exported/
+    model.enzh.intgemm.alphas.bin.gz
+    srcvocab.enzh.spm.gz
+    trgvocab.enzh.spm.gz
+The .nmt suffix allows memory mapping directly from the APK.

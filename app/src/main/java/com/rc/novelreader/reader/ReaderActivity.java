@@ -25,6 +25,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.BrowserActivity;
 import com.rc.novelreader.data.Book;
@@ -60,6 +61,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     List<Chapter> chapters = new ArrayList<>();
     private final LruCache<Long, String> memory = new LruCache<>(8);
     private final Set<Long> loading = new HashSet<>();
+    private volatile OfflineTranslation translation;
+    private volatile int displayVersion;
+    private final LruCache<Long, String> translatedTitles = new LruCache<>(32);
+    private String beforeSwitch;
+    private long switchChapter = -1;
 
     PageView page;
     private ReaderSheets sheets;
@@ -206,6 +212,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             finish();
             return;
         }
+        if (BuildConfig.OFFLINE_TRANSLATE && App.prefs().getBoolean("reader_en_zh_" + bookId, false))
+            translation = new OfflineTranslation();
         if (state == null) com.rc.novelreader.shelf.BookOpening.show(this, book);
         page = findViewById(R.id.page);
         topBar = findViewById(R.id.topBar);
@@ -305,6 +313,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private void openAt(int idx, int offset) {
+        if (translation != null && opened && idx != page.currentIdx() && idx < chapters.size()) {
+            displayVersion++;
+            beforeSwitch = null;
+            switchChapter = -1;
+        }
         opened = true;
         page.open(idx, offset);
         bindChapterPages();
@@ -370,6 +383,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     @Override
     protected void onDestroy() {
+        displayVersion++;
+        if (translation != null) translation.close();
         recordClose();
         if (book != null) {
             speaker.release();
@@ -472,7 +487,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     /** The chapter's heading as shown (script conversion applies to it too). */
     String titleOf(Chapter c) {
-        String t = c.displayTitle();
+        String t = translation == null ? null : translatedTitles.get(c.id);
+        if (t == null) t = c.displayTitle();
         return ReaderPrefs.convert == 0 ? t : ReaderTools.hanzi().convert(t, ReaderPrefs.convert);
     }
 
@@ -487,7 +503,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         final Chapter c = chapters.get(idx);
         final String hit = memory.get(c.id);
         if (hit != null) {
-            App.MAIN.post(() -> deliver(c.id, hit, null));
+            int version = displayVersion;
+            App.MAIN.post(() -> {
+                if (version == displayVersion) deliver(c.id, hit, null);
+            });
             return;
         }
         load(c, false, null);
@@ -503,6 +522,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         if (!loading.add(c.id)) return;
         if (force || !c.cached) postponeAutomatic();
         final Book b = book;
+        final int version = displayVersion;
+        final OfflineTranslation mt = translation;
         App.IO.execute(() -> {
             String text = null;
             Throwable error = null;
@@ -521,23 +542,34 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 });
             });
             final String[] soon = new String[1];
+            final String[] original = new String[1];
             try {
-                text = display(c, Library.loadChapter(b, c, force, raw -> {
+                original[0] = Library.loadChapter(b, c, force, raw -> {
+                    // Never run the model inside the fetcher's chapter lock.
+                    original[0] = raw;
+                    if (mt != null || version != displayVersion) return;
                     // The text is here, and the loader goes on to find out where the book continues (many seconds
                     // in a rendering engine): the reader gets the chapter now instead of "loading" until then.
-                    final String shown = display(c, raw);
+                    final String shown = display(c, raw, null, null);
                     soon[0] = shown;
                     App.MAIN.post(() -> {
-                        if (isDestroyed() || shown == null || !loading.contains(c.id)) return;
+                        if (isDestroyed() || version != displayVersion || shown == null || !loading.contains(c.id)) return;
                         memory.put(c.id, shown);
                         for (Chapter at : chapters) if (at.id == c.id && at != c && at.title.isEmpty()) at.title = c.title;
                         deliver(c.id, shown, null);
                     });
-                }));
+                });
             } catch (Throwable t) {
                 error = t;
             } finally {
                 PageFetcher.watch(null);
+            }
+            if (original[0] != null && version == displayVersion) {
+                try {
+                    text = display(c, original[0], mt, mt == null ? null : new ChapterProgress(c, version));
+                } catch (Throwable t) {
+                    error = t;
+                }
             }
             final String body = text;
             final Throwable err = error;
@@ -546,6 +578,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 loading.remove(c.id);
                 if (isDestroyed()) return;
                 if (asked[0]) postponeAutomatic();
+                if (version != displayVersion && (original[0] != null || keep != null)) {
+                    // A language change or jump cancelled this rendering, not the cache write.
+                    for (Chapter at : chapters) if (at.id == c.id && page.holds(at.idx)) requestChapter(at.idx);
+                    return;
+                }
                 if (body == null && early == null) failedAhead.add(c.id);
                 else failedAhead.remove(c.id);
                 if (FetchError.captcha(err)) needsVerification.add(c.id);
@@ -733,6 +770,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 c.cached = true;
                 tocCached.set(c.idx);
                 noteRanges.remove(c.id);
+                if (current) mapSwitch(c.id, text);
                 page.setChapter(c.idx, titleOf(c), text, GlyphImages.images(c.bookId, text));
                 if (current && speaker.active() && (speaker.waiting() || speakFollow)) {
                     int from = speaker.waiting() ? 0 : page.currentOffset();
@@ -850,6 +888,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         seeking = true;
         postponeAutomatic();
         final Book b = book;
+        final int version = displayVersion;
         App.IO.execute(() -> {
             Throwable error = null;
             PageFetcher.watch((stage, attempt) -> App.MAIN.post(() -> {
@@ -875,7 +914,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 seeking = false;
                 if (isDestroyed()) return;
                 postponeAutomatic();
-                boolean changed = text != null && !text.equals(memory.get(last.id));
+                boolean changed = version == displayVersion && text != null && !text.equals(memory.get(last.id));
                 if (changed) {
                     memory.put(last.id, text);
                     noteRanges.remove(last.id);
@@ -999,7 +1038,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         Chapter c = chapters.get(idx);
         int[] r = noteRanges.get(c.id);
         if (r == null) {
-            String text = memory.get(c.id);
+            String text = shownText(idx);
             if (text == null) return null;
             r = notes.ranges(c.id, text);
             noteRanges.put(c.id, r);
@@ -1023,7 +1062,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     public boolean mayPreload(int idx) {
         if (idx < 0 || idx >= chapters.size()) return false;
         Chapter c = chapters.get(idx);
-        return c.cached || memory.get(c.id) != null;
+        // With translation, give the CPU to the current chapter before starting the cached next one.
+        return memory.get(c.id) != null || c.cached && (translation == null || idx == page.currentIdx() + 1);
     }
 
     // ------------------------------------------------------------------ book / chapter list
@@ -1201,17 +1241,118 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     // ------------------------------------------------------------------ shown text
 
-    /** What the reader sees of a chapter: the fetched text minus filler, with the user's replacements. */
+    boolean translatingEnglish() {
+        return translation != null;
+    }
+
+    void translateEnglish(boolean enable) {
+        if (!BuildConfig.OFFLINE_TRANSLATE || enable == translatingEnglish()) return;
+        App.prefs().edit().putBoolean("reader_en_zh_" + bookId, enable).apply();
+        if (translation != null) translation.close();
+        translation = enable ? new OfflineTranslation() : null;
+        translatedTitles.evictAll();
+        sheets.endSearch();
+        if (!opened || page.currentIdx() >= chapters.size() || page.isError()) {
+            // Keep a failed chapter or the end-of-book screen in place without retrying the site.
+            displayVersion++;
+            memory.evictAll();
+            noteRanges.clear();
+            if (opened) page.reindex(page.currentIdx());
+            return;
+        }
+        beforeSwitch = shownText(page.currentIdx());
+        switchChapter = currentChapterId();
+        reprocess();
+    }
+
+    private void mapSwitch(long id, String text) {
+        if (switchChapter != id) return;
+        if (beforeSwitch != null)
+            page.setLoadingOffset(TranslationText.mapOffset(beforeSwitch, text, page.currentOffset()));
+        beforeSwitch = null;
+        switchChapter = -1;
+    }
+
+    /** Only publish complete translated segments. Reflow less often as a long chapter grows. */
+    private final class ChapterProgress implements TranslationText.Progress {
+        final Chapter chapter;
+        final int version;
+        int next = 150, percent = -1;
+        long last;
+
+        ChapterProgress(Chapter chapter, int version) {
+            this.chapter = chapter;
+            this.version = version;
+        }
+
+        @Override public boolean keepGoing(int done, int total, CharSequence prefix) {
+            if (version != displayVersion) return false;
+            int pct = (int) (100L * done / total);
+            long now = SystemClock.elapsedRealtime();
+            if (percent >= 0 && (now - last < 350 || percent == pct && prefix.length() < next)) return true;
+            percent = pct;
+            last = now;
+            String preview = prefix.length() < next ? null : finishText(prefix.toString());
+            if (preview != null) next = prefix.length() + Math.max(350, prefix.length() / 2);
+            App.MAIN.post(() -> {
+                if (version != displayVersion || isDestroyed() || currentChapterId() != chapter.id
+                        || !loading.contains(chapter.id)) return;
+                int idx = page.currentIdx();
+                String progress = getString(R.string.rd_translating, pct);
+                page.setLoadingDetail(idx, progress);
+                if (preview == null || speaker.active() || !page.canShowPrefix(
+                        switchChapter == chapter.id ? done : preview.length())) return;
+                if (switchChapter == chapter.id && beforeSwitch != null && page.currentOffset() > done) return;
+                mapSwitch(chapter.id, preview);
+                noteRanges.remove(chapter.id);
+                page.setChapter(idx, titleOf(chapter), preview, GlyphImages.images(bookId, preview), progress);
+            });
+            return true;
+        }
+    }
+
+    /** Apply translation only to derived text. Search and speech use the same character offsets. */
     String display(Chapter c, String raw) {
+        return display(c, raw, translation, (done, total, prefix) -> true);
+    }
+
+    String searchText(Chapter c, String raw, TranslationText.Progress progress) {
+        String hit = memory.get(c.id);
+        return hit != null ? hit : display(c, raw, translation, progress);
+    }
+
+    private String display(Chapter c, String raw, OfflineTranslation mt, TranslationText.Progress progress) {
         if (raw == null) return null;
         if (raw.indexOf(GlyphImages.OBJECT) >= 0) raw = GlyphOcr.substitute(c.bookId, raw);
         String t = ReaderPrefs.filler ? filler.strip(c.id, raw) : raw;
-        t = TextRules.apply(bookId, t);
+        if (mt != null) {
+            try {
+                if (progress instanceof ChapterProgress) {
+                    String title = mt.translate(c.displayTitle(), (n, total, prefix) -> true);
+                    if (title != null && mt == translation) translatedTitles.put(c.id, title);
+                }
+                String result = mt.translate(t, progress);
+                if (result == null) return null;
+                t = result;
+            } catch (RuntimeException | LinkageError e) {
+                App.MAIN.post(() -> {
+                    if (isDestroyed() || translation != mt) return;
+                    App.toast(getString(R.string.rd_translation_failed));
+                    translateEnglish(false);
+                });
+            }
+        }
+        return finishText(t);
+    }
+
+    private String finishText(String text) {
+        String t = TextRules.apply(bookId, text);
         return ReaderPrefs.convert == 0 ? t : ReaderTools.hanzi().convert(t, ReaderPrefs.convert);
     }
 
     /** The text of a chapter as it is shown, null when it is not loaded. */
     String shownText(int idx) {
+        if (page.translating() && idx == page.currentIdx()) return page.translationPrefix();
         return idx >= 0 && idx < chapters.size() ? memory.get(chapters.get(idx).id) : null;
     }
 
@@ -1221,6 +1362,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private void reprocess(int offset) {
+        displayVersion++;
         memory.evictAll();
         noteRanges.clear();
         if (!opened) return;
@@ -1946,7 +2088,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private boolean startSpeech(int offset) {
         int idx = page.currentIdx();
         String text = shownText(idx);
-        if (text == null) {
+        if (text == null || page.translating()) {
             App.toast(getString(R.string.loading));
             return false;
         }
@@ -2156,7 +2298,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private String tocChapterTitle(Chapter c) {
-        String title = c.displayTitle();
+        String title = translation == null ? c.displayTitle() : titleOf(c);
         if (c.idx != chapters.size() - 1 || !opened || c.cached || !readingForAutomaticLoad()
                 || needsVerification.contains(c.id)) return title;
         long due = page.retryAt(c.idx);

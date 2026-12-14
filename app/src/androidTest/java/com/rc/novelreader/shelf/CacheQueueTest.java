@@ -34,7 +34,8 @@ public class CacheQueueTest {
     @Before public void open() throws Exception {
         previous = App.prefs().getString(DownloadService.LIMIT_KEY, null);
         App.prefs().edit().remove(DownloadService.LIMIT_KEY).commit();
-        site = new MiniSite();
+        // The preceding navigation suite teaches the default host to use a WebView.
+        site = new MiniSite(2);
         site.chapters = 36;
         queue = Ui.launch(CacheJobsActivity.class);
     }

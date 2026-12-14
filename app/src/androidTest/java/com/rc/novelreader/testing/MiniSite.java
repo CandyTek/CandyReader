@@ -56,7 +56,12 @@ public final class MiniSite implements Closeable {
     private volatile boolean closed;
 
     public MiniSite() throws Exception {
-        server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+        this(1);
+    }
+
+    /** PageFetcher learns rendering requirements by host, so a different port cannot isolate them. */
+    public MiniSite(int loopback) throws Exception {
+        server = new ServerSocket(0, 50, InetAddress.getByName("127.0.0." + loopback));
         Thread t = new Thread(() -> {
             while (!closed) {
                 try {
@@ -72,7 +77,7 @@ public final class MiniSite implements Closeable {
     }
 
     public String url(String path) {
-        return "http://127.0.0.1:" + server.getLocalPort() + path;
+        return "http://" + server.getInetAddress().getHostAddress() + ":" + server.getLocalPort() + path;
     }
 
     /** Requests seen for exactly this path. */

@@ -7,14 +7,16 @@ def chineseOcr = true
 def offlineOcr = providers.gradleProperty('offlineOcr').map { it.toBoolean() }.getOrElse(false) && !chineseOcr
 def ncnnSource = providers.gradleProperty('ncnnSourceDir')
 def buildChineseNative = chineseOcr && ncnnSource.isPresent()
+def offlineTranslate = providers.gradleProperty('offlineTranslate').map { it.toBoolean() }.getOrElse(false)
+if (offlineTranslate) apply from: 'src/offlineTranslate/model.gradle'
 
 android {
     namespace 'com.rc.novelreader'
     compileSdk 35
-    if (buildChineseNative) {
+    if (buildChineseNative || offlineTranslate) {
         ndkVersion '27.0.12077973'
         externalNativeBuild.cmake {
-            path file('src/chineseOcr/cpp/CMakeLists.txt')
+            path file(offlineTranslate ? 'src/offlineTranslate/cpp/CMakeLists.txt' : 'src/chineseOcr/cpp/CMakeLists.txt')
             version '3.22.1'
         }
     }
@@ -26,14 +28,18 @@ android {
         versionCode 1
         versionName "1.0.0"
         buildConfigField 'boolean', 'CHINESE_OCR', chineseOcr.toString()
+        buildConfigField 'boolean', 'OFFLINE_TRANSLATE', offlineTranslate.toString()
         // Own runner (JUnit 4 through JUnitCore): the usual one is AndroidX. Never run connectedAndroidTest,
         // it installs on every attached device; see AGENTS.md "On-device tests".
         testInstrumentationRunner "com.rc.novelreader.testing.SuiteRunner"
-        if (buildChineseNative) {
+        if (buildChineseNative || offlineTranslate) {
             externalNativeBuild.cmake {
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
-                arguments "-DNCNN_SOURCE_DIR=" + rootProject.file(ncnnSource.get()).absolutePath
-                targets 'chineseocr'
+                if (buildChineseNative) {
+                    arguments "-DNCNN_SOURCE_DIR=" + rootProject.file(ncnnSource.get()).absolutePath
+                    targets 'chineseocr'
+                }
+                if (offlineTranslate) targets 'noveltranslate'
             }
         }
     }
@@ -58,12 +64,18 @@ android {
             shrinkResources true
             proguardFiles file('src/adblock/jni.pro')
             if (chineseOcr) proguardFiles file('src/chineseOcr/cpp/jni.pro')
+            if (offlineTranslate) proguardFiles file('src/offlineTranslate/cpp/jni.pro')
         }
     }
     buildFeatures {
         buildConfig true
     }
     sourceSets {
+        if (offlineTranslate) {
+            main.assets.srcDir('src/offlineTranslate/assets')
+            main.assets.srcDir(layout.buildDirectory.dir('generated/translationAssets'))
+            androidTest.java.srcDir('src/offlineTranslateAndroidTest/java')
+        }
         main.java.srcDir(chineseOcr ? 'src/chineseOcr/java' : offlineOcr ? 'src/ocr/java' : 'src/noOcr/java')
         if (offlineOcr) main.assets.srcDir('src/ocr/assets')
         if (chineseOcr) main.assets.srcDir('src/chineseOcr/assets')
@@ -76,6 +88,7 @@ android {
                 androidTest.assets.srcDir(rootProject.file(providers.gradleProperty('glyphBenchmarkDir').get()))
         }
     }
+    if (offlineTranslate) androidResources.noCompress += ['nmt']
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8

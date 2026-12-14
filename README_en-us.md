@@ -274,6 +274,14 @@ automatic additions. The existing exit preference still applies to unshelved boo
   highlight to edit it.
 - **Look up / translate** a selection: web search, any dictionary app that accepts text, or the AI assistant.
   Words looked up go into a **word list** with their sentence and are reviewed at growing intervals.
+- **Offline English to Chinese** is available in the optional translation build. Open a web novel in reading
+  mode or an imported text book and choose **More > Translate English to Chinese offline for this book**.
+  The switch is off by default and saved per book. The reader translates chapter headings and English
+  paragraphs on the device. Start reading while longer chapters finish and watch progress in the footer.
+  Turn it off to return to the original. The cache retains the source. Translations live in memory and are
+  regenerated on reopening. Paragraphs containing Han characters or unresolved character images stay intact.
+  Names, idioms and long sentences may be mistranslated. Notes and bookmarks use displayed-text offsets and
+  may move when switching languages.
 - **Reading statistics**: minutes per day (two weeks), streak, total, time in this book, reading speed and
   the time the rest of the chapter will take. Also on the shelf menu.
 - **Gestures**: swipe right from the left edge to pull out the contents. Drag back before lifting to cancel.
@@ -431,6 +439,19 @@ and custom rules. Enter custom rules as a JSON array using jsoup CSS selectors w
   ```
 
   A checkout without the local corpus skips this suite.
+
+### Optional offline translation
+
+Run `./gradlew.bat -PofflineTranslate=true :app:assembleDebug` or set `offlineTranslate=true` in
+`gradle.properties`. The default build skips both the model download and the native translation engine.
+The translation build uses Android NDK 27.0.12077973 and CMake 3.22.1.
+
+The first build downloads the [Firefox Translations](https://github.com/mozilla/translations) English to
+Simplified Chinese release model and two vocabularies (MPL 2.0, 45,428,743 bytes total). Gradle verifies
+SHA-256 hashes and caches the archives in the project's `.gradle/translation/` for later offline builds.
+To use a local HTTP proxy, append `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=10808`. Sources, license
+and pinned version are in `app/src/offlineTranslate/`. Translation on the phone needs no model download,
+text upload or additional site requests.
 
 ### Inline character images and optional OCR
 

@@ -893,7 +893,7 @@ public final class Library {
         db.delete("chapters", "bookId=?", new String[]{String.valueOf(bookId)});
         db.delete("books", "id=?", new String[]{String.valueOf(bookId)});
         setReaderInterval(bookId, 0);
-        App.prefs().edit().remove("unshelved_chars_" + bookId).apply();
+        App.prefs().edit().remove("unshelved_chars_" + bookId).remove("reader_en_zh_" + bookId).apply();
         deleteDir(dir(bookId));
         Events.post(Events.SHELF, bookId);
     }

@@ -565,6 +565,10 @@
     <string name="rd_rest_note">When the time is up the reader locks until the break is over. Leaving the reader does not shorten it.</string>
     <string name="rd_rest_now">Time for a break\n%s</string>
     <string name="rd_filler">Filter author notes and promotion</string>
+    <string name="rd_offline_translate">Translate English to Chinese offline for this book</string>
+    <string name="rd_translating">Translating · %1$d%%</string>
+    <string name="rd_translation_failed">Offline translation failed. Showing the original text.</string>
+    <string name="rd_search_translated">Search translates cached chapters locally. Close this window to stop.</string>
     <string name="rd_net_test">Connection test</string>
     <string name="rd_net_testing">Testing…</string>
     <string name="rd_net_ok">Reachable · %1$d ms · HTTP %2$d</string>

@@ -560,6 +560,10 @@
     <string name="rd_rest_note">到时间后阅读器会锁定、直到休息结束。退出阅读器不会缩短休息时间。</string>
     <string name="rd_rest_now">该休息一下了\n%s</string>
     <string name="rd_filler">过滤章节首尾的无关内容</string>
+    <string name="rd_offline_translate">离线英译中&#xFF08;仅本书&#xFF09;</string>
+    <string name="rd_translating">正在翻译 · %1$d%%</string>
+    <string name="rd_translation_failed">离线翻译失败&#xFF0C;已显示原文。</string>
+    <string name="rd_search_translated">搜索时会在本机翻译已缓存的章节。关闭窗口即可停止。</string>
     <string name="rd_net_test">网络连通测试</string>
     <string name="rd_net_testing">测试中…</string>
     <string name="rd_net_ok">可以连接 · %1$d 毫秒 · HTTP %2$d</string>

@@ -23,6 +23,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Chapter;
 import com.rc.novelreader.data.Library;
@@ -183,6 +184,11 @@ final class ReaderSheets {
         sheet.tool(R.string.rt_speed_read, R.drawable.ic_speed_read, tools::speedRead);
         sheet.tool(R.string.rt_ai, R.drawable.ic_spark, tools::ai);
         sheet.tool(R.string.rd_net_test, R.drawable.ic_globe, this::netTest);
+        if (BuildConfig.OFFLINE_TRANSLATE)
+            sheet.check(R.string.rd_offline_translate, a.translatingEnglish(), on -> {
+                sheet.dialog.dismiss();
+                a.translateEnglish(on == 1);
+            });
 
         sheet.section(R.string.rt_group_look);
         sheet.option(R.string.font, null, this::fonts);
@@ -349,7 +355,8 @@ final class ReaderSheets {
             toggle.setMinHeight(App.dp(48));
             toggle.setChecked(current);
             toggle.setOnCheckedChangeListener((button, checked) -> set.set(checked ? 1 : 0));
-            cell(toggle, id == R.string.rd_filler || a.getResources().getConfiguration().fontScale > 1.3f ? 1 : 2);
+            cell(toggle, id == R.string.rd_filler || id == R.string.rd_offline_translate
+                    || a.getResources().getConfiguration().fontScale > 1.3f ? 1 : 2);
         }
     }
 
@@ -387,7 +394,8 @@ final class ReaderSheets {
     private final List<int[]> sHits = new ArrayList<>();
     private final List<String> sLabels = new ArrayList<>();
     /** The hit gone to last, the first row the list showed, and the number of the search running. */
-    private int sAt = -1, sTop, sRun;
+    private int sAt = -1, sTop;
+    private volatile int sRun;
     private AlertDialog sDialog;
     private LinearLayout sPill;
     private TextView sPillText;
@@ -408,7 +416,7 @@ final class ReaderSheets {
         q.setText(preset != null ? preset.replace('\n', ' ').trim() : sWord);
         q.setSelection(q.length());
         col.addView(q);
-        final TextView info = note(col, R.string.rd_search_note);
+        final TextView info = note(col, a.translatingEnglish() ? R.string.rd_search_translated : R.string.rd_search_note);
         final boolean resumed = preset == null && !sHits.isEmpty();
         if (resumed) info.setText(a.getString(R.string.rd_search_found, sHits.size()));
         final ListView list = new ListView(a);
@@ -441,10 +449,13 @@ final class ReaderSheets {
                 final List<String> names = new ArrayList<>();
                 String needle = word.toLowerCase(Locale.ROOT);
                 for (Chapter c : all) {
+                    if (sRun != mine) return;
                     if (found.size() >= 300) break;
                     String raw = Library.cachedText(c);
                     if (raw == null) continue;
-                    String text = a.display(c, raw), low = text.toLowerCase(Locale.ROOT);
+                    String text = a.searchText(c, raw, (n, length, prefix) -> mine == sRun);
+                    if (text == null) return;
+                    String low = text.toLowerCase(Locale.ROOT);
                     for (int at = low.indexOf(needle); at >= 0 && found.size() < 300; at = low.indexOf(needle, at + needle.length())) {
                         found.add(new int[]{c.idx, at, needle.length()});
                         int from = Math.max(0, at - 14), to = Math.min(text.length(), at + needle.length() + 26);
@@ -475,7 +486,10 @@ final class ReaderSheets {
             goHit(pos);
         });
         d.setOnDismissListener(x -> {
-            if (sDialog == d) sDialog = null;
+            if (sDialog == d) {
+                sDialog = null;
+                sRun++;
+            }
             if (ended[0]) return;
             sTop = list.getFirstVisiblePosition();
             // folded, not closed: the hits stay a tap away
@@ -500,7 +514,7 @@ final class ReaderSheets {
         showPill(true);
     }
 
-    private void endSearch() {
+    void endSearch() {
         sRun++;
         sHits.clear();
         sLabels.clear();

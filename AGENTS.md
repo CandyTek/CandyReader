@@ -435,9 +435,16 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   of that count. `reader_auto_shelf` defaults to 21000 characters, with 0 disabling automatic additions.
   Unshelved book counts survive sessions and are cleared on shelving or deletion.
 
-- **Shown text is derived, cached text is raw.** `ReaderActivity.display()` = `FillerFilter.strip` (when on)
-  then `TextRules.apply`; the result lives only in the `memory` cache. Offsets (progress, bookmarks, selection,
-  speech) refer to the shown text. After changing a rule or the filter call `reprocess()`.
+- **Shown text is derived, cached text is raw.** `ReaderActivity.display()` applies glyph recognition,
+  optional filler filtering and translation, text rules and script conversion. Display text lives in memory.
+  Offsets (progress, bookmarks, selection, speech) refer to the shown text. After changing a rule or the
+  filter call `reprocess()`.
+- `-PofflineTranslate=true` builds the local CPU engine and bundles the MPL 2.0 Firefox en-zh model and
+  two vocabularies. `app/src/offlineTranslate/model.gradle` pins their hashes. The JNI graph and tokenizer
+  are specific to these files. No third-party inference library is needed. Keep the model optional,
+  translation off by default per book and inference outside the chapter fetch lock. A partially translated
+  chapter can be read while it grows. Do not treat its boundary as the chapter end or pass it to speech.
+  Run `ORG_GRADLE_PROJECT_offlineTranslate=true sh tools/devtest.sh` to include the real-model reader tests.
 - `PageView` keeps the same chapter character across window resizes and settings reflows, including when
   the character moves into the middle of a page or a landscape spread. A committed turn or scroll updates it.
 - The reader menu can seek within the current layout by spread, or by viewport in scroll mode.

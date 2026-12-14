@@ -93,6 +93,8 @@ public class PageView extends View {
         int idx;
         int state = LOADING;
         String title = "", text;
+        /** Non-null while only the beginning of this chapter is ready to read. */
+        String translating;
         int readThrough;
         /** ERROR: what went wrong. LOADING: what the loader is doing right now (may be empty). */
         CharSequence message = "";
@@ -372,9 +374,31 @@ public class PageView extends View {
     }
 
     void setChapter(int idx, String title, String text, Map<Character, Bitmap> glyphs) {
+        setChapter(idx, title, text, glyphs, null);
+    }
+
+    boolean canShowPrefix(int length) {
+        return cur != null && !cur.fromEnd && (cur.state == LOADING || cur.translating != null)
+                && anchorOffset < length && !touching && dragDir == 0;
+    }
+
+    boolean translating() {
+        return cur != null && cur.translating != null;
+    }
+
+    String translationPrefix() {
+        return translating() ? cur.text : null;
+    }
+
+    void setLoadingOffset(int offset) {
+        if (isLoading()) anchorOffset = offset;
+    }
+
+    void setChapter(int idx, String title, String text, Map<Character, Bitmap> glyphs, String progress) {
         Slot s = slot(idx);
         if (s == null) return;
         float oldH = columnHeight(s);
+        s.translating = progress;
         s.state = READY;
         s.title = title == null ? "" : title;
         s.text = text == null ? "" : text;
@@ -442,6 +466,7 @@ public class PageView extends View {
             scrollY = 0;
         }
         s.state = LOADING;
+        s.translating = null;
         s.message = "";
         s.since = android.os.SystemClock.uptimeMillis();
         s.layout = null;
@@ -451,8 +476,10 @@ public class PageView extends View {
     /** One line under "Loading" that says what is going on (which step, which attempt). */
     public void setLoadingDetail(int idx, CharSequence detail) {
         Slot s = slot(idx);
-        if (s == null || s.state != LOADING) return;
-        s.message = detail == null ? "" : detail;
+        if (s == null) return;
+        if (s.state == LOADING) s.message = detail == null ? "" : detail;
+        else if (s.translating != null && detail != null) s.translating = detail.toString();
+        else return;
         invalidate();
     }
 
@@ -605,7 +632,7 @@ public class PageView extends View {
 
     /** Preloads the chapters around the current one. */
     private void ensureNeighbours() {
-        if (cur == null || host == null || cur.state != READY) return;
+        if (cur == null || host == null || cur.state != READY || translating()) return;
         if ((next == null || next.idx != cur.idx + 1)) {
             next = cur.idx + 1 < host.chapterCount() && host.mayPreload(cur.idx + 1) ? request(cur.idx + 1, false) : null;
         }
@@ -1031,8 +1058,8 @@ public class PageView extends View {
         }
         c.drawText(left, leftX, footerY, infoPaint);
         int count = host == null ? 0 : host.chapterCount();
-        String right = pageInfo;
-        if (count > 0 && showPercent) {
+        String right = s.translating != null ? s.translating : pageInfo;
+        if (s.translating == null && count > 0 && showPercent) {
             float pct = (s.idx + chapterFraction) * 100f / count;
             right = (right.isEmpty() ? "" : right + "   ") + String.format(Locale.US, "%.1f%%", Math.min(100f, pct));
         }
@@ -1059,7 +1086,7 @@ public class PageView extends View {
         if (next != null) next.webBox.setEmpty();
         drawColumn(c, cur, y);
         float ny = y + columnHeight(cur) + chapterGap();
-        if (next != null && ny < contentBottom) drawColumn(c, next, ny);
+        if (!translating() && next != null && ny < contentBottom) drawColumn(c, next, ny);
         c.restore();
         float frac = cur.state == READY ? Math.min(1f, (scrollY + (contentBottom - contentTop)) / Math.max(1f, columnHeight(cur))) : 0;
         drawChrome(c, cur, "", frac);
@@ -1091,7 +1118,7 @@ public class PageView extends View {
             if (page + 1 < pages(cur)) {
                 targetSlot = cur;
                 targetPage = page + 1;
-            } else if (cur.state == LOADING) {
+            } else if (cur.state == LOADING || translating()) {
                 // Still on its way: another tap (or the page timer) must not walk on through the book, asking
                 // the site for one chapter after the other and leaving the reader past what was never shown.
                 dragDir = 0;
@@ -1254,6 +1281,8 @@ public class PageView extends View {
                 }
                 scrollY = 0;
                 if (cur.idx == 0) edge(false);
+            } else if (translating()) {
+                scrollY = Math.min(scrollY, Math.max(0, curH - viewH));
             } else if (scrollY >= curH + gap && next != null) {
                 prev = cur;
                 cur = next;
@@ -1585,7 +1614,7 @@ public class PageView extends View {
                 sweep += dt * cols / sweepSec;
                 // The end of the chapter is on screen: its successor is what the reader is about to turn to,
                 // the same moment scroll mode asks for it.
-                if (page + 1 >= pages(cur) && cur.idx + 1 < host.chapterCount() && (next == null || next.idx != cur.idx + 1)) {
+                if (!translating() && page + 1 >= pages(cur) && cur.idx + 1 < host.chapterCount() && (next == null || next.idx != cur.idx + 1)) {
                     next = request(cur.idx + 1, false);
                 }
                 if (sweep >= cols) {
