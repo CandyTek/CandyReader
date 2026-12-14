@@ -6,6 +6,9 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Intent;
 import android.net.Uri;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -13,6 +16,7 @@ import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
+import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
 import com.rc.novelreader.data.LocalBooks;
 import com.rc.novelreader.net.PageFetcher;
@@ -68,6 +72,77 @@ public class ReaderScreenTest {
 
     private boolean settled(long ms) {
         return Ui.waitFor(ms, () -> !reader.page.isLoading());
+    }
+
+    private void touch(long down, int action, float x) {
+        View root = reader.findViewById(R.id.root);
+        MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, root.getHeight() / 2f, 0);
+        try {
+            root.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    @Test public void contentsDragNeverStartsAPreviousChapterRequest() throws Exception {
+        long id = book();
+        open(id, 1);
+        assertTrue(settled(15000));
+        site.resetHits();
+        View panel = reader.findViewById(R.id.tocPanel);
+        View body = reader.findViewById(R.id.tocBody);
+        int start = App.dp(12), end = start + App.dp(112);
+        for (int mode : new int[]{PageView.COVER, PageView.SLIDE, PageView.NONE, PageView.CURL, PageView.SCROLL}) {
+            Ui.main(() -> {
+                ReaderPrefs.mode = mode;
+                reader.changed();
+                long down = SystemClock.uptimeMillis();
+                touch(down, MotionEvent.ACTION_DOWN, start);
+                touch(down, MotionEvent.ACTION_MOVE, end);
+                touch(down, MotionEvent.ACTION_CANCEL, end);
+            });
+            assertTrue(Ui.waitFor(2000, () -> panel.getVisibility() == View.GONE));
+            long down = SystemClock.uptimeMillis();
+            Ui.main(() -> {
+                touch(down, MotionEvent.ACTION_DOWN, start);
+                touch(down, MotionEvent.ACTION_MOVE, start + App.dp(48));
+            });
+            assertTrue(Ui.waitFor(2000, () -> panel.isShown() && body.getWidth() > 0
+                    && body.getTranslationX() < 0 && body.getTranslationX() > -body.getWidth()));
+            Ui.main(() -> {
+                touch(down, MotionEvent.ACTION_MOVE, end);
+                touch(down, MotionEvent.ACTION_UP, end);
+            });
+            assertTrue(Ui.waitFor(2000, () -> panel.isShown() && body.getTranslationX() == 0));
+            Ui.main(() -> {
+                long close = SystemClock.uptimeMillis();
+                touch(close, MotionEvent.ACTION_DOWN, end);
+                touch(close, MotionEvent.ACTION_MOVE, start);
+                touch(close, MotionEvent.ACTION_UP, start);
+            });
+            assertTrue(Ui.waitFor(2000, () -> panel.getVisibility() == View.GONE));
+            assertEquals(1, (int) Ui.get(() -> reader.page.currentIdx()));
+            assertEquals(0, (int) Ui.get(() -> reader.page.currentOffset()));
+        }
+        assertEquals(0, site.totalHits());
+    }
+
+    @Test public void contentsPicksUpCacheChangesWhileClosedAndOpen() throws Exception {
+        long id = book();
+        open(id, 0);
+        assertTrue(settled(15000));
+        Library.loadChapter(Db.book(id), Db.chapterAt(id, 2), false);
+        site.resetHits();
+        Events.post(Events.CACHE, id);
+        Ui.main(() -> reader.onAction(ReaderPrefs.A_CONTENTS));
+        TextView info = reader.findViewById(R.id.tocInfo);
+        assertTrue(Ui.waitFor(3000, () -> reader.chapters.get(2).cached
+                && reader.getString(R.string.cached_info, reader.chapters.size(), 2).contentEquals(info.getText())));
+        Library.clearCache(id);
+        assertTrue(Ui.waitFor(3000, () -> !reader.chapters.get(2).cached
+                && reader.getString(R.string.cached_info, reader.chapters.size(), 0).contentEquals(info.getText())));
+        Ui.main(reader::onBackPressed);
+        assertEquals(0, site.totalHits());
     }
 
     @Test public void readingEntryLoadsEachPageOnlyWhenRequested() throws Exception {

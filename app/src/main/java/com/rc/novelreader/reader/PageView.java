@@ -282,6 +282,14 @@ public class PageView extends View {
 
     public void setMenuOpen(boolean open) {
         menuOpen = open;
+        if (open && pendingTap != null) {
+            removeCallbacks(pendingTap);
+            pendingTap = null;
+        }
+    }
+
+    boolean canSwipeContents() {
+        return touching && !menuOpen && !longFired && selSlot == null && dragHandle == 0;
     }
 
     public void setSafeInsets(int top, int bottom) {
@@ -1279,7 +1287,8 @@ public class PageView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (cur == null || host == null) return false;
-        if (menuOpen) {
+        // A parent taking over the drag has already made its menu visible.
+        if (menuOpen && e.getActionMasked() != MotionEvent.ACTION_CANCEL) {
             if (e.getActionMasked() == MotionEvent.ACTION_UP) host.onCenterTap();
             return true;
         }

@@ -589,7 +589,8 @@
     <string name="rt_swipe_up">Swipe up</string>
     <string name="rt_swipe_down">Swipe down</string>
     <string name="rt_double_tap">Double tap</string>
-    <string name="rt_edge_bright">Slide along the left edge for brightness</string>
+    <string name="rt_edge_contents">Swipe right from the left edge to open contents</string>
+    <string name="rt_edge_bright">Swipe up or down along the left edge for brightness</string>
     <string name="rt_gestures_note">Swipes up and down work in the paged modes; in scroll mode they scroll. With a double-tap action set, single taps react a moment later.</string>
     <string name="rt_two_page">Two pages in landscape</string>
     <string name="rt_ruler">Reading ruler</string>

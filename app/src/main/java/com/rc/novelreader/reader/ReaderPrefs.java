@@ -112,6 +112,7 @@ public final class ReaderPrefs {
     public static int[] gestures = GESTURES_DEFAULT.clone();
     /** A vertical drag along the left edge changes the brightness. */
     public static boolean edgeBright = false;
+    public static boolean edgeContents = true;
     /** Two pages side by side when the screen is wide. */
     public static boolean twoPage = true;
     /** Lines end flush at the right margin. */
@@ -166,6 +167,7 @@ public final class ReaderPrefs {
         zones = parseActions(p.getString("r_zones", ""), ZONES_DEFAULT);
         gestures = parseActions(p.getString("r_gestures", ""), GESTURES_DEFAULT);
         edgeBright = p.getBoolean("r_edge_bright", false);
+        edgeContents = p.getBoolean("r_edge_contents", true);
         twoPage = p.getBoolean("r_two_page", true);
         autoSweep = p.getBoolean("r_auto_sweep", true);
         ruler = p.getBoolean("r_ruler", false);
@@ -234,6 +236,7 @@ public final class ReaderPrefs {
                 .putInt("r_auto_sec", autoSec).putInt("r_tts_rate", ttsRate).putInt("r_tts_pitch", ttsPitch)
                 .putString("r_themes", arr.toString())
                 .putString("r_gestures", g.toString()).putBoolean("r_edge_bright", edgeBright)
+                .putBoolean("r_edge_contents", edgeContents)
                 .putBoolean("r_two_page", twoPage).putBoolean("r_auto_sweep", autoSweep).putBoolean("r_ruler", ruler).putBoolean("r_shake", shake)
                 .putInt("r_convert", convert).putInt("r_auto_speed", autoSpeed).putInt("r_night_from", nightFrom)
                 .putInt("r_night_to", nightTo).putString("r_tts_url", ttsUrl).putBoolean("r_tts_online", ttsOnline)

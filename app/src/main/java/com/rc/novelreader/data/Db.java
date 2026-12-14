@@ -10,6 +10,7 @@ import com.rc.novelreader.App;
 import com.rc.novelreader.util.Urls;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -283,12 +284,37 @@ public final class Db extends SQLiteOpenHelper {
     private static final String CH_COLS = "id, bookId, idx, title, url, urlKey, cached";
 
     public static List<Chapter> chapters(long bookId) {
+        return chapters(bookId, null);
+    }
+
+    /** Build the reader's cache index in the same pass as the list. */
+    public static List<Chapter> chapters(long bookId, BitSet cached) {
+        if (cached != null) cached.clear();
         List<Chapter> out = new ArrayList<>();
         try (Cursor c = get().rawQuery("SELECT " + CH_COLS + " FROM chapters WHERE bookId=? ORDER BY idx",
                 new String[]{String.valueOf(bookId)})) {
-            while (c.moveToNext()) out.add(readChapter(c));
+            while (c.moveToNext()) {
+                Chapter chapter = readChapter(c);
+                if (cached != null && chapter.cached) cached.set(out.size());
+                out.add(chapter);
+            }
         }
         return out;
+    }
+
+    /** Read just the cache column for an existing list. A replacement list gets its own flags. */
+    public static BitSet cachedFlags(long bookId, List<Chapter> chapters) {
+        BitSet flags = new BitSet(chapters.size());
+        try (Cursor c = get().rawQuery("SELECT id, cached FROM chapters WHERE bookId=? ORDER BY idx",
+                new String[]{String.valueOf(bookId)})) {
+            int i = 0;
+            while (c.moveToNext()) {
+                if (i == chapters.size() || chapters.get(i).id != c.getLong(0)) return null;
+                if (c.getInt(1) != 0) flags.set(i);
+                i++;
+            }
+            return i == chapters.size() ? flags : null;
+        }
     }
 
     public static Chapter chapter(long id) {

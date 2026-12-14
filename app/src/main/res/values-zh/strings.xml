@@ -584,7 +584,8 @@
     <string name="rt_swipe_up">上滑</string>
     <string name="rt_swipe_down">下滑</string>
     <string name="rt_double_tap">双击</string>
-    <string name="rt_edge_bright">沿左侧边缘滑动调节亮度</string>
+    <string name="rt_edge_contents">从左侧边缘向右滑动打开目录</string>
+    <string name="rt_edge_bright">沿左侧边缘上下滑动调节亮度</string>
     <string name="rt_gestures_note">上滑和下滑只在翻页模式下生效、滚动模式下用于滚动。设置双击动作后、单击的响应会稍慢一点。</string>
     <string name="rt_two_page">横屏双页</string>
     <string name="rt_ruler">阅读标尺</string>

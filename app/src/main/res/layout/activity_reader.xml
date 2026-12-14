@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.rc.novelreader.reader.TocDrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -315,18 +315,23 @@
     </LinearLayout>
 
     <!-- contents -->
-    <LinearLayout
+    <FrameLayout
         android:id="@+id/tocPanel"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="horizontal"
         android:visibility="gone">
+
+        <View
+            android:id="@+id/tocScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#99000000" />
 
         <LinearLayout
             android:id="@+id/tocBody"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_weight="5"
+            android:layout_gravity="left"
             android:background="#FF222624"
             android:clickable="true"
             android:orientation="vertical">
@@ -400,13 +405,7 @@
                 android:fastScrollEnabled="true" />
         </LinearLayout>
 
-        <View
-            android:id="@+id/tocScrim"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="#99000000" />
-    </LinearLayout>
+    </FrameLayout>
 
     <TextView
         android:id="@+id/seekTip"
@@ -424,4 +423,4 @@
         android:textColor="#FFFFFF"
         android:textSize="14sp"
         android:visibility="gone" />
-</FrameLayout>
+</com.rc.novelreader.reader.TocDrawerLayout>

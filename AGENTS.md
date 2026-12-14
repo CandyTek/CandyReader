@@ -441,6 +441,11 @@ assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with t
   re-typeset keeping the position, window flags). Themes are addressed by key ("b0".."b4" flat, "a<file>" papers, "c..."
   the user's), never by index.
 - Tap zones: `ReaderPrefs.zones`, 9 actions row by row. The zone editor refuses a grid without a menu cell.
+- `TocDrawerLayout` intercepts rightward drags in a 24dp strip extended by the system Back inset
+  (`r_edge_contents`, on by default). Decide before `PageView.pickTarget` can request a chapter.
+  The same drawer closes on a leftward drag. Only the panel translation and scrim alpha follow the finger.
+  `prepareToc` uses the current chapters. External cache changes are checked on `App.IO` when the drawer
+  is open, with chapter IDs checked against the list that was current at the start of the read.
 - Selection lives in `PageView` (chapter offsets `[selA, selB)` in the current slot); the activity only shows
   the action menu (`onSelection`, hidden while a handle moves). A long press picks a word (`wordAt`,
   `BreakIterator`); a handle drag works on gaps between characters (`ChapterLayout.boundaryAt`) against the

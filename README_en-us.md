@@ -251,9 +251,12 @@ Behind "More" in the reading menu:
   Words looked up go into a **word list** with their sentence and are reviewed at growing intervals.
 - **Reading statistics**: minutes per day (two weeks), streak, total, time in this book, reading speed and
   the time the rest of the chapter will take. Also on the shelf menu.
-- **Gestures**: every tap zone, swipe up, swipe down and double tap can open the menu, turn a page, change
+- **Gestures**: swipe right from the left edge to pull out the contents. Drag back before lifting to cancel.
+  Swipe left on the drawer to close it. With Android gesture navigation, start just inside the Back gesture area.
+  More > Controls > Gestures lets you switch off the drawer gesture or turn on vertical brightness control
+  along the left edge. Every tap zone, swipe up, swipe down and double tap can open the menu, turn a page, change
   chapter, open the contents, switch night mode, add a bookmark, start reading aloud, start auto page, search
-  or leave. A drag along the left edge can set the brightness.
+  or leave.
 - **Automatic scrolling** in every page mode (More > Auto scroll, the A key, or a tap zone / gesture). Scroll
   mode moves the text up steadily. The page modes send a line down the page that uncovers the next page behind
   it (as Legado and Moon+ Reader do), left column first when two are shown; this can be switched to a plain

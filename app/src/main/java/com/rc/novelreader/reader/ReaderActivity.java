@@ -40,6 +40,7 @@ import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.shelf.DownloadService;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -85,6 +86,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     /** Reading time since the last break; kept across reader sessions of one app run. */
     private static long readMs, lastSeen;
     private View topBar, bottomBar, displayPanel, tocPanel;
+    private TocDrawerLayout drawer;
     private TextView bookTitle, sourceUrl, btnShelf, btnNight, seekTip, tocInfo;
     private SeekBar seek;
     private SeekBar chapterPageSeek;
@@ -94,6 +96,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private ListView tocList;
     private BaseAdapter tocAdapter;
     private boolean tocReversed, opened, refreshingToc;
+    private BitSet tocCached = new BitSet();
+    private boolean readingCacheFlags, cacheFlagsChanged;
     private int savedIdx = -1, savedOffset = -1;
 
     private static java.lang.ref.WeakReference<ReaderActivity> live;
@@ -230,14 +234,18 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         restUntil = App.prefs().getLong("r_rest_until", 0);
         buildOverlays();
 
-        final View root = findViewById(R.id.root);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
+        drawer = findViewById(R.id.root);
+        drawer.bind(this::prepareToc, this::tocOpened, this::hideMenus);
+        drawer.setOnApplyWindowInsetsListener((v, insets) -> {
             int top = insets.getSystemWindowInsetTop(), bottom = insets.getSystemWindowInsetBottom();
             if (Build.VERSION.SDK_INT >= 30) {
                 // bar sizes even while the bars are hidden, so the menus never jump
                 android.graphics.Insets bars = insets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars());
                 top = bars.top;
                 bottom = bars.bottom;
+                drawer.setBackInset(insets.getInsets(android.view.WindowInsets.Type.systemGestures()).left);
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                drawer.setBackInset(insets.getSystemGestureInsets().left);
             }
             topBar.setPadding(0, top, 0, 0);
             bottomBar.setPadding(0, 0, 0, bottom);
@@ -257,7 +265,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         applyWindowPrefs();
         showSystemUi(false);
 
-        chapters = Db.chapters(bookId);
+        chapters = Db.chapters(bookId, tocCached);
         int want = getIntent().getIntExtra(EXTRA_CHAPTER, -1);
         if (state != null) want = -1;
         int idx = want >= 0 ? want : book.curIdx;
@@ -298,6 +306,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     protected void onResume() {
         super.onResume();
         if (book == null) return;
+        if (drawer.isContentsOpen()) reloadCachedFlags();
         App.prefs().edit().putLong("reader_front", bookId).putLong("reader_last", bookId).apply();
         long now = System.currentTimeMillis();
         // time away from the book longer than a break counts as one
@@ -327,6 +336,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     @Override
     protected void onPause() {
+        if (drawer != null) drawer.settle();
+        cacheFlagsChanged = true;
         if (page != null) page.settleMotion();
         App.MAIN.removeCallbacks(savePosition);
         inFront = false;
@@ -679,6 +690,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             boolean current = opened && c.idx == page.currentIdx();
             if (text != null) {
                 c.cached = true;
+                tocCached.set(c.idx);
                 noteRanges.remove(c.id);
                 page.setChapter(c.idx, titleOf(c), text, GlyphImages.images(c.bookId, text));
                 if (current && speaker.active() && (speaker.waiting() || speakFollow)) {
@@ -690,7 +702,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 page.setError(c.idx, errorText(error), true, FetchError.captcha(error));
                 if (current && speaker.active()) speaker.stop();
             }
-            if (tocPanel.getVisibility() == View.VISIBLE) tocAdapter.notifyDataSetChanged();
+            if (readingCacheFlags && text != null) cacheFlagsChanged = true;
+            if (tocPanel.getVisibility() == View.VISIBLE) {
+                tocAdapter.notifyDataSetChanged();
+                updateTocInfo();
+            }
             return;
         }
     }
@@ -872,8 +888,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 else onEdge(true);
                 break;
             case ReaderPrefs.A_CONTENTS:
-                if (!menuVisible()) toggleMenu();
-                showToc();
+                drawer.showContents();
                 break;
             case ReaderPrefs.A_NIGHT:
                 switchNight();
@@ -1034,15 +1049,38 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 book.inShelf = fresh.inShelf;
                 btnShelf.setVisibility(book.inShelf ? View.GONE : View.VISIBLE);
             }
-        } else if (tocPanel.getVisibility() == View.VISIBLE) reloadCachedFlags();
+        } else {
+            cacheFlagsChanged = true;
+            if (inFront && drawer.isContentsOpen()) reloadCachedFlags();
+        }
     }
 
+    /** Only downloads or changes outside this reader need a query. Coalesce events during a read. */
     private void reloadCachedFlags() {
-        List<Chapter> fresh = Db.chapters(bookId);
-        if (fresh.size() == chapters.size()) {
-            for (int i = 0; i < fresh.size(); i++) chapters.get(i).cached = fresh.get(i).cached;
-        }
-        tocAdapter.notifyDataSetChanged();
+        if (readingCacheFlags || book.local() || !cacheFlagsChanged) return;
+        readingCacheFlags = true;
+        cacheFlagsChanged = false;
+        List<Chapter> list = chapters;
+        App.IO.execute(() -> {
+            BitSet flags = Db.cachedFlags(bookId, list);
+            App.MAIN.post(() -> {
+                readingCacheFlags = false;
+                if (isDestroyed()) return;
+                if (cacheFlagsChanged) {
+                    if (inFront && drawer.isContentsOpen()) reloadCachedFlags();
+                    return;
+                }
+                if (list != chapters || flags == null || flags.equals(tocCached)) return;
+                BitSet changed = tocCached;
+                tocCached = flags;
+                changed.xor(flags);
+                for (int i = changed.nextSetBit(0); i >= 0; i = changed.nextSetBit(i + 1)) {
+                    list.get(i).cached = flags.get(i);
+                }
+                tocAdapter.notifyDataSetChanged();
+                updateTocInfo();
+            });
+        });
     }
 
     /** The chapter list changed in the database: swap it in without losing the reader's place. */
@@ -1052,7 +1090,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             finish();
             return;
         }
-        List<Chapter> list = Db.chapters(bookId);
+        List<Chapter> list = Db.chapters(bookId, tocCached);
         final int was = chapters.size();
         long curId = -1;
         String curTitle = "";
@@ -1064,6 +1102,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         for (int i = 0; grewOnly && i < chapters.size(); i++) grewOnly = list.get(i).id == chapters.get(i).id;
         book = fresh;
         chapters = list;
+        cacheFlagsChanged = false;
         seek.setMax(Math.max(0, chapters.size() - 1));
         bindBook();
         tocAdapter.notifyDataSetChanged();
@@ -1181,6 +1220,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private void hideMenus() {
+        drawer.hideContents();
         topBar.setVisibility(View.GONE);
         bottomBar.setVisibility(View.GONE);
         displayPanel.setVisibility(View.GONE);
@@ -1365,7 +1405,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 if (s.getProgress() != page.currentIdx()) jumpTo(s.getProgress());
             }
         });
-        findViewById(R.id.btnToc).setOnClickListener(v -> showToc());
+        findViewById(R.id.btnToc).setOnClickListener(v -> drawer.showContents());
         btnNight.setOnClickListener(v -> switchNight());
         findViewById(R.id.btnDisplay).setOnClickListener(v -> {
             topBar.setVisibility(View.GONE);
@@ -2089,9 +2129,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private void updateTocInfo() {
-        int cached = 0;
-        for (Chapter c : chapters) if (c.cached) cached++;
-        tocInfo.setText(getString(R.string.cached_info, chapters.size(), cached));
+        tocInfo.setText(getString(R.string.cached_info, chapters.size(), tocCached.cardinality()));
     }
 
     private void setupToc() {
@@ -2158,15 +2196,23 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         });
     }
 
-    private void showToc() {
+    private void prepareToc() {
         topBar.setVisibility(View.GONE);
         bottomBar.setVisibility(View.GONE);
+        page.setMenuOpen(true);
         ((TextView) findViewById(R.id.tocTitle)).setText(book.title);
         findViewById(R.id.tocRefresh).setVisibility(book.tocUrl.isEmpty() ? View.GONE : View.VISIBLE);
-        reloadCachedFlags();
+        tocAdapter.notifyDataSetChanged();
         updateTocInfo();
         tocPanel.setVisibility(View.VISIBLE);
         tocList.setSelection(Math.max(0, tocPos(page.currentIdx()) - 3));
+    }
+
+    private void tocOpened() {
+        stopAuto();
+        if (page.hasSelection()) page.clearSelection();
+        showSystemUi(true);
+        reloadCachedFlags();
     }
 
     // ------------------------------------------------------------------ keys

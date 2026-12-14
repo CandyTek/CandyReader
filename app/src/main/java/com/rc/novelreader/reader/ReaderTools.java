@@ -111,6 +111,8 @@ final class ReaderTools {
             col.addView(rows[i], new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, App.dp(48)));
         }
         final boolean[] edge = {ReaderPrefs.edgeBright};
+        final boolean[] contents = {ReaderPrefs.edgeContents};
+        s.toggle(col, R.string.rt_edge_contents, contents[0], v -> contents[0] = v == 1);
         s.toggle(col, R.string.rt_edge_bright, edge[0], v -> edge[0] = v == 1);
         s.note(col, R.string.rt_gestures_note);
         show.run();
@@ -118,6 +120,7 @@ final class ReaderTools {
                 .setPositiveButton(R.string.ok, (d, w) -> {
                     ReaderPrefs.gestures = g;
                     ReaderPrefs.edgeBright = edge[0];
+                    ReaderPrefs.edgeContents = contents[0];
                     a.changed();
                 }).show();
     }
