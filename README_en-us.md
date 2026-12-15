@@ -22,6 +22,12 @@ gradlew.bat :app:testDebugUnitTest        # sniffing-engine tests (run on the JV
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
+**Browser ad blocking** is included by default (`adblock=true` in `gradle.properties`).
+Run `gradlew.bat -Padblock=false :app:assembleDebug` or `gradlew.bat -Padblock=false :app:assembleRelease`
+to omit the native filter engine, offline lists and element-hiding scripts. This also hides the related
+tools and settings. Independent redirect controls remain under **Settings → Navigation blocking**.
+Novel recognition and chapter cleanup work in both builds.
+
 **Tests** - JVM unit tests for the engine, on-device tests against a novel site served inside the test
 (`sh tools/devtest.sh`), and a smoke run under hard conditions with leak detection (`python tools/smoke.py`).
 Debug builds carry [LeakCanary](https://square.github.io/leakcanary/).
@@ -148,7 +154,7 @@ The checked-in native libraries cover arm64, ARMv7, x86 and x86-64 with an Andro
 To rebuild on Windows, install Rust with the four targets listed in `tools/build-adblock.ps1` and run
 `./tools/build-adblock.ps1 -Ndk <extracted-ndk-directory>`. The published builds here used Rust 1.93.1 and NDK r27d.
 The Cargo lockfile pins the engine and its dependencies. The filter snapshot, resource provenance and notices
-are in `app/src/main/assets/adblock/`.
+are in `app/src/adblock/assets/adblock/`.
 
 With JavaScript and ad blocking enabled for the site, choose **Block ad element**
 in the tools menu and tap a banner or frame. Adjust the highlighted area

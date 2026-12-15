@@ -2,6 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
+def adblock = providers.gradleProperty('adblock').map { it.toBoolean() }.getOrElse(true)
 def chineseOcr = providers.gradleProperty('chineseOcr').map { it.toBoolean() }.getOrElse(false)
 def offlineOcr = providers.gradleProperty('offlineOcr').map { it.toBoolean() }.getOrElse(false) && !chineseOcr
 def ncnnSource = providers.gradleProperty('ncnnSourceDir')
@@ -26,6 +27,7 @@ android {
         targetSdk 34
         versionCode 1
         versionName "1.0.0"
+        buildConfigField 'boolean', 'ADBLOCK', adblock.toString()
         buildConfigField 'boolean', 'CHINESE_OCR', chineseOcr.toString()
         buildConfigField 'boolean', 'OFFLINE_TRANSLATE', offlineTranslate.toString()
         // Own runner (JUnit 4 through JUnitCore): the usual one is AndroidX. Never run connectedAndroidTest,
@@ -61,7 +63,7 @@ android {
             //debuggable true
             minifyEnabled true
             shrinkResources true
-            proguardFiles file('src/adblock/jni.pro')
+            if (adblock) proguardFiles file('src/adblock/jni.pro')
             if (chineseOcr) proguardFiles file('src/chineseOcr/cpp/jni.pro')
             if (offlineTranslate) proguardFiles file('src/offlineTranslate/cpp/jni.pro')
         }
@@ -70,6 +72,10 @@ android {
         buildConfig true
     }
     sourceSets {
+        if (adblock) {
+            main.assets.srcDir('src/adblock/assets')
+            main.jniLibs.srcDir('src/adblock/jniLibs')
+        }
         if (offlineTranslate) {
             main.assets.srcDir('src/offlineTranslate/assets')
             main.assets.srcDir(layout.buildDirectory.dir('generated/translationAssets'))

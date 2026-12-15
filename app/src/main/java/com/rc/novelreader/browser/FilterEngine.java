@@ -1,8 +1,10 @@
 package com.rc.novelreader.browser;
 
+import com.rc.novelreader.BuildConfig;
+
 /** Only AdFilterLists publishes handles. Request threads always finish with the old handle before it is freed. */
 final class FilterEngine {
-    static { System.loadLibrary("candy_adblock"); }
+    static { if (BuildConfig.ADBLOCK) System.loadLibrary("candy_adblock"); }
 
     private static long active;
     static native long build(byte[][] lists, byte[] resources, int[] counts);

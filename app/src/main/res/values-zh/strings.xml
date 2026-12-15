@@ -269,6 +269,8 @@
     <string name="engine_qwant">Qwant</string>
     <string name="engine_mojeek">Mojeek</string>
     <string name="pref_cat_adblock">广告拦截</string>
+    <string name="pref_cat_navigation">跳转拦截</string>
+    <string name="pref_page_navigation_hint">自动跳转、跨站链接和网站例外</string>
     <string name="pref_adblock">拦截广告与跟踪器</string>
     <string name="pref_adblock_sum">使用 EasyList 和自定义规则拦截广告与跟踪请求</string>
     <string name="pref_cosmetic">隐藏广告元素</string>

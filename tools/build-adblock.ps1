@@ -17,6 +17,6 @@ foreach ($abi in $Architectures) {
     Set-Item "env:${key}_RUSTFLAGS" "-C link-arg=--target=${android}23 -C link-arg=-Wl,-z,max-page-size=16384"
     cargo build --locked --release --manifest-path "$root/app/src/adblock/Cargo.toml" --target-dir $out --target $target
     if ($LASTEXITCODE) { throw "cargo failed for $abi" }
-    $dir = New-Item -ItemType Directory -Force "$root/app/src/main/jniLibs/$abi"
+    $dir = New-Item -ItemType Directory -Force "$root/app/src/adblock/jniLibs/$abi"
     Copy-Item "$out/$target/release/libcandy_adblock.so" $dir.FullName
 }

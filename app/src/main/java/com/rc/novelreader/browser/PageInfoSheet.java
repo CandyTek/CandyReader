@@ -13,6 +13,7 @@ import android.widget.TextView;
 import android.webkit.CookieManager;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.util.QrDialog;
@@ -81,8 +82,10 @@ final class PageInfoSheet {
             body.addView(actions);
 
             StringBuilder info = new StringBuilder(a.getString(R.string.info_blocked, tab.blocked));
-            info.append("\n").append(a.getString(AdBlocker.isOn(host) ? R.string.adblock_site_on : R.string.adblock_site_off));
-            if (AdBlocker.isStrict(host)) info.append("\n").append(a.getString(R.string.info_strict));
+            if (BuildConfig.ADBLOCK) {
+                info.append("\n").append(a.getString(AdBlocker.isOn(host) ? R.string.adblock_site_on : R.string.adblock_site_off));
+                if (AdBlocker.isStrict(host)) info.append("\n").append(a.getString(R.string.info_strict));
+            }
             if (tab.web != null && !tab.web.getSettings().getJavaScriptEnabled()) info.append("\n").append(a.getString(R.string.js_site_off));
             PageResult r = tab.sniffed;
             if (r != null) info.append("\n").append(a.getString(R.string.sniff_result,

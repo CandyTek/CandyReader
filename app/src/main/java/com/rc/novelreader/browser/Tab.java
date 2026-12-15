@@ -27,6 +27,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
@@ -587,6 +588,7 @@ final class Tab {
     }
 
     void injectFilters() {
+        if (!BuildConfig.ADBLOCK) return;
         final String page = url;
         if (web == null || !documentVisible || !web.getSettings().getJavaScriptEnabled()
                 || !AdBlocker.http(page) || !AdBlocker.isOn(Urls.host(page))) return;
@@ -1183,7 +1185,7 @@ final class Tab {
             if (a.current() == this) PageCover.capture(this, r.book.cover, 0);
             shelfDetailOffered = false;
             offerShelfDetail();
-            if (r.confidence() >= 70 && !RuleStore.isNovelHost(pageHost)) {
+            if (BuildConfig.ADBLOCK && r.confidence() >= 70 && !RuleStore.isNovelHost(pageHost)) {
                 RuleStore.addNovelHost(pageHost);
                 cosmeticInjected = false;
                 inject(); // re-run in strict mode now that the site is known

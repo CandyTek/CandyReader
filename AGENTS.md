@@ -35,7 +35,7 @@ pages on arbitrary sites, strips ads, and reads them in a native reader with a b
   must sit behind a switch that **defaults to off**, in both `prefs.xml` and the `getBoolean(key, false)` call,
   with a manual alternative where it makes sense. See "Optional requests" in section 6.
 - **Licence:** the repository carries a GPL-3.0 `LICENSE`. Third-party ad-filtering notices are in
-  `app/src/main/assets/adblock/`. Before copying code
+  `app/src/adblock/assets/adblock/`. The app's GPL text stays in `app/src/main/assets/licenses/` in every build. Before copying code
   from another project, check that its licence is GPL-3.0-compatible and ask the owner.
 - **Git:** branch `main`, remote `origin` on GitHub (releases there feed the app's update check). Commit or
   push only when asked.
@@ -289,8 +289,8 @@ data/                    Db (SQLite), Library (book logic), RuleStore (rules + n
                          offline OCR fallback), Backup (zip of everything, restore, WebDAV put/get)
 settings/                SettingsActivity (+ res/xml/prefs.xml), RulesActivity, ScriptsActivity
 
-assets/rules.json        built-in template rules      assets/adhosts.txt   bundled ad hosts
-assets/cosmetic.js       injected element hider; "__STRICT__" is replaced with true/false
+main/assets/rules.json   built-in template rules
+adblock/assets/          bundled hosts, filter lists, scripts, picker and third-party notices
 ```
 
 ## 6. How the pieces behave (read before editing)
@@ -689,6 +689,11 @@ to a stored chapter interrupts tail caching. A page with no successor reports th
 the nine-second probe.
 
 ### Ad blocking
+
+`adblock=true` in `gradle.properties` includes the browser filters by default. `-Padblock=false` omits
+`src/adblock/jniLibs`, `src/adblock/assets` and the JNI keep rules. Guard filter initialization and UI
+with `BuildConfig.ADBLOCK`. Keep `StrictSites` controls, local file access checks, sniffing and chapter
+cleanup independent. Run the fresh-data redirect check below with ad blocking included.
 
 The tools menu's element picker shares tap/scroll handling with the book cover picker.
 It appends a domain-scoped CSS rule to My filters and reapplies the compiled rules to live pages.

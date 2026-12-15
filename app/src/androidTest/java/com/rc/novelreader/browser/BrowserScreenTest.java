@@ -22,6 +22,7 @@ import android.widget.ImageButton;
 import android.widget.ListView;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
@@ -270,13 +271,25 @@ public class BrowserScreenTest {
     }
 
     @Test(timeout = 40000)
-    public void markedPagesAndPopupSettingStopNavigationBeforeARequest() {
+    public void markedPagesAndPopupSettingRequireAdBlockingSupport() {
         String popup = site.url("/b/2.html");
         open("/links/");
         Tab tab = Ui.get(browser::current);
         try {
             assertTrue(Ui.waitFor(10000, () -> "Links".equals(tab.title) && !tab.busy()));
             AdBlocker.setMarked(popup + "#banner", true);
+            if (!BuildConfig.ADBLOCK) {
+                // Preferences can survive an install over a build with filtering enabled.
+                App.prefs().edit().putBoolean("block_popups", true).apply();
+                AdBlocker.reload();
+                assertFalse(AdBlocker.isOn(tab.pageHost));
+                assertEquals(null, AdBlocker.decision(popup, tab.url, null, "GET"));
+                tapLink(tab, 0.375f);
+                assertTrue(sniffedAs(PageResult.Type.CHAPTER, 10000));
+                assertEquals(1, site.hits("/b/2.html"));
+                assertEquals(0, AdFilterLists.generation());
+                return;
+            }
             AdBlocker.reload();
             assertEquals("block", AdBlocker.decision(popup, tab.url, null, "GET"));
             assertEquals(null, AdBlocker.decision(popup + "?chapter=2", tab.url, null, "GET"));

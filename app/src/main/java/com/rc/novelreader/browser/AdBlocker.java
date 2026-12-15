@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.webkit.WebResourceResponse;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.util.Urls;
 
@@ -33,6 +34,7 @@ public final class AdBlocker {
                     + "|geetest|aliyuncs|qiniu|alicdn|bdimg|bdstatic|fonts\\.|polyfill|disqus|gravatar|wp\\.com");
 
     public static void init(final Context ctx) {
+        if (!BuildConfig.ADBLOCK) return;
         reload();
         siteOff.addAll(App.prefs().getStringSet("adblock_off_hosts", new HashSet<String>()));
         App.IO.execute(() -> {
@@ -50,6 +52,7 @@ public final class AdBlocker {
 
     /** Re-reads the switches from preferences. */
     public static synchronized void reload() {
+        if (!BuildConfig.ADBLOCK) return;
         SharedPreferences p = App.prefs();
         enabled = p.getBoolean("adblock", true);
         cosmetic = p.getBoolean("cosmetic", true);
@@ -87,7 +90,7 @@ public final class AdBlocker {
     }
 
     public static boolean isOn(String pageHost) {
-        return enabled && !siteOff.contains(pageHost);
+        return BuildConfig.ADBLOCK && enabled && !siteOff.contains(pageHost);
     }
 
     public static boolean isSiteOff(String pageHost) {
@@ -155,6 +158,7 @@ public final class AdBlocker {
     }
 
     public static WebResourceResponse intercept(android.webkit.WebResourceRequest request, String page) {
+        if (!BuildConfig.ADBLOCK) return null;
         String url = request.getUrl().toString();
         if (!http(url) || !isOn(Urls.host(request.isForMainFrame() ? url : page))) return null;
         // The first document can contain an immediate inline redirect without any subresource
@@ -176,6 +180,7 @@ public final class AdBlocker {
     }
 
     static String decision(String url, String page, Map<String, String> headers, String method) {
+        if (!BuildConfig.ADBLOCK) return null;
         if (isMarked(url)) return "block";
         String source = header(headers, "Referer");
         if (!http(source)) source = page;

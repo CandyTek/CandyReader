@@ -274,6 +274,8 @@
     <string name="engine_qwant">Qwant</string>
     <string name="engine_mojeek">Mojeek</string>
     <string name="pref_cat_adblock">Ad blocking</string>
+    <string name="pref_cat_navigation">Navigation blocking</string>
+    <string name="pref_page_navigation_hint">Automatic redirects, cross-site links and site exceptions</string>
     <string name="pref_adblock">Block ads and trackers</string>
     <string name="pref_adblock_sum">Filter ad and tracking requests using EasyList and your rules</string>
     <string name="pref_cosmetic">Hide ad elements</string>

@@ -14,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.settings.SettingsActivity;
@@ -119,6 +120,8 @@ public class StrictClickTest {
         SettingsActivity settings = Ui.launch(SettingsActivity.class);
         try {
             SettingsActivity.Prefs prefs = Ui.openSettingsPage(settings, "ad_settings");
+            for (String key : new String[]{"adblock", "ad_list", "ad_custom", "block_popups", "marked_ad_pages"})
+                assertEquals(key, BuildConfig.ADBLOCK, Ui.get(() -> prefs.findPreference(key) != null));
             for (StrictSites mode : StrictSites.values()) {
                 Runnable toggle = () -> {
                     android.preference.PreferenceScreen screen = prefs.getPreferenceScreen();
@@ -198,9 +201,11 @@ public class StrictClickTest {
             Tab tab = Ui.get(browser::current);
             assertTrue(Ui.waitFor(10000, () -> "Clicks".equals(tab.title) && !tab.busy()));
             ArrayBlockingQueue<String> ready = new ArrayBlockingQueue<>(1);
-            Ui.main(() -> tab.web.evaluateJavascript("document.links[3].onclick=function(){"
-                    + "window.open('/portal/')};true", ready::offer));
-            assertEquals("true", ready.poll(5, TimeUnit.SECONDS));
+            if (BuildConfig.ADBLOCK) {
+                Ui.main(() -> tab.web.evaluateJavascript("document.links[3].onclick=function(){"
+                        + "window.open('/portal/')};true", ready::offer));
+                assertEquals("true", ready.poll(5, TimeUnit.SECONDS));
+            }
             tapLink(tab, .7f);
             assertTrue("popup cannot consume the next-page click",
                     Ui.waitFor(5000, () -> "Links".equals(tab.title) && !tab.busy()));

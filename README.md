@@ -22,6 +22,8 @@ gradlew.bat :app:testDebugUnitTest        # 在 JVM 上测试小说识别引擎�
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
+**浏览器广告拦截**默认打包（`gradle.properties` 中的 `adblock=true`）。运行 `gradlew.bat -Padblock=false :app:assembleDebug` 或 `gradlew.bat -Padblock=false :app:assembleRelease` 可构建不含广告过滤引擎、离线规则和隐藏脚本的 APK。此时工具菜单和设置不显示广告过滤选项，独立的跳转拦截仍可在**设置 → 跳转拦截**中配置。小说识别和阅读器正文清理不受影响。
+
 **测试**分为三层：在 JVM 上运行引擎单元测试，通过 `sh tools/devtest.sh` 在设备上访问测试进程内搭建的小说站点，以及通过 `python tools/smoke.py` 在异常和高负载条件下运行冒烟测试并检测内存泄漏。调试版集成了 [LeakCanary](https://square.github.io/leakcanary/)。
 
 ## 工作原理
@@ -58,7 +60,7 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 2. **小说站点严格模式**：主机被识别为小说站点后，还会拦截第三方脚本和框架、脚本触发的跨站跳转，以及指向其他站点的弹窗。允许列表为 CDN 和验证码服务放行，以保证站点正常工作。初次访问时，如果脚本在小说识别完成前触发跳转，浏览器会暂缓执行，直到确认当前页不是小说页面才放行。
 3. **元素隐藏**：在主文档中应用通用和站点专用选择器、隐藏例外规则、常见的程序化过滤规则以及随应用打包的脚本片段。CSS 对加载后插入的元素同样有效，另有遮罩清理逻辑处理悬浮广告和拦截点击的元素。WebView 提交可见文档时即开始注入脚本片段。
 
-仓库中的原生库覆盖 arm64、ARMv7、x86 和 x86-64，目标为 Android API 23。在 Windows 上重新构建时，请安装 Rust 及 `tools/build-adblock.ps1` 中列出的四个编译目标，再运行 `./tools/build-adblock.ps1 -Ndk <extracted-ndk-directory>`。本项目发布的构建使用 Rust 1.93.1 和 NDK r27d。Cargo 锁文件固定了引擎及其依赖版本。过滤规则快照、资源来源和第三方声明位于 `app/src/main/assets/adblock/`。
+仓库中的原生库覆盖 arm64、ARMv7、x86 和 x86-64，目标为 Android API 23。在 Windows 上重新构建时，请安装 Rust 及 `tools/build-adblock.ps1` 中列出的四个编译目标，再运行 `./tools/build-adblock.ps1 -Ndk <extracted-ndk-directory>`。本项目发布的构建使用 Rust 1.93.1 和 NDK r27d。Cargo 锁文件固定了引擎及其依赖版本。过滤规则快照、资源来源和第三方声明位于 `app/src/adblock/assets/adblock/`。
 
 为站点启用 JavaScript 和广告拦截后，从工具菜单选择**标记广告元素**，再点击横幅或框架。用左右箭头切换前后同级元素，用上箭头扩大选区，用下箭头缩小选区。点击**隐藏**预览效果，点**撤销**恢复选区，或点**取消**、按返回键退出而不保存。只有点击**确定**，浏览器才会将该站点的元素隐藏规则存入**我的过滤规则**，删除该规则即可恢复显示。即使关闭**隐藏广告元素**，手动标记仍然生效。
 

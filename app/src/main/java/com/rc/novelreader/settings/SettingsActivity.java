@@ -16,6 +16,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.AdBlocker;
 import com.rc.novelreader.browser.AdFilterLists;
@@ -78,6 +79,16 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             if (!App.prefs().contains("image_mode")) App.prefs().edit().putString("image_mode",
                     App.prefs().getBoolean("block_images", false) ? "none" : "all").apply();
             addPreferencesFromResource(R.xml.prefs);
+            if (!BuildConfig.ADBLOCK) {
+                // StrictSites shares this screen but operates independently of the filter engine.
+                PreferenceScreen page = (PreferenceScreen) findPreference("ad_settings");
+                page.setTitle(R.string.pref_cat_navigation);
+                page.setSummary(R.string.pref_page_navigation_hint);
+                for (int i = page.getPreferenceCount() - 1; i >= 0; i--) {
+                    Preference row = page.getPreference(i);
+                    if (!row.getKey().startsWith("strict_")) page.removePreference(row);
+                }
+            }
             if (getArguments() == null) {
                 PreferenceScreen index = getPreferenceScreen();
                 for (int i = 0; i < index.getPreferenceCount(); i++) {
@@ -125,6 +136,14 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
         }
 
         @Override public boolean onPreferenceTreeClick(PreferenceScreen screen, Preference preference) {
+            if (BuildConfig.ADBLOCK) {
+                switch (preference.getKey()) {
+                    case "ad_list": AdFilterLists.whenReady(() -> { if (isAdded()) adListDialog(); }); return true;
+                    case "ad_custom": AdFilterLists.whenReady(() -> { if (isAdded()) editFilters(true); }); return true;
+                    case "ad_sites_off": adRulesDialog(false); return true;
+                    case "marked_ad_pages": adRulesDialog(true); return true;
+                }
+            }
             switch (preference.getKey()) {
                 case "manage_engines": startActivity(new Intent(getActivity(), SearchEnginesActivity.class)); break;
                 case "rules": startActivity(new Intent(getActivity(), RulesActivity.class)); break;
@@ -143,17 +162,13 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                         App.toast(getString(R.string.no_app_found));
                     }
                     break;
-                case "ad_list": AdFilterLists.whenReady(() -> { if (isAdded()) adListDialog(); }); break;
-                case "ad_custom": AdFilterLists.whenReady(() -> { if (isAdded()) editFilters(true); }); break;
-                case "ad_sites_off": adRulesDialog(false); break;
-                case "marked_ad_pages": adRulesDialog(true); break;
                 case "check_update": com.rc.novelreader.shelf.Updater.check(getActivity(), true); break;
                 case "licenses": Licenses.show(getActivity()); break;
                 case "feedback": BrowserActivity.open(getActivity(), PROJECT + "/issues"); break;
                 case "project_home": BrowserActivity.open(getActivity(), PROJECT); break;
                 case "about":
                     new AlertDialog.Builder(getActivity()).setMessage(getString(R.string.about_text,
-                            getString(R.string.app_name), com.rc.novelreader.BuildConfig.VERSION_NAME))
+                            getString(R.string.app_name), BuildConfig.VERSION_NAME))
                             .setPositiveButton(R.string.ok, null).show();
                     break;
                 default: return super.onPreferenceTreeClick(screen, preference);
@@ -245,6 +260,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 case "ad_settings":
                     bindStrictList(StrictSites.BLACKLIST);
                     for (StrictSites mode : StrictSites.values()) bindStrictList(mode.exceptions);
+                    if (!BuildConfig.ADBLOCK) break;
                     AdFilterLists.whenReady(() -> {
                         if (isAdded()) findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, AdFilterLists.totalCount()));
                     });

@@ -6,6 +6,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.RuleStore;
 
@@ -16,13 +17,15 @@ import java.util.LinkedHashMap;
 final class Licenses {
     static void show(Activity a) {
         LinkedHashMap<String, String[]> entries = new LinkedHashMap<>();
-        entries.put(a.getString(R.string.oss_app), new String[]{"adblock/GPL-3.0.txt"});
+        entries.put(a.getString(R.string.oss_app), new String[]{"licenses/GPL-3.0.txt"});
         entries.put(a.getString(R.string.oss_jsoup), new String[]{"licenses/jsoup.txt"});
         entries.put(a.getString(R.string.oss_apache), new String[]{"licenses/NOTICE.txt", "licenses/Apache-2.0.txt"});
-        entries.put(a.getString(R.string.oss_filter), new String[]{"adblock/NOTICE.txt", "adblock/MPL-2.0.txt", "adblock/GPL-3.0.txt"});
-        entries.put(a.getString(R.string.oss_rust), new String[]{"adblock/THIRD-PARTY.txt"});
+        if (BuildConfig.ADBLOCK) {
+            entries.put(a.getString(R.string.oss_filter), new String[]{"adblock/NOTICE.txt", "adblock/MPL-2.0.txt", "licenses/GPL-3.0.txt"});
+            entries.put(a.getString(R.string.oss_rust), new String[]{"adblock/THIRD-PARTY.txt"});
+        }
         entries.put(a.getString(R.string.oss_paper), new String[]{"paper/LICENSE.txt"});
-        if (com.rc.novelreader.BuildConfig.CHINESE_OCR) {
+        if (BuildConfig.CHINESE_OCR) {
             entries.put(a.getString(R.string.oss_chinese), new String[]{"chinese-ocr/SOURCES.txt",
                     "chinese-ocr/LICENSE-ncnn.txt", "chinese-ocr/LICENSE-PaddleOCR.txt"});
         } else {
