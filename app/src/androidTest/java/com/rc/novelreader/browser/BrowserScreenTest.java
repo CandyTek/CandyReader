@@ -504,6 +504,40 @@ public class BrowserScreenTest {
     }
 
     @Test(timeout = 60000)
+    public void startPageReusesItsTabForTilesAndLibraryLinksEvenForAnOpenUrl() {
+        String address = site.url("/links/");
+        App.prefs().edit().putBoolean("links_new_tab", true).commit();
+        Db.addHomeFavorite(address, "StartPageTestLink");
+        try {
+            open("/links/");
+            assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title)));
+            Tab home = Ui.get(() -> browser.openTab(null, null, true, false));
+            int count = Ui.get(() -> browser.tabs.size());
+            java.util.ArrayList<View> labels = new java.util.ArrayList<>();
+            assertTrue(Ui.waitFor(4000, () -> {
+                browser.findViewById(R.id.home).findViewsWithText(labels, "StartPageTestLink", View.FIND_VIEWS_WITH_TEXT);
+                return !labels.isEmpty();
+            }));
+            Ui.main(() -> ((View) labels.get(0).getParent()).performClick());
+            assertTrue(Ui.waitFor(8000, () -> "Links".equals(home.title) && !home.busy()));
+            assertSame(home, Ui.get(browser::current));
+            assertEquals(count, (int) Ui.get(() -> browser.tabs.size()));
+            Ui.main(() -> {
+                browser.findViewById(R.id.btnHome).performClick();
+                browser.startActivity(new Intent(browser, BrowserActivity.class)
+                        .putExtra(BrowserActivity.EXTRA_QUERY, address)
+                        .putExtra(BrowserActivity.EXTRA_LIBRARY_LINK, true));
+            });
+            assertTrue(Ui.waitFor(8000, () -> "Links".equals(home.title) && !home.busy()));
+            assertSame(home, Ui.get(browser::current));
+            assertEquals(count, (int) Ui.get(() -> browser.tabs.size()));
+        } finally {
+            Db.removeHomeFavorite(address);
+            App.prefs().edit().remove("links_new_tab").commit();
+        }
+    }
+
+    @Test(timeout = 60000)
     public void linkSettingOpensOneChildAndBackOnItsFirstPageOpensHome() {
         App.prefs().edit().remove("links_new_tab").putBoolean("new_window_same_tab", true).commit();
         try {

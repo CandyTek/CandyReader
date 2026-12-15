@@ -33,12 +33,14 @@ import com.rc.novelreader.data.Chapter;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
+import com.rc.novelreader.data.PrivateFolder;
 import com.rc.novelreader.data.ReadingPlaces;
 import com.rc.novelreader.data.GlyphImages;
 import com.rc.novelreader.data.GlyphOcr;
 import com.rc.novelreader.net.FetchError;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.shelf.DownloadService;
+import com.rc.novelreader.shelf.PrivateFolderDialog;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -111,7 +113,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private static java.lang.ref.WeakReference<ReaderActivity> live;
 
     /** Shows the reader that is already open, if there is one. */
-    public static boolean bringToFront(Context c) {
+    private static boolean bringToFront(Context c) {
         long last = App.prefs().getLong("reader_last", -1);
         if (PdfBookActivity.bringToFront(c, last)) return true;
         ReaderActivity r = live == null ? null : live.get();
@@ -120,38 +122,48 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         return true;
     }
 
-    private static Intent readerIntent(Context c, long bookId) {
-        Book book = Db.book(bookId);
-        return new Intent(c, book != null && book.pdf() ? PdfBookActivity.class : ReaderActivity.class).putExtra(EXTRA_BOOK, bookId);
+    private static Intent readerIntent(Context c, Book book) {
+        return new Intent(c, book.pdf() ? PdfBookActivity.class : ReaderActivity.class).putExtra(EXTRA_BOOK, book.id);
     }
 
-    public static void start(Context c, long bookId, int chapterIdx) {
-        c.startActivity(readerIntent(c, bookId).putExtra(EXTRA_CHAPTER, chapterIdx));
+    public static void start(Activity a, long bookId, int chapterIdx) {
+        Book book = Db.book(bookId);
+        if (book == null) return;
+        if (PrivateFolder.locked(book)) {
+            PrivateFolderDialog.open(a, () -> start(a, bookId, chapterIdx));
+            return;
+        }
+        a.startActivity(readerIntent(a, book).putExtra(EXTRA_CHAPTER, chapterIdx));
     }
 
     public static void startFromShelf(Activity a, long bookId, View cover) {
-        if (cover == null || !App.prefs().getBoolean("shelf_animation", true)) {
+        Book book = Db.book(bookId);
+        if (book == null) return;
+        if (PrivateFolder.locked(book) || cover == null || !App.prefs().getBoolean("shelf_animation", true)) {
             start(a, bookId, -1);
             return;
         }
         int[] xy = new int[2];
         cover.getLocationOnScreen(xy);
-        Intent intent = readerIntent(a, bookId)
+        Intent intent = readerIntent(a, book)
                 .putExtra("coverBounds", new int[]{xy[0], xy[1], cover.getWidth(), cover.getHeight()});
         a.startActivity(intent, com.rc.novelreader.shelf.BookOpening.transition(a, cover).toBundle());
     }
 
     static void startAt(Context context, Chapter chapter, int offset) {
-        context.startActivity(readerIntent(context, chapter.bookId).putExtra(EXTRA_CHAPTER, chapter.idx)
+        Book book = Db.book(chapter.bookId);
+        if (book == null || PrivateFolder.locked(book)) return;
+        context.startActivity(readerIntent(context, book).putExtra(EXTRA_CHAPTER, chapter.idx)
                 .putExtra("chapterId", chapter.id).putExtra("offset", offset));
     }
 
     /** Back to the book read last: the reader that is open, or a new one. @return false when there is no such book */
-    public static boolean continueLast(Context c) {
-        if (bringToFront(c)) return true;
+    public static boolean continueLast(Activity c) {
         long id = App.prefs().getLong("reader_last", -1);
-        if (id < 0 || Db.book(id) == null) return false;
-        start(c, id, -1);
+        Book last = Db.book(id);
+        if (last == null) return false;
+        if (PrivateFolder.locked(last)) PrivateFolderDialog.open(c, () -> continueLast(c));
+        else if (!bringToFront(c)) start(c, id, -1);
         return true;
     }
 
@@ -183,14 +195,16 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             // a reader that dies on opening must not lock the user out of the shelf
             boolean again = now - p.getLong("reader_resumed_at", 0) < 60000;
             p.edit().remove("reader_front").putLong("reader_resumed_at", now).apply();
-            if (again || Db.book(id) == null) return;
+            Book last = Db.book(id);
+            if (again || last == null || PrivateFolder.locked(last)) return;
             start(a, id, -1);
             App.toast(a.getString(R.string.resumed_after_kill));
             return;
         }
         if (!launcher || (rebuilt && !first) || !p.getBoolean("resume_reading", false)) return;
         id = p.getLong("reader_last", -1);
-        if (id < 0 || Db.book(id) == null) return;
+        Book last = Db.book(id);
+        if (last == null || PrivateFolder.locked(last)) return;
         p.edit().putLong("reader_resumed_at", now).apply();
         if (!bringToFront(a)) start(a, id, -1);
     }
@@ -209,7 +223,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         setContentView(R.layout.activity_reader);
         bookId = getIntent().getLongExtra(EXTRA_BOOK, -1);
         book = Db.book(bookId);
-        if (book == null) {
+        if (book == null || PrivateFolder.locked(book)) {
+            book = null;
             finish();
             return;
         }
@@ -330,6 +345,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     protected void onResume() {
         super.onResume();
         if (book == null) return;
+        if (!PrivateFolder.unlocked() && PrivateFolder.locked(Db.book(bookId))) {
+            finish();
+            return;
+        }
         refreshSystemBars();
         autoShelfChars = Library.autoShelfThreshold();
         unshelvedChars = App.prefs().getLong("unshelved_chars_" + bookId, 0);

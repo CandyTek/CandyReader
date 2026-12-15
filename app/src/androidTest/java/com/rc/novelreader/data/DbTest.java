@@ -86,6 +86,80 @@ public class DbTest {
         }
     }
 
+    @Test public void v8UpgradeKeepsUserFoldersSeparateFromPrivateFolder() {
+        try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
+            old.execSQL("CREATE TABLE shelf_folders(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE)");
+            old.execSQL("INSERT INTO shelf_folders(name) VALUES('Private folder')");
+            old.execSQL("CREATE TABLE books(id INTEGER PRIMARY KEY,folderId INTEGER REFERENCES shelf_folders(id),curOffset INTEGER)");
+            old.execSQL("INSERT INTO books VALUES(7,1,82)");
+            helper.onUpgrade(old, 8, 9);
+            try (Cursor c = old.rawQuery("SELECT folderId,curOffset FROM books WHERE id=7", null)) {
+                assertTrue(c.moveToFirst());
+                assertEquals(1, c.getLong(0));
+                assertEquals(82, c.getInt(1));
+            }
+            try (Cursor c = old.rawQuery("SELECT id,name,verifier FROM shelf_folders ORDER BY id", null)) {
+                assertTrue(c.moveToFirst());
+                assertEquals(PrivateFolder.ID, c.getLong(0));
+                assertTrue(c.isNull(2));
+                assertTrue(c.moveToNext());
+                assertEquals(1, c.getLong(0));
+                assertEquals("Private folder", c.getString(1));
+            }
+        }
+    }
+
+    @Test public void privateShelfRequiresPasswordAndNeverAppearsInAllFolders() throws Exception {
+        Book book = new Book();
+        book.urlKey = "local:private-test";
+        book.inShelf = true;
+        book.curOffset = 83;
+        Db.insert(book);
+        try {
+            PrivateFolder setup = new PrivateFolder();
+            assertFalse(setup.configured());
+            assertFalse(setup.verify(null, new char[0]));
+            assertTrue(setup.verify(null, "秘密123".toCharArray()));
+            assertTrue(setup.unlock());
+            Db.moveToFolder(book.id, PrivateFolder.ID);
+            Db.deleteFolder(PrivateFolder.ID);
+            assertEquals(-1, Db.saveFolder(PrivateFolder.ID, "Renamed"));
+            assertEquals(83, Db.book(book.id).curOffset);
+            assertEquals(1, Db.shelfBooks(PrivateFolder.ID, -1, -1, null).size());
+            assertTrue(Db.shelfBooks(-1, -1, -1, null).isEmpty());
+            Chapter chapter = new Chapter();
+            chapter.bookId = book.id;
+            ReadingPlaces.add(chapter, 83, ReadingPlaces.CLOSED, "");
+            ReadingPlaces.add(chapter, 83, ReadingPlaces.MANUAL, "private");
+            PrivateFolder.lock();
+            Db.closeAll();
+            assertFalse(setup.unlock());
+            assertTrue(Db.shelfBooks(PrivateFolder.ID, -1, -1, null).isEmpty());
+            Db.moveToFolder(book.id, 0);
+            assertTrue(PrivateFolder.locked(Db.book(book.id)));
+            try (Cursor history = ReadingPlaces.list(true, 0); Cursor marks = ReadingPlaces.list(false, book.id)) {
+                assertEquals(0, history.getCount());
+                assertEquals(0, marks.getCount());
+            }
+            PrivateFolder prompt = new PrivateFolder();
+            assertTrue(prompt.configured());
+            assertFalse(prompt.verify("wrong".toCharArray(), null));
+            assertFalse(prompt.unlock());
+            assertTrue(prompt.verify("秘密123".toCharArray(), null));
+            assertTrue(prompt.unlock());
+            try (Cursor history = ReadingPlaces.list(true, book.id); Cursor marks = ReadingPlaces.list(false, book.id)) {
+                assertEquals(1, history.getCount());
+                assertEquals(1, marks.getCount());
+            }
+            Db.moveToFolder(book.id, 0);
+            assertEquals(1, Db.shelfBooks(-1, -1, -1, null).size());
+        } finally {
+            PrivateFolder.lock();
+            Db.get().execSQL("UPDATE shelf_folders SET verifier=NULL WHERE id=" + PrivateFolder.ID);
+            Library.deleteBook(book.id);
+        }
+    }
+
     @Test public void v4MigrationDistinguishesDiscoveredProfilesFromProvisionalChapterAddresses() {
         try (SQLiteDatabase old = SQLiteDatabase.create(null); Db helper = new Db(App.I)) {
             old.execSQL("CREATE TABLE books(id INTEGER PRIMARY KEY,urlKey TEXT,detailUrl TEXT,linked INTEGER,author TEXT,intro TEXT,cover TEXT)");

@@ -1,6 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sh_all_folders">All folders</string>
+    <string name="sh_private">Private folder</string>
+    <string name="sh_set_password">Set private folder password</string>
+    <string name="sh_private_hint">Unlock once per app session. Keep your password safe. It cannot be recovered. Book files and backups remain unencrypted.</string>
+    <string name="sh_change_password">Change private folder password</string>
+    <string name="sh_current_password">Current password</string>
+    <string name="sh_new_password">New password</string>
+    <string name="sh_confirm_password">Confirm new password</string>
+    <string name="sh_unlock">Unlock</string>
+    <string name="sh_password_empty">Enter a password</string>
+    <string name="sh_password_wrong">Incorrect password. Try again.</string>
+    <string name="sh_password_mismatch">Passwords do not match</string>
+    <string name="sh_password_failed">Could not verify or save the password. Try again.</string>
+    <string name="sh_password_saved">Private folder password saved</string>
     <string name="sh_unfiled">Unfiled</string>
     <string name="sh_manage_folders">Manage folders</string>
     <string name="sh_new_folder">New folder</string>
@@ -439,7 +452,7 @@
     <string name="pref_restore_tabs">Open the last page on start</string>
     <string name="pref_restore_tabs_sum">Off: the tabs of last time wait in the tab view and load only when you pick one</string>
     <string name="pref_links_new_tab">Open all links in a new tab</string>
-    <string name="pref_links_new_tab_sum">Follow links in a new tab. Back returns to the original page.</string>
+    <string name="pref_links_new_tab_sum">Open links in a new tab. On the start page, links open in the current tab.</string>
     <string name="pref_same_tab">Open new-window links in the same tab</string>
     <string name="pref_same_tab_sum">Useful on sites that open every chapter in a new window</string>
     <string name="pref_long_press">Long-press actions of the buttons</string>
@@ -470,7 +483,7 @@
     <string name="pref_open_apps">Opening other apps</string>
     <string name="pref_open_apps_sum">Ask when a link you tap wants to open another app. Off: never open</string>
     <string name="pref_clear_exit">Clear data on exit</string>
-    <string name="pref_clear_exit_sum">History, cookies, cache, storage and tabs are cleared when the browser is closed</string>
+    <string name="pref_clear_exit_sum">Clear history, cookies, cache, site storage and tabs when you exit the app from the browser</string>
     <string name="pref_ad_list">Filter lists</string>
     <string name="pref_ad_list_sum">%d active rules</string>
     <string name="ad_list_help">Enter the HTTP or HTTPS address of an Adblock list, hosts file or domain list.</string>
@@ -812,7 +825,7 @@
     <string name="shelf_animation">Animate opening a book</string>
     <string name="edge_back">Swipe from the edges to go back or forward</string>
     <string name="pull_refresh">Pull down at the top to refresh</string>
-    <string name="page_colors">Match browser controls to page colors</string>
+    <string name="page_colors">Match browser controls and system bars to page colors</string>
     <string name="reading_view">Reading view</string>
     <string name="no_readable_text">No readable text on this page</string>
     <string name="book_qr">Book QR code</string>

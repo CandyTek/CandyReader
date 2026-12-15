@@ -423,13 +423,16 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   if you touch file handling.
 - Pages never launch other apps without a user gesture **and** a confirmation dialog (`askOpenApp`).
 
-- **Leaving the browser never destroys it.** `BrowserActivity` holds all tabs and their history in memory, so
-  nothing may `finish()` it or start an activity below it with `FLAG_ACTIVITY_CLEAR_TOP`. The shelf button
+- **Switching screens keeps the browser alive.** `BrowserActivity` holds all tabs and their history in memory.
+  Avoid `finish()` and `FLAG_ACTIVITY_CLEAR_TOP` during navigation. The shelf button
   brings the shelf to the front with `FLAG_ACTIVITY_REORDER_TO_FRONT`. Back at the first web page opens
   the native home page. Back there closes the tab and returns to the most recently visited tab. The last
   home tab stays open, or opens the shelf when `last_tab_to_shelf` is enabled. `ShelfActivity` answers Back with `moveTaskToBack` while
-  `BrowserActivity.alive()`. Only "clear data on exit" still finishes it. An address handed to the browser that
-  is already open in a tab switches to that tab.
+  `BrowserActivity.alive()`. Explicit Exit (tools footer or bar action) locks the private folder and closes
+  all app tasks. Keep the existing tab save and optional clear-on-exit behavior.
+  An incoming address normally selects its existing tab. With `links_new_tab` on, a start tab takes
+  ordinary links itself, even for an already open URL. Explicit long-press choices still apply.
+  `updateChromeColor` matches both system bars and their icon contrast to the browser controls.
 
 ### Reader
 
@@ -762,12 +765,15 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
 
 ### Data
 
-- SQLite `novel.db`, **schema version 8**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`, `home_favorites`, `profile_links`.
+- SQLite `novel.db`, **schema version 9**: `books`, `chapters`, `history`, `bookmarks`, `shelf_folders`, `reader_places`, `home_favorites`, `profile_links`.
   Books store the confirmed profile address and user-picked title and cover separately from sniffed data.
   Reader positions use chapter IDs and displayed-text offsets. Each launch updates one automatic bookmark
   per book and retains the last three launches for that book. Finishing the reader adds a separate history
   entry. Version 4 imports manual reader bookmarks from the previous `reader_marks` preferences.
   Shelf edits own a book's finished flag, rating and folder. Site refreshes must preserve them.
+  `PrivateFolder.ID` (-2) reserves a built-in folder with a localized label and a salted password verifier.
+  The unlock lives in memory for this session. Never show its books in All folders, or reopen private
+  readers, bookmarks or history while locked. Private book files and backup ZIPs remain unencrypted.
   `BookActions` is the long-press sheet. Tapping the current star again clears the rating.
   `BookOpening` positions the shelf snapshot and cover in screen coordinates across cutout insets.
   A schema change needs a version bump and an `onUpgrade` step; `onCreate` must build the same result.

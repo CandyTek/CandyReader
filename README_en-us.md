@@ -41,7 +41,8 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
 
 - **Tabs** - background and incognito tabs, links that ask for a new window open as child tabs
   (closing a child returns to its parent), reopen closed tab, crash recovery of a single tab. Browser settings can also
-  open every tapped web link in a new foreground tab. The tab button opens a
+  open tapped web links in a new foreground tab. A start page uses its current tab for links, including
+  bookmarks and history. The tab button opens a
   **grid of previews**, two to a row, each with title, close button and the top of its page. A swipe along the
   address bar (or on the tab button, where a short swipe crosses many tabs) turns the page into a card in a
   **row of previews** that follows the finger, like the recent-apps view of Android; the row glides to the
@@ -69,7 +70,8 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   On every page there is a **reading-mode button**: green when a novel was recognised (tap to read), else it
   has the page looked at now. **Detect novel** in the tools menu analyzes the visible page again and
   opens the chapter or book details on success, even when the reading buttons are hidden.
-- **Page controls** - enable faster color matching under the page-color setting. Turn pages with the volume
+- **Page controls** - match the browser controls, status bar and navigation bar to the page color.
+  You can also enable faster color matching. Turn pages with the volume
   keys, draggable up/down buttons, or a tap on blank space in the top or bottom quarter of the page
   (requires JavaScript). Choose the distance as a percentage of the visible height and optionally snap
   the buttons to the nearest side. You can also show only the page-down button.
@@ -97,7 +99,7 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   the tab, Forward opens the history, Home opens the bookshelf, Tabs opens a new tab.
 - **Tools panel** - swipe or use the arrows to browse pages of five columns and two rows. Settings also offers
   a single scrollable five-column grid. Tap the **Customize panel** tile, tap two icons to swap positions, then
-  save. Both layouts use this order. The power icon exits the browser and the down chevron collapses the panel. Closing all tabs in the tab
+  save. Both layouts use this order. The power icon exits the app and the down chevron collapses the panel. Closing all tabs in the tab
   switcher asks for confirmation.
 - The menu shows a phone or a monitor for the current tab's user agent. The address bar marks a saved offline
   archive with a disk and a local HTML document with a file icon. A file manager can open an HTML document
@@ -347,6 +349,12 @@ The reading status and rating menus above the covers work together with the fold
 remembers these choices. The small icon beside Sort clears the active filters. Open the folder filter
 and choose **Manage folders** to create, rename or delete them. Deleting a
 folder returns its books to Unfiled and preserves their reading progress.
+
+Choose **Private folder** in the folder filter or move a book there to set a password on first use.
+Unlock once per session. Exiting the app locks it again. Private books stay out of **All folders**.
+While locked, their reading history and bookmarks are hidden and automatic reading resume skips them.
+Change the password under **Manage folders → Private folder**. Lost passwords cannot be recovered.
+The password controls access in the app. Book files and backup ZIPs remain unencrypted.
 
 When you visit a novel’s profile in a regular browser tab, the browser can correct the title, author,
 cover and description of an existing shelf book when it recognises the book by its address or the

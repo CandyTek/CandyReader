@@ -423,6 +423,7 @@ final class Tab {
         setCacheOnly(cachedRestore);
         restoreFromCache = false;
         applySite(u);
+        pageColor = 0;
         url = u;
         title = "";
         navUrl = u;

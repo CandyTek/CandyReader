@@ -15,6 +15,7 @@ import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
+import com.rc.novelreader.data.PrivateFolder;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -56,7 +57,7 @@ final class ShelfCategories {
 
     void refresh() {
         folders = Db.shelfFolders();
-        if (folder > 0 && !folders.containsKey(folder)) {
+        if ((folder > 0 && !folders.containsKey(folder)) || (folder == PrivateFolder.ID && !PrivateFolder.unlocked())) {
             folder = ALL;
             persist();
         }
@@ -76,6 +77,7 @@ final class ShelfCategories {
     }
 
     private String folderName(long id) {
+        if (id == PrivateFolder.ID) return a.getString(R.string.sh_private);
         return id == 0 ? a.getString(R.string.sh_unfiled) : folders.get(id);
     }
 
@@ -99,7 +101,7 @@ final class ShelfCategories {
         List<String> labels = new ArrayList<>(3);
         if (b.finished) labels.add(a.getString(R.string.sh_finished));
         if (b.rating > 0) labels.add(ratingLabel(b.rating));
-        String name = folders.get(b.folderId);
+        String name = b.folderId == 0 ? null : folderName(b.folderId);
         if (name != null) labels.add(name);
         return TextUtils.join(" · ", labels);
     }
@@ -157,6 +159,7 @@ final class ShelfCategories {
         List<Long> ids = new ArrayList<>();
         if (book == null) ids.add((long) ALL);
         ids.add(0L);
+        ids.add(PrivateFolder.ID);
         ids.addAll(folders.keySet());
         String[] names = new String[ids.size()];
         for (int i = 0; i < ids.size(); i++)
@@ -164,23 +167,31 @@ final class ShelfCategories {
         new AlertDialog.Builder(a).setTitle(book == null ? R.string.sh_all_folders : R.string.sh_move_folder)
                 .setSingleChoiceItems(names, ids.indexOf(book == null ? folder : book.folderId), (d, which) -> {
                     d.dismiss();
-                    if (book == null) {
-                        folder = ids.get(which);
-                        apply();
-                    } else {
-                        Db.moveToFolder(book.id, ids.get(which));
-                        reload.run();
-                    }
+                    long id = ids.get(which);
+                    if (id == PrivateFolder.ID) PrivateFolderDialog.open(a, () -> selectFolder(book, id));
+                    else selectFolder(book, id);
                 }).setNeutralButton(book == null ? R.string.sh_manage_folders : R.string.sh_new_folder, (d, w) -> {
                     if (book == null) manageFolders();
                     else editFolder(0, book);
                 }).setNegativeButton(R.string.cancel, null).show();
     }
 
+    private void selectFolder(Book book, long id) {
+        if (book == null) {
+            folder = id;
+            apply();
+        } else {
+            Db.moveToFolder(book.id, id);
+            if (id == PrivateFolder.ID) DownloadService.hideTitle(book.id);
+            reload.run();
+        }
+    }
+
     private void manageFolders() {
         List<Long> ids = new ArrayList<>(folders.keySet());
         AlertDialog.Builder dialog = new AlertDialog.Builder(a).setTitle(R.string.sh_manage_folders)
                 .setPositiveButton(R.string.sh_new_folder, (d, w) -> editFolder(0, null))
+                .setNeutralButton(R.string.sh_private, (d, w) -> PrivateFolderDialog.changePassword(a))
                 .setNegativeButton(R.string.cancel, null);
         if (ids.isEmpty()) dialog.setMessage(R.string.sh_no_folders);
         else dialog.setItems(folders.values().toArray(new String[0]), (d, i) -> editFolder(ids.get(i), null));
@@ -214,7 +225,8 @@ final class ShelfCategories {
                 name.setError(a.getString(R.string.sh_folder_blank));
                 return;
             }
-            long saved = moveBook == null ? Db.saveFolder(id, value) : Db.createFolderForBook(moveBook.id, value);
+            long saved = value.equalsIgnoreCase(a.getString(R.string.sh_private)) ? -1
+                    : moveBook == null ? Db.saveFolder(id, value) : Db.createFolderForBook(moveBook.id, value);
             if (saved < 0) {
                 name.setError(a.getString(R.string.sh_folder_duplicate));
                 return;

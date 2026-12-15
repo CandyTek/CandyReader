@@ -102,7 +102,8 @@ public final class Library {
     }
 
     public static boolean isShelfDetail(PageResult page) {
-        return ShelfDetails.match(page) != null;
+        Book b = ShelfDetails.match(page);
+        return b != null && !PrivateFolder.locked(b);
     }
 
     static void rememberProfile(Book book, String url) {
@@ -911,6 +912,7 @@ public final class Library {
     public static int checkUpdates() {
         int total = 0;
         for (Book b : Db.books("inShelf=1 AND linked=0", null)) {
+            if (PrivateFolder.locked(b)) continue;
             try {
                 total += refreshToc(b);
             } catch (IOException ignored) {

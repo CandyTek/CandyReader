@@ -36,6 +36,7 @@ import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
+import com.rc.novelreader.data.PrivateFolder;
 import com.rc.novelreader.reader.ReaderActivity;
 import com.rc.novelreader.data.ReadingPlaces;
 import com.rc.novelreader.reader.ReaderBookmarksActivity;
@@ -75,6 +76,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState == null && isTaskRoot()) PrivateFolder.lock();
         setContentView(R.layout.activity_shelf);
         if (savedInstanceState == null && isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction()))
             ReadingPlaces.newLaunch();
@@ -297,10 +299,31 @@ public class ShelfActivity extends Activity implements Events.Listener {
                     App.toast(String.valueOf(e.getMessage()));
                 }
             } else if (w == 2) pick(REQ_RESTORE, "*/*");
-            else if (w == 3) davUpload();
+            else if (w == 3) authorizeBackup(this::davUpload);
             else if (w == 4) confirmRestore(null);
             else davSettings();
         }).show();
+    }
+
+    // Both backup formats include the full database, even when chapter text is omitted.
+    private void authorizeBackup(Runnable save) {
+        if (!PrivateFolder.unlocked() && Db.count("SELECT EXISTS(SELECT 1 FROM books WHERE folderId="
+                + PrivateFolder.ID + ")") != 0) PrivateFolderDialog.open(this, save);
+        else save.run();
+    }
+
+    private void saveBackup(Uri uri, boolean withText) {
+        busy(R.string.sh_backup_working);
+        App.IO.execute(() -> {
+            try {
+                OutputStream out = getContentResolver().openOutputStream(uri);
+                if (out == null) throw new java.io.IOException("cannot open file");
+                com.rc.novelreader.data.Backup.write(this, out, withText);
+                done(getString(R.string.sh_backup_done));
+            } catch (Throwable t) {
+                done(getString(R.string.sh_backup_failed, String.valueOf(t.getMessage())));
+            }
+        });
     }
 
     private void busy(int text) {
@@ -437,6 +460,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
     @Override
     public void onBackPressed() {
         leftByBack = true;
+        PrivateFolder.lock();
         ReadingPlaces.newLaunch();
         if (BrowserActivity.alive()) moveTaskToBack(true);
         else super.onBackPressed();
@@ -702,18 +726,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
             return;
         }
         if (requestCode == REQ_BACKUP) {
-            busy(R.string.sh_backup_working);
-            final boolean withText = backupWithText;
-            App.IO.execute(() -> {
-                try {
-                    OutputStream out = getContentResolver().openOutputStream(uri);
-                    if (out == null) throw new java.io.IOException("cannot open file");
-                    com.rc.novelreader.data.Backup.write(this, out, withText);
-                    done(getString(R.string.sh_backup_done));
-                } catch (Throwable t) {
-                    done(getString(R.string.sh_backup_failed, String.valueOf(t.getMessage())));
-                }
-            });
+            authorizeBackup(() -> saveBackup(uri, backupWithText));
             return;
         }
         if (requestCode != REQ_EXPORT) return;
@@ -721,7 +734,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         App.IO.execute(() -> {
             try {
                 Book b = Db.book(id);
-                if (b == null) return;
+                if (b == null || PrivateFolder.locked(b)) return;
                 OutputStream out = getContentResolver().openOutputStream(uri);
                 if (out == null) throw new java.io.IOException("cannot open file");
                 if (b.pdf()) {

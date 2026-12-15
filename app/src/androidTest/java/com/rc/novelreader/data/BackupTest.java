@@ -66,6 +66,34 @@ public class BackupTest {
     }
 
     @Test(timeout = 120000)
+    public void privateFolderRestoresItsPasswordButNotItsUnlockedSession() throws Exception {
+        long id = importBook();
+        String password = "private-shelf-test";
+        try {
+            PrivateFolder first = new PrivateFolder();
+            assertTrue(first.verify(null, password.toCharArray()));
+            assertTrue(first.unlock());
+            Db.moveToFolder(id, PrivateFolder.ID);
+            ByteArrayOutputStream full = new ByteArrayOutputStream();
+            Backup.write(App.I, full, true);
+            byte[] db = entries(full.toByteArray()).get("db/novel.db");
+            assertFalse(new String(db, StandardCharsets.ISO_8859_1).contains(password));
+            PrivateFolder change = new PrivateFolder();
+            assertTrue(change.verify(password.toCharArray(), "other".toCharArray()));
+            assertTrue(change.unlock());
+            Backup.restore(App.I, new ByteArrayInputStream(full.toByteArray()));
+            assertTrue(PrivateFolder.locked(Db.book(id)));
+            PrivateFolder restored = new PrivateFolder();
+            assertTrue(restored.verify(password.toCharArray(), null));
+            assertTrue(restored.unlock());
+            assertEquals(id, Db.shelfBooks(PrivateFolder.ID, -1, -1, null).get(0).id);
+        } finally {
+            PrivateFolder.lock();
+            Db.get().execSQL("UPDATE shelf_folders SET verifier=NULL WHERE id=" + PrivateFolder.ID);
+        }
+    }
+
+    @Test(timeout = 120000)
     public void writeAndRestore() throws Exception {
         long id = importBook();
         long folder = Db.createFolderForBook(id, "Favorites");

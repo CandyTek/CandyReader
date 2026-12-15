@@ -2,6 +2,7 @@ package com.rc.novelreader.browser;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.SearchManager;
@@ -72,6 +73,7 @@ import com.rc.novelreader.R;
 import com.rc.novelreader.browser.PageSwipeIndicator.Action;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
+import com.rc.novelreader.data.PrivateFolder;
 import com.rc.novelreader.net.Http;
 import com.rc.novelreader.net.WebFetcher;
 import com.rc.novelreader.reader.ReaderActivity;
@@ -213,6 +215,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState == null && isTaskRoot()) PrivateFolder.lock();
         setContentView(R.layout.activity_browser);
         webHolder = findViewById(R.id.webHolder);
         webPaging = new WebPaging(this, (FrameLayout) webHolder.getParent());
@@ -425,6 +428,12 @@ public class BrowserActivity extends Activity {
             if (u.startsWith("http") && Urls.path(u).toLowerCase(java.util.Locale.ROOT).endsWith(".user.js")) {
                 if (cur == null) openTab(null, null, false, false);
                 if (offerScript(u)) return;
+            }
+            // A start tab is already an empty destination, even if another tab has this URL.
+            if (cur != null && cur.isHome() && Tab.linksInNewTabs()) {
+                cur.load(u);
+                refreshUi();
+                return;
             }
             if (libraryLink && openLinkInNewTab(cur, u) != null) return;
             // coming back from the reader to the page it was opened from: no second tab for the same address
@@ -954,7 +963,7 @@ public class BrowserActivity extends Activity {
     }
 
     Tab openLinkInNewTab(Tab parent, String url) {
-        if (parent == null || parent != cur || !Tab.linksInNewTabs()
+        if (parent == null || parent != cur || parent.isHome() || !Tab.linksInNewTabs()
                 || !(url.startsWith("https://") || url.startsWith("http://"))) return null;
         return openTab(url, parent, parent.incognito, false);
     }
@@ -1070,6 +1079,15 @@ public class BrowserActivity extends Activity {
         return frame;
     }
 
+    void exitApp() {
+        PrivateFolder.lock();
+        // The shelf or a reader can be underneath the browser, or in another app-owned task.
+        finishAffinity();
+        for (ActivityManager.AppTask task : getSystemService(ActivityManager.class).getAppTasks()) {
+            task.finishAndRemoveTask();
+        }
+    }
+
     /** Carries out one of the {@link BarActions}. @return false for "none", so the press ends as a tap */
     private boolean runAction(String id) {
         if (cur == null || BarActions.NONE.equals(id)) return false;
@@ -1166,7 +1184,7 @@ public class BrowserActivity extends Activity {
                 clearDataDialog(this, this::closeAllTabs);
                 break;
             case "exit":
-                finish();
+                exitApp();
                 break;
             case "shelf":
                 toShelf();
@@ -2028,6 +2046,7 @@ public class BrowserActivity extends Activity {
         bottomBar.setBackgroundColor(color);
         boolean dark = android.graphics.Color.red(color) * 299 + android.graphics.Color.green(color) * 587
                 + android.graphics.Color.blue(color) * 114 < 145000;
+        matchSystemBars(color, dark);
         int ink = dark ? android.graphics.Color.WHITE : getColor(R.color.text_primary);
         ColorStateList tint = ColorStateList.valueOf(ink);
         for (int id : new int[]{R.id.btnShelf, R.id.btnReload, R.id.btnBack, R.id.btnForward, R.id.btnHome, R.id.btnMenu}) {
@@ -2039,6 +2058,24 @@ public class BrowserActivity extends Activity {
     }
 
     private int chromeColor;
+
+    private void matchSystemBars(int color, boolean dark) {
+        Window window = getWindow();
+        window.setStatusBarColor(color);
+        window.setNavigationBarColor(color);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : light, light);
+        } else {
+            View decor = window.getDecorView();
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) light |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int flags = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(dark ? flags & ~light : flags | light);
+        }
+    }
 
     private void showMenu() {
         closeFind();
@@ -2437,8 +2474,11 @@ public class BrowserActivity extends Activity {
                 c.hide(WindowInsets.Type.systemBars());
             } else c.show(WindowInsets.Type.systemBars());
         } else {
-            w.getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+            int hide = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            View decor = w.getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(on ? flags | hide : flags & ~hide);
         }
     }
 
@@ -2765,6 +2805,10 @@ public class BrowserActivity extends Activity {
     private void showDetectedBook(Tab tab, int document, long id) {
         if (isFinishing() || isDestroyed() || cur != tab || tab.pageSeq != document) return;
         com.rc.novelreader.data.Book book = Db.book(id);
+        if (PrivateFolder.locked(book)) {
+            com.rc.novelreader.shelf.PrivateFolderDialog.open(this, () -> showDetectedBook(tab, document, id));
+            return;
+        }
         if (book != null) PageCover.capture(tab, book.cover, id);
         BookSheet.show(this, id, cover -> {
             if (cur != tab || tab.pageSeq != document || tab.web == null) return;

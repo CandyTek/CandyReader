@@ -1,6 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sh_all_folders">全部文件夹</string>
+    <string name="sh_private">隐私文件夹</string>
+    <string name="sh_set_password">设置隐私文件夹密码</string>
+    <string name="sh_private_hint">解锁后&#xFF0C;本次使用期间无需再次输入密码。请记住密码&#xFF0C;忘记后无法找回。书籍文件和备份不会加密。</string>
+    <string name="sh_change_password">修改隐私文件夹密码</string>
+    <string name="sh_current_password">当前密码</string>
+    <string name="sh_new_password">新密码</string>
+    <string name="sh_confirm_password">再次输入新密码</string>
+    <string name="sh_unlock">解锁</string>
+    <string name="sh_password_empty">请输入密码</string>
+    <string name="sh_password_wrong">密码错误&#xFF0C;请重试</string>
+    <string name="sh_password_mismatch">两次输入的密码不一致</string>
+    <string name="sh_password_failed">无法验证或保存密码&#xFF0C;请重试</string>
+    <string name="sh_password_saved">隐私文件夹密码已保存</string>
     <string name="sh_unfiled">未分类</string>
     <string name="sh_manage_folders">管理文件夹</string>
     <string name="sh_new_folder">新建文件夹</string>
@@ -434,7 +447,7 @@
     <string name="pref_restore_tabs">启动时打开上次的页面</string>
     <string name="pref_restore_tabs_sum">关闭时&#xFF0C;上次的标签页留在标签页视图里&#xFF0C;点选后才加载</string>
     <string name="pref_links_new_tab">所有链接在新窗口中打开</string>
-    <string name="pref_links_new_tab_sum">点击链接时打开新标签页，按返回键可回到原页面。</string>
+    <string name="pref_links_new_tab_sum">点击链接时打开新标签页。当前为主页时&#xFF0C;链接在本页打开。</string>
     <string name="pref_same_tab">新窗口链接在当前标签打开</string>
     <string name="pref_same_tab_sum">适合每章都弹出新窗口的网站</string>
     <string name="pref_long_press">按钮长按操作</string>
@@ -465,7 +478,7 @@
     <string name="pref_open_apps">打开其他应用</string>
     <string name="pref_open_apps_sum">点击的链接要打开其他应用时询问&#xFF1B;关闭则从不打开</string>
     <string name="pref_clear_exit">退出时清除数据</string>
-    <string name="pref_clear_exit_sum">关闭浏览器时清除历史、Cookie、缓存、存储和标签页</string>
+    <string name="pref_clear_exit_sum">从浏览器退出应用时清除历史、Cookie、缓存、网站存储和标签页</string>
     <string name="pref_ad_list">过滤列表</string>
     <string name="pref_ad_list_sum">%d 条生效规则</string>
     <string name="ad_list_help">输入 Adblock 规则、hosts 文件或域名列表的 HTTP 或 HTTPS 地址。</string>
@@ -807,7 +820,7 @@
     <string name="shelf_animation">打开书籍时播放翻页动画</string>
     <string name="edge_back">从左右边缘滑动返回或前进</string>
     <string name="pull_refresh">网页顶部下拉刷新</string>
-    <string name="page_colors">浏览器控件跟随网页颜色</string>
+    <string name="page_colors">浏览器控件和系统栏跟随网页颜色</string>
     <string name="reading_view">阅读优化</string>
     <string name="no_readable_text">此页没有可阅读的正文</string>
     <string name="book_qr">书籍二维码</string>

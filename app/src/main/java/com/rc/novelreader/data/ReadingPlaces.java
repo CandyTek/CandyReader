@@ -115,6 +115,7 @@ public final class ReadingPlaces {
     /** The upper date bound is exclusive. Zero leaves that end of the time range open. */
     public static Cursor list(boolean history, long book, String query, long from, long until) {
         StringBuilder where = new StringBuilder(history ? "p.kind=" + CLOSED : "p.kind IN (" + MANUAL + "," + AUTO + ")");
+        if (!PrivateFolder.unlocked()) where.append(" AND b.folderId IS NOT ").append(PrivateFolder.ID);
         List<String> args = new ArrayList<>();
         if (book != 0) {
             where.append(" AND p.bookId=?");

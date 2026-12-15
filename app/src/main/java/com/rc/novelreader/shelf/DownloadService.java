@@ -19,6 +19,7 @@ import com.rc.novelreader.data.Chapter;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
+import com.rc.novelreader.data.PrivateFolder;
 
 import com.rc.novelreader.net.FetchError;
 import com.rc.novelreader.net.RequestPace;
@@ -55,7 +56,7 @@ public class DownloadService extends Service implements SharedPreferences.OnShar
     /** One entry per book, including books waiting for their first chapter. */
     public static final class Job {
         public final long bookId;
-        public final String title;
+        public volatile String title;
         final int from, count, interval;
         public final AtomicInteger done = new AtomicInteger(), failed = new AtomicInteger();
         public volatile int total;
@@ -66,7 +67,7 @@ public class DownloadService extends Service implements SharedPreferences.OnShar
 
         private Job(Book book, Intent request) {
             bookId = book.id;
-            title = book.title;
+            title = book.folderId == PrivateFolder.ID ? App.I.getString(R.string.sh_private) : book.title;
             from = Math.max(0, request.getIntExtra("from", 0));
             count = request.getIntExtra("count", -1);
             interval = Math.max(0, Math.min(3600, request.getIntExtra("interval", 0)));
@@ -116,6 +117,17 @@ public class DownloadService extends Service implements SharedPreferences.OnShar
     public static Job job(long bookId) {
         DownloadService service = current;
         return service == null ? null : service.jobs.get(bookId);
+    }
+
+    /** Moving a book can happen while its old title is still in the queue or a notification. */
+    static void hideTitle(long bookId) {
+        recent.remove(bookId);
+        App.I.getSystemService(NotificationManager.class).cancel((int) (1000 + bookId));
+        Job job = job(bookId);
+        if (job != null) {
+            job.title = App.I.getString(R.string.sh_private);
+            current.nm.notify(NOTIFY_ID, current.progressNotification());
+        }
     }
 
     public static void cancel(long bookId) {

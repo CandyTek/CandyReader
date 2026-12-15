@@ -32,7 +32,7 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     Db(Context c) {
-        super(c, "novel.db", null, 8);
+        super(c, "novel.db", null, 9);
     }
 
     @Override
@@ -59,6 +59,7 @@ public final class Db extends SQLiteOpenHelper {
         ReadingPlaces.create(db);
         addDiscovery(db);
         addProfileLinks(db);
+        addPrivateFolder(db);
     }
 
     private static final String BOOKMARKS =
@@ -86,6 +87,13 @@ public final class Db extends SQLiteOpenHelper {
         if (oldV < 6 && newV >= 6) db.execSQL(HOME_FAVORITES);
         if (oldV < 7 && newV >= 7) db.execSQL("ALTER TABLE chapters ADD COLUMN continuationOf INTEGER DEFAULT 0");
         if (oldV < 8 && newV >= 8) addProfileLinks(db);
+        if (oldV < 9 && newV >= 9) addPrivateFolder(db);
+    }
+
+    private static void addPrivateFolder(SQLiteDatabase db) {
+        // User folders have positive ids and non-empty names. The built-in name is localized at display time.
+        db.execSQL("ALTER TABLE shelf_folders ADD COLUMN verifier BLOB");
+        db.execSQL("INSERT INTO shelf_folders(id,name) VALUES(" + PrivateFolder.ID + ",'')");
     }
 
     private static void addProfileLinks(SQLiteDatabase db) {
@@ -198,11 +206,13 @@ public final class Db extends SQLiteOpenHelper {
         return out;
     }
 
-    /** -1 selects all values of a filter. Folder 0 selects books without a folder. */
+    /** All folders (-1) always excludes the private shelf. Folder 0 selects unfiled books. */
     public static List<Book> shelfBooks(long folder, int finished, int rating, String order) {
         String where = "inShelf=1";
-        if (folder == 0) where += " AND folderId IS NULL";
-        if (folder > 0) where += " AND folderId=" + folder;
+        if (folder == PrivateFolder.ID && !PrivateFolder.unlocked()) return java.util.Collections.emptyList();
+        if (folder == -1) where += " AND folderId IS NOT " + PrivateFolder.ID;
+        else if (folder == 0) where += " AND folderId IS NULL";
+        else where += " AND folderId=" + folder;
         if (finished >= 0) where += " AND finished=" + finished;
         if (rating >= 0) where += " AND rating=" + rating;
         return books(where, order);
@@ -212,7 +222,7 @@ public final class Db extends SQLiteOpenHelper {
         ContentValues v = values(b);
         v.put("finished", b.finished);
         v.put("rating", b.rating);
-        if (b.folderId > 0) v.put("folderId", b.folderId);
+        if (b.folderId > 0 || b.folderId == PrivateFolder.ID) v.put("folderId", b.folderId);
         b.id = get().insertOrThrow("books", null, v);
         return b.id;
     }
@@ -227,7 +237,7 @@ public final class Db extends SQLiteOpenHelper {
 
     public static LinkedHashMap<Long, String> shelfFolders() {
         LinkedHashMap<Long, String> folders = new LinkedHashMap<>();
-        try (Cursor c = get().rawQuery("SELECT id, name FROM shelf_folders ORDER BY name COLLATE LOCALIZED, id", null)) {
+        try (Cursor c = get().rawQuery("SELECT id, name FROM shelf_folders WHERE id>0 ORDER BY name COLLATE LOCALIZED, id", null)) {
             while (c.moveToNext()) folders.put(c.getLong(0), c.getString(1));
         }
         return folders;
@@ -237,7 +247,7 @@ public final class Db extends SQLiteOpenHelper {
     public static long saveFolder(long id, String name) {
         ContentValues v = new ContentValues();
         name = name.trim();
-        if (name.isEmpty()) return -1;
+        if (id < 0 || name.isEmpty()) return -1;
         v.put("name", name);
         if (id == 0) return get().insertWithOnConflict("shelf_folders", null, v, SQLiteDatabase.CONFLICT_IGNORE);
         int count = get().updateWithOnConflict("shelf_folders", v, "id=?", new String[]{String.valueOf(id)},
@@ -246,11 +256,15 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     public static void deleteFolder(long id) {
+        if (id <= 0) return;
         get().delete("shelf_folders", "id=?", new String[]{String.valueOf(id)});
     }
 
     public static void moveToFolder(long bookId, long folderId) {
-        get().execSQL("UPDATE books SET folderId=(SELECT id FROM shelf_folders WHERE id=?) WHERE id=?",
+        boolean locked = !PrivateFolder.unlocked();
+        if (locked && folderId == PrivateFolder.ID) return;
+        get().execSQL("UPDATE books SET folderId=(SELECT id FROM shelf_folders WHERE id=?) WHERE id=?"
+                        + (locked ? " AND folderId IS NOT " + PrivateFolder.ID : ""),
                 new Object[]{folderId, bookId});
     }
 

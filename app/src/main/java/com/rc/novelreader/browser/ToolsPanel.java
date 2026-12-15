@@ -99,7 +99,7 @@ final class ToolsPanel {
         footer.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, COLUMNS - 2));
         footer.addView(iconButton(R.drawable.ic_power, R.string.exit, () -> {
             dialog.dismiss();
-            activity.finish();
+            activity.exitApp();
         }), new LinearLayout.LayoutParams(0, App.dp(48), 1));
         footer.addView(iconButton(R.drawable.ic_collapse, R.string.tools_collapse, dialog::dismiss),
                 new LinearLayout.LayoutParams(0, App.dp(48), 1));

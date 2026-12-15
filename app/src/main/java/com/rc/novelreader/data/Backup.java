@@ -144,6 +144,7 @@ public final class Backup {
         }
         File db = c.getDatabasePath("novel.db");
         synchronized (Db.class) {
+            PrivateFolder.lock();
             Db.closeAll();
             new File(db.getPath() + "-wal").delete();
             new File(db.getPath() + "-shm").delete();

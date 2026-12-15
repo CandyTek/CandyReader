@@ -389,6 +389,21 @@ public class BrowserToolsTest {
                 assertTrue(Ui.get(() -> tab.web.getSettings().getBlockNetworkImage()));
                 assertTrue(Ui.waitFor(4000, () -> ((ColorDrawable)a.findViewById(R.id.topBar)
                         .getBackground()).getColor() == Color.rgb(36,87,77)));
+                assertEquals(0xff24574d, (int) Ui.get(() -> a.getWindow().getStatusBarColor()));
+                assertEquals(0xff24574d, (int) Ui.get(() -> a.getWindow().getNavigationBarColor()));
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    assertEquals(0, (int) Ui.get(() -> a.getWindow().getInsetsController().getSystemBarsAppearance() & mask));
+                    Ui.main(() -> tab.web.evaluateJavascript("document.body.style.backgroundColor='#fafad2'", null));
+                    assertTrue(Ui.waitFor(4000, () -> a.getWindow().getStatusBarColor() == 0xfffafad2
+                            && a.getWindow().getNavigationBarColor() == 0xfffafad2
+                            && (a.getWindow().getInsetsController().getSystemBarsAppearance() & mask) == mask));
+                }
+                App.prefs().edit().putBoolean("page_colors", false).commit();
+                Ui.main(a::updateChromeColor);
+                assertEquals(a.getColor(R.color.surface), (int) Ui.get(() -> a.getWindow().getStatusBarColor()));
+                assertEquals(a.getColor(R.color.surface), (int) Ui.get(() -> a.getWindow().getNavigationBarColor()));
                 App.prefs().edit().putString("image_mode", "all").commit();
                 Ui.main(tab::applyImages);
                 assertFalse(Ui.get(() -> tab.web.getSettings().getBlockNetworkImage()));

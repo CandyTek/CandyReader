@@ -21,6 +21,7 @@ import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Chapter;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.LocalBooks;
+import com.rc.novelreader.data.PrivateFolder;
 import com.rc.novelreader.data.ReadingPlaces;
 import com.rc.novelreader.shelf.BookOpening;
 import java.util.List;
@@ -55,7 +56,7 @@ public final class PdfBookActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         book = Db.book(getIntent().getLongExtra("book", -1));
-        if (book == null || !book.pdf()) { finish(); return; }
+        if (book == null || !book.pdf() || PrivateFolder.locked(book)) { finish(); return; }
         pages = Db.chapters(book.id);
         if (pages.isEmpty()) { finish(); return; }
         int asked = getIntent().getIntExtra("chapter", -1);
@@ -116,6 +117,7 @@ public final class PdfBookActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (book == null || isFinishing()) return;
+        if (!PrivateFolder.unlocked() && PrivateFolder.locked(Db.book(book.id))) { finish(); return; }
         live = new java.lang.ref.WeakReference<>(this);
         App.prefs().edit().putLong("reader_last", book.id).putLong("reader_front", book.id).apply();
     }
