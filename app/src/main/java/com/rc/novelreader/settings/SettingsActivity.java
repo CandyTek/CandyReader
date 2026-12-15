@@ -16,6 +16,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 
 import com.rc.novelreader.App;
+import com.rc.updater.Updater;
 import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.AdBlocker;
@@ -149,7 +150,8 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 case "ad_custom": AdFilterLists.whenReady(() -> { if (isAdded()) editFilters(true); }); break;
                 case "ad_sites_off": adRulesDialog(false); break;
                 case "marked_ad_pages": adRulesDialog(true); break;
-                case "check_update": com.rc.novelreader.shelf.Updater.check(getActivity(), true); break;
+                case "check_update": Updater.check(getActivity()); break;
+                case "switch_edition": Updater.choose(getActivity()); break;
                 case "licenses": Licenses.show(getActivity()); break;
                 case "feedback": BrowserActivity.open(getActivity(), PROJECT + "/issues"); break;
                 case "project_home": BrowserActivity.open(getActivity(), PROJECT); break;
@@ -233,6 +235,9 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
         private void bind() {
             if (getArguments() == null) return;
             switch (getPreferenceScreen().getKey()) {
+                case "about_settings":
+                    findPreference("switch_edition").setSummary(Updater.installed(getActivity()));
+                    break;
                 case "shelf_settings":
                     // The cache progress screen can also change this limit.
                     ((ListPreference) findPreference(DownloadService.LIMIT_KEY)).setValue(String.valueOf(DownloadService.limit()));

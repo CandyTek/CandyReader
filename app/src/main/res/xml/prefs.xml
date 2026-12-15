@@ -244,13 +244,18 @@
     <PreferenceScreen android:key="about_settings" android:title="@string/pref_page_about"
         android:summary="@string/pref_page_about_hint" android:icon="@drawable/ic_info">
         <SwitchPreference
-            android:defaultValue="true"
+            android:defaultValue="false"
             android:key="app_update"
             android:summary="@string/pref_app_update_sum"
             android:title="@string/pref_app_update" />
         <Preference
             android:key="check_update"
             android:title="@string/pref_check_update" />
+        <Preference android:key="switch_edition" android:title="@string/up_switch" />
+        <SwitchPreference android:key="app_update_preview" android:title="@string/up_preview"
+            android:summary="@string/up_preview_hint" android:defaultValue="false" />
+        <SwitchPreference android:key="app_update_fallback" android:title="@string/up_fallback"
+            android:summary="@string/up_fallback_hint" android:defaultValue="false" />
         <Preference
             android:key="about"
             android:title="@string/pref_about" />

@@ -5,7 +5,7 @@ import android.util.Base64;
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.UserScripts;
-import com.rc.novelreader.util.AppUpdate;
+import com.rc.updater.Versions;
 
 import org.json.JSONObject;
 
@@ -96,7 +96,7 @@ public final class ScriptFiles {
         UserScripts.Script next = download(url);
         UserScripts.Header h = UserScripts.parse(next.code);
         if (!h.version.isEmpty() && !old.version.isEmpty()) {
-            if (!AppUpdate.newer(h.version, old.version)) return null;
+            if (!Versions.newer(h.version, old.version)) return null;
         } else if (s.code.equals(next.code)) return null;
         String full = old.download.isEmpty() ? s.source : old.download;
         if (!full.isEmpty() && !url.equals(full)) next = download(full);

@@ -26,4 +26,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "OnlineNovelReader"
-include ':app'
+include ':app', ':updater'

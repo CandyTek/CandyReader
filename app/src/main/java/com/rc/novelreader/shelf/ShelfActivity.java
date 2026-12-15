@@ -30,6 +30,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.rc.novelreader.App;
+import com.rc.updater.Updater;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.BrowserActivity;
 import com.rc.novelreader.data.Book;

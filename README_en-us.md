@@ -13,14 +13,18 @@ them into a native reading experience with a bookshelf and whole-book caching.
 - Package `com.rc.novelreader`, min SDK 23, target SDK 34, plain Java + framework views.
 - The sniffer uses [jsoup](https://jsoup.org) and QR decoding uses [ZXing](https://github.com/zxing/zxing) core. WebView uses a Java ad filter by default and Brave's [adblock-rust](https://github.com/brave/adblock-rust) in the full build.
 - UI languages: English and Simplified Chinese.
+- **Settings → About and updates** keeps the installed edition and selects a compatible CPU architecture. Switch editions explicitly. Startup checks, preview releases and the backup index default to off. Downloads can run in the background, pause and resume. Installation requires approval.
 
 ## Build, install, test
 
 ```
 gradlew.bat :app:assembleDebug            # app/build/outputs/apk/debug/NovelSniffer-debug.apk
 gradlew.bat :app:testDebugUnitTest        # sniffing-engine tests (run on the JVM, no device needed)
+gradlew.bat :updater:testDebugUnitTest    # APK selection, channels, rate limits, resume and verification
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
+
+**Publishing** uses the [standalone updater and release checklist](updater/README.md). Run `tools/build-update-apks.ps1 -Version 1.0.1 -VersionCode 2` to build Lite, ARM64 advanced ad blocking and ARM64 Full. Sign the three APKs with the same existing release key before generating the optional backup index and attaching them to one GitHub release.
 
 **Browser ad blocking** defaults to Lite (`adblock=false` in `gradle.properties`). It includes a Java filter,
 a small offline host list and element hiding. Run `gradlew.bat -Padblock=true :app:assembleDebug` or
@@ -534,6 +538,8 @@ by the browser. Automatic retry is enabled by default while reading. Search sugg
 default too.
 
 ## Not included
+
+App updates require compatible packages from the same project with the same application ID and signing certificate. GitHub hosts both the backup index and APKs. An outage of its download service can affect both. Silent installation and downgrades are unsupported.
 
 Framework WebView exposes only part of the traffic available to browser extensions. WebSocket connections,
 response-header/CSP modification, subresource URL rewriting, and document-start script injection are outside

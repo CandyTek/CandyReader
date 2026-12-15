@@ -11,7 +11,7 @@
 
 - 应用包名为 `com.rc.novelreader`，最低支持 SDK 23，目标 SDK 34，使用纯 Java 和 Android 原生视图。
 - 小说识别使用 [jsoup](https://jsoup.org)，二维码解码使用 [ZXing](https://github.com/zxing/zxing) core。WebView 默认使用 Java 广告过滤器，完整版使用 Brave 的 [adblock-rust](https://github.com/brave/adblock-rust)。
-- **设置 → 关于与更新**提供离线开源许可、GitHub 项目主页和问题反馈入口。
+- **设置 → 关于与更新**可检查新版本、切换功能版本、查看离线许可和提交反馈。更新时先匹配当前功能和设备架构。新安装默认关闭启动检查、测试版和备用更新源。确认下载后可转到后台、暂停和续传。校验通过后点安装，按系统提示确认。
 - 界面支持简体中文和英语。
 
 ## 构建、安装与测试
@@ -19,10 +19,13 @@
 ```
 gradlew.bat :app:assembleDebug            # app/build/outputs/apk/debug/NovelSniffer-debug.apk
 gradlew.bat :app:testDebugUnitTest        # 在 JVM 上测试小说识别引擎，无需连接设备
+gradlew.bat :updater:testDebugUnitTest    # 测试选包、更新渠道、限流、续传与校验
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
-**浏览器广告拦截**默认使用青春版（`adblock=false`），包含 Java 过滤器、小型离线域名表和元素隐藏工具。运行 `gradlew.bat -Padblock=true :app:assembleDebug` 或 `gradlew.bat -Padblock=true :app:assembleRelease` 可打包完整版，加入原生引擎、EasyList 快照和替代资源。两个版本都能在**设置 → 广告拦截**中关闭过滤，也可以从工具菜单仅对当前网站关闭。
+**应用发布**使用 [独立更新库和发版清单](updater/README.md)。运行 `tools/build-update-apks.ps1 -Version 1.0.1 -VersionCode 2` 可一次构建青春版、ARM64 广告增强版和 ARM64 全功能版。分别用同一正式密钥签名后，再生成备用清单并上传到同一个 GitHub Release。
+
+**浏览器广告拦截**默认使用青春版（`adblock=false`），包含 Java 过滤器、小型离线域名表和元素隐藏工具。运行 `gradlew.bat -Padblock=true :app:assembleDebug` 或 `gradlew.bat -Padblock=true :app:assembleRelease` 可打包广告增强版，加入原生引擎、EasyList 快照和替代资源。各版本都能在**设置 → 广告拦截**中关闭过滤，也可以从工具菜单仅对当前网站关闭。
 
 **测试**分为三层：在 JVM 上运行引擎单元测试，通过 `sh tools/devtest.sh` 在设备上访问测试进程内搭建的小说站点，以及通过 `python tools/smoke.py` 在异常和高负载条件下运行冒烟测试并检测内存泄漏。调试版集成了 [LeakCanary](https://square.github.io/leakcanary/)。
 
@@ -247,6 +250,8 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 小说站点常按 IP 统计请求。默认情况下，应用只请求你主动浏览的网页、翻到的章节或手动刷新的目录。“设置 → 章节加载”提供书架自动检查更新、读到最后一页时检查新章节，以及预加载相邻章节的开关，默认均关闭。浏览器会在书籍页识别“开始阅读”按钮，保存首章地址，阅读器再随阅读进度逐章发现后续内容。也可随时手动刷新目录。封面复用浏览器已显示的图片。阅读期间默认自动重试失败的章节。搜索建议和启动时恢复标签页也默认关闭。
 
 ## 功能限制
+
+应用更新只接受同一项目、包名和签名的兼容安装包。备用清单也托管在 GitHub，下载服务不可达时仍需稍后重试。应用不提供静默安装和版本降级。
 
 Android 框架的 WebView 只提供浏览器扩展可见的部分网络流量。本项目的广告过滤尚未覆盖 WebSocket 连接、响应头或内容安全策略（CSP）修改、子资源网址改写，以及在文档开始加载时注入脚本。WebView 未提供请求目标类型时，会根据请求头和文件扩展名推断资源类型。
 

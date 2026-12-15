@@ -1,0 +1,3 @@
+Choose Lite, Advanced ad blocking for ARM64, or Full for ARM64 with Chinese OCR and offline translation.
+In Settings → About and updates, switch editions, check for updates or opt into previews. Updates match your edition and device architecture. Downloads run in the background, support pause and resume, and verify the file and signing certificate before installation.
+Improved browser gestures, tab management, userscripts and bookshelf caching.

@@ -9,10 +9,12 @@ import android.webkit.WebSettings;
 import android.widget.Toast;
 
 import com.rc.novelreader.browser.AdBlocker;
+import com.rc.novelreader.browser.BrowserActivity;
 import com.rc.novelreader.browser.StrictSites;
 import com.rc.novelreader.data.Library;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.sniff.Sniffer;
+import com.rc.updater.Updater;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,6 +32,8 @@ public class App extends Application {
     public void onCreate() {
         super.onCreate();
         I = this;
+        Updater.init(this, "CandyTek/CandyReader", "candyreader", BuildConfig.UPDATE_EDITION,
+                BuildConfig.VERSION_NAME, BrowserActivity::open);
         StrictSites.migrate(prefs());
         try {
             // drop the WebView marker: many sites nag "open in app" or serve degraded pages to "wv"

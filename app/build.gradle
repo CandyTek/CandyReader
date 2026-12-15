@@ -10,6 +10,17 @@ def buildChineseNative = chineseOcr && ncnnSource.isPresent()
 def offlineTranslate = providers.gradleProperty('offlineTranslate').map { it.toBoolean() }.getOrElse(false)
 if (offlineTranslate) apply from: 'src/offlineTranslate/model.gradle'
 
+// Derive the identity from the compiled features, never from runtime settings.
+def features = [adblock ? 'adblock' : null, chineseOcr ? 'chineseocr' : offlineOcr ? 'ocr' : null,
+                offlineTranslate ? 'translate' : null].findAll()
+def edition = adblock && chineseOcr && offlineTranslate ? 'all' : (features.join('_') ?: 'lite')
+def architectures = [arm64: 'arm64-v8a', arm32: 'armeabi-v7a', x86: 'x86', x86_64: 'x86_64']
+def arch = providers.gradleProperty('updateAbi').getOrElse('universal')
+if (arch != 'universal' && !architectures.containsKey(arch))
+    throw new GradleException("Unknown updateAbi: $arch")
+def assetName = 'candyreader' + (edition == 'lite' ? '' : "_$edition") +
+        (arch == 'universal' ? '' : "_$arch") + '.apk'
+
 android {
     namespace 'com.rc.novelreader'
     compileSdk 35
@@ -25,8 +36,13 @@ android {
         applicationId "com.rc.novelreader"
         minSdk 23
         targetSdk 34
-        versionCode 1
-        versionName "1.0.0"
+        versionCode providers.gradleProperty('readerVersionCode').getOrElse('2').toInteger()
+        versionName providers.gradleProperty('readerVersion').getOrElse('1.0.1')
+        buildConfigField 'String', 'UPDATE_EDITION', '"' + edition + '"'
+        manifestPlaceholders = [updateEdition: edition, updateAbi: arch]
+        if (arch != 'universal') {
+            ndk { abiFilters architectures[arch] }
+        }
         buildConfigField 'boolean', 'ADBLOCK', adblock.toString()
         buildConfigField 'boolean', 'CHINESE_OCR', chineseOcr.toString()
         buildConfigField 'boolean', 'OFFLINE_TRANSLATE', offlineTranslate.toString()
@@ -116,6 +132,7 @@ android {
 }
 
 dependencies {
+    implementation project(':updater')
     if (offlineOcr) implementation('cz.adaptech.tesseract4android:tesseract4android:4.9.0') {
         exclude group: 'androidx.annotation', module: 'annotation'
     }
@@ -133,6 +150,6 @@ dependencies {
 
 android.applicationVariants.configureEach { variant ->
     variant.outputs.configureEach {
-        outputFileName = "NovelSniffer-${variant.name}.apk"
+        outputFileName = variant.name == 'release' ? assetName : "NovelSniffer-${variant.name}.apk"
     }
 }

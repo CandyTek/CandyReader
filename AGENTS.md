@@ -72,7 +72,7 @@ AGP 8.7.3, Maven through Aliyun mirrors.
 
 ```sh
 ./gradlew.bat :app:assembleDebug --console=plain -q        # app/build/outputs/apk/debug/NovelSniffer-debug.apk
-./gradlew.bat :app:testDebugUnitTest --console=plain -q    # JVM tests, no device
+./gradlew.bat :app:testDebugUnitTest :updater:testDebugUnitTest --console=plain -q    # JVM tests, no device
 adb -s 192.168.0.123:5555 install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
@@ -231,7 +231,8 @@ util/Urls.java           resolve, normalize, host, registrable, sameSite, chapte
 util/Texts.java          chapter-title patterns (STRONG/WEAK), Chinese numerals, wlen (CJK = 2)
 util/BookParser.java     pure Java: text file -> chapters, EPUB (zip + jsoup) -> chapters
 util/Hanzi.java          pure Java: simplified/traditional conversion from assets/hanzi.txt
-util/AppUpdate.java      pure Java: the GitHub "latest release" answer -> tag, notes, package; version comparison
+:updater                 Android library in updater/. GitHub releases, APK selection, UI, download and install.
+                         Versions.newer also compares userscript header versions.
 util/QrDecoder.java      pure Java around ZXing: a camera frame or a picture -> the text of the square code in it
 
 sniff/                   PURE JAVA, no android.* imports: runs in JVM tests
@@ -283,8 +284,7 @@ reader/                  PageView (own typesetting: StaticLayout per paragraph, 
                          TextRules (user replacements), Speaker + SpeakService (text-to-speech, system
                          engine or a web service), ReaderTools (dialogs: notes, statistics, word list, look-up,
                          AI, gestures, speed reading), Notes, Stats, Vocab, Ai (the optional assistant's HTTP)
-shelf/                   ShelfActivity (launcher), BookSheet, Covers/CoverView, DownloadService (book caching),
-                         Updater (the app's own update: check, dialog, download, PackageInstaller session)
+shelf/                   ShelfActivity (launcher), BookSheet, Covers/CoverView, DownloadService (book caching)
 data/                    Db (SQLite), Library (book logic), RuleStore (rules + novel hosts), Events, Book, Chapter,
                          LocalBooks (TXT/EPUB/DOCX/PDF import), PdfText (system PDF text extraction, per-page
                          offline OCR fallback), Backup (zip of everything, restore, WebDAV put/get)
@@ -736,7 +736,9 @@ exceptions must reach the native parser intact. List updates are explicit user a
 | `search_suggest` | completions from the search engine | local history/bookmark suggestions |
 | `restore_tabs` | loading the tab that was in front last time on start | start page; last time's tabs wait unloaded in the tab views |
 | `auto_retry` (**on** by default, see "Failed chapters") | Retry a failed chapter at the shared `reader_interval` while reading | Retry button on the page |
-| `app_update` (**on** by default, see "App update") | one request to api.github.com on a launcher start, at most once a day | "Check for a new version now" in the settings |
+| `app_update` | startup release check, 24 h after a successful check | "Check for a new version now" in the settings |
+| `app_update_preview` | include recent prereleases when checking | latest stable release |
+| `app_update_fallback` | try the publisher's updates.json when the API fails | open the release page manually |
 
 Still automatic because the book cannot be read without them: the contents fetch when a legacy book has no chapters,
 and the WebView retry in `PageFetcher` when
@@ -744,24 +746,19 @@ plain HTTP yields nothing usable. Whole-book caching is user-started. `cache_con
 books at once (default 3). Additional books wait in submission order. Each book runs sequentially with
 its own cancellation flag and slow-mode request interval. Lower limits take effect between chapters.
 
-### App update (owner's request, 2026-11-25)
+### App update
 
-- `Updater.auto` (from `ShelfActivity.onCreate`) asks `api.github.com/repos/<owner>/<repo>/releases/latest`
-  once a day at most; the address of the project's own releases is the one host name allowed in code, and it
-  must never feed sniffing or fetching. The owner asked for the check to be automatic, so `app_update` is the
-  second switch that defaults to on; it contacts no novel site.
-- An automatic check that fails says nothing and is repeated at the next start (`app_update_at` is written only
-  after an answer). A release is newer when `AppUpdate.newer(tag, BuildConfig.VERSION_NAME)`: **the tag of a
-  release must be the `versionName` of its package** (bump `versionCode` with it), or the dialog returns
-  after every update.
-- The dialog: Update, Cancel (asked again the next day), "Skip this version" (`app_update_skip` = tag; the
-  manual check in the settings still offers it).
-- Update streams the release's first `.apk` asset into a `PackageInstaller` session (no file, no
-  FileProvider: there is no AndroidX) and commits it; the system asks the user for consent
-  (`REQUEST_INSTALL_PACKAGES`). A failed download or installation shows the reason with Retry and the
-  release's page. **The package must be signed with the key of the installed one**: the 1.0 release is not
-  signed with this machine's debug key, so a debug build cannot be updated to it
-  (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), and a release signed with a new key locks every user out.
+- `:updater` is independent of the application. Keep the interface in `Updater`, with configuration and
+  the browser callback in `App.onCreate`. Only the update module talks to the project release endpoints.
+  Its three optional switches default to off. Automatic checks respect skips. Manual checks ignore skips.
+- Use `ReleaseVersion` for release tags. `Versions` has deliberately looser rules for userscript headers.
+  Only `Release` and `Catalog` select downloads. Match the edition first and device ABIs in priority order,
+  then a universal build of that edition. Never choose by asset position. Only an explicit selection may
+  change edition. Keep the Gradle file names, manifest metadata, tests and release tools in sync.
+- `UpdateService` starts only after a user request. Keep partial files in private cache keyed by digest.
+  Verify size and SHA-256, application ID, signature, release/debug status, version and identity before
+  `PackageInstaller`. The same version code can be reused across editions of the same release. Increment it
+  for every subsequent release, including previews. See `updater/README.md` for the publishing checklist.
 
 ### Data
 
