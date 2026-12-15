@@ -39,7 +39,7 @@ final class Speaker {
     static Speaker current;
 
     private final Context ctx;
-    private final Host host;
+    private Host host;
     private TextToSpeech tts;
     private boolean ready, active, paused, waiting;
     private int idx, pos, seq, spoken, failures;
@@ -69,6 +69,7 @@ final class Speaker {
 
     /** Starts (or continues with) chapter idx at the text offset. */
     void speak(int idx, String title, String text, int offset) {
+        if (host == null) return; // A chapter load may complete after the reader closed.
         this.idx = idx;
         this.title = title == null ? "" : title;
         this.text = text == null ? "" : text;
@@ -407,7 +408,11 @@ final class Speaker {
 
     void release() {
         stop();
+        // Pending audio downloads and TTS initialization can outlive the reader.
+        host = null;
         if (tts != null) {
+            // Android can retain the binder connection and its listener after shutdown.
+            tts.setOnUtteranceProgressListener(null);
             try {
                 tts.shutdown();
             } catch (Exception ignored) {

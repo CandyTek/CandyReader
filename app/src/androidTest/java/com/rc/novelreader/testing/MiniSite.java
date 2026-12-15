@@ -359,6 +359,14 @@ public final class MiniSite implements Closeable {
                     + "<script>setTimeout(function(){document.title=document.readyState;"
                     + "location.replace('/b/2.html')},1000)</script>");
         }
+        if (path.equals("/jump/chapter") || path.equals("/jump/plain")) {
+            String target = url("/portal/").replace("127.0.0.1", "localhost");
+            String page = path.endsWith("/chapter")
+                    ? chapterPage("/b/", "山风", 1, 3, paragraphs(10, 16), "utf-8", true)
+                    : "<html><body>Continue</body></html>";
+            return html(page.replace("</body>", "<script>onload=function(){setTimeout(function(){location.href='"
+                    + target + "'},100)}</script></body>"));
+        }
         if (path.equals("/strict-click/") || path.equals("/strict-redirect")) {
             String external = url("/portal/").replace("127.0.0.1", "localhost");
             if (path.equals("/strict-redirect")) {

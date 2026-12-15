@@ -388,7 +388,12 @@ final class WebSpeech {
         tab = null;
         if (dialog != null) { dialog.dismiss(); dialog = null; }
         if (menu != null) { menu.dismiss(); menu = null; }
-        if (engine != null) { engine.stop(); engine.shutdown(); engine = null; }
+        if (engine != null) {
+            engine.setOnUtteranceProgressListener(null);
+            engine.stop();
+            engine.shutdown();
+            engine = null;
+        }
         audio().abandonAudioFocus(focus);
         activity.findViewById(R.id.speechBar).setVisibility(View.GONE);
         caption().setText(null);

@@ -270,6 +270,27 @@ public class BrowserScreenTest {
         }
     }
 
+    @Test(timeout = 30000)
+    public void chapterKeepsItsReadingButtonAcrossEarlyAndLateScriptJumps() {
+        open("/jump/chapter");
+        Tab tab = Ui.get(browser::current);
+        assertTrue(sniffedAs(PageResult.Type.CHAPTER, 10000));
+        assertTrue("jump during detection", Ui.waitFor(4000, () -> tab.blocked > 0));
+        int before = Ui.get(() -> tab.blocked);
+        String target = site.url("/portal/").replace("127.0.0.1", "localhost");
+        Ui.main(() -> tab.web.evaluateJavascript("location.href='" + target + "'", null));
+        assertTrue("jump after detection", Ui.waitFor(4000, () -> tab.blocked > before));
+        assertEquals(0, site.hits("/portal/"));
+        assertTrue(Ui.get(() -> browser.findViewById(R.id.fab).isShown()));
+        Ui.main(() -> tab.web.evaluateJavascript("location.href='/links/'", null));
+        assertTrue("same-site navigation", Ui.waitFor(5000, () -> "Links".equals(tab.title)));
+        if (!BuildConfig.ADBLOCK) {
+            Ui.main(() -> tab.load(site.url("/jump/plain")));
+            assertTrue("a non-novel on the same host may redirect", Ui.waitFor(5000, () -> target.equals(tab.url)));
+            assertEquals(1, site.hits("/portal/"));
+        }
+    }
+
     @Test(timeout = 40000)
     public void markedPagesAndPopupSettingRequireAdBlockingSupport() {
         String popup = site.url("/b/2.html");

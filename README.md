@@ -22,7 +22,7 @@ gradlew.bat :app:testDebugUnitTest        # 在 JVM 上测试小说识别引擎�
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
-**浏览器广告拦截**默认打包（`gradle.properties` 中的 `adblock=true`）。运行 `gradlew.bat -Padblock=false :app:assembleDebug` 或 `gradlew.bat -Padblock=false :app:assembleRelease` 可构建不含广告过滤引擎、离线规则和隐藏脚本的 APK。此时工具菜单和设置不显示广告过滤选项，独立的跳转拦截仍可在**设置 → 跳转拦截**中配置。小说识别和阅读器正文清理不受影响。
+**浏览器广告拦截**默认不打包。运行 `gradlew.bat -Padblock=true :app:assembleDebug` 或 `gradlew.bat -Padblock=true :app:assembleRelease` 可加入广告过滤引擎、离线规则和隐藏脚本。默认构建保留小说识别、阅读器正文清理和独立的跳转拦截设置。
 
 **测试**分为三层：在 JVM 上运行引擎单元测试，通过 `sh tools/devtest.sh` 在设备上访问测试进程内搭建的小说站点，以及通过 `python tools/smoke.py` 在异常和高负载条件下运行冒烟测试并检测内存泄漏。调试版集成了 [LeakCanary](https://square.github.io/leakcanary/)。
 
@@ -71,7 +71,9 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 - **拦截自动跳转**。网页显示后，只有手动点击才能跳转，包括在同一网站内跳转。
 - **拦截点击后的跨站跳转**。点击网页时只能在站内跳转。要打开某个站外链接，可长按或右键点击链接，从菜单中打开。
 
-**设置 → 广告拦截**中的两个“所有网站”开关默认关闭。关闭时，该项只对跳转拦截名单中的网站生效。开启后，该项改用独立的例外列表。可在网站的工具菜单选择**本站停用自动跳转拦截**或**本站停用跨站拦截**，也可在同一位置恢复。两项都开启时，工具菜单只显示这两个例外操作。可在设置中查看名单并移除网站。
+默认构建中，Android 7 及以上的浏览器会暂缓识别期间由脚本发起的跨站跳转。如果当前页是小说，浏览器会拦截这次跳转和此后该页的自动跨站跳转。普通页面仍可跳转。这项保护不影响手动点击、站内跳转和 HTTP 重定向。
+
+**设置 → 跳转拦截**（打包广告过滤时为**设置 → 广告拦截**）中的两个“所有网站”开关默认关闭。关闭时，该项只对跳转拦截名单中的网站生效。开启后，该项改用独立的例外列表。可在网站的工具菜单选择**本站停用自动跳转拦截**或**本站停用跨站拦截**，也可在同一位置恢复。两项都开启时，工具菜单只显示这两个例外操作。可在设置中查看名单并移除网站。
 
 浏览器的功能设计参考了 Ninja、FOSS Browser 及其分支、Tuff Browser、Lightning 和 Yuzu 等轻量开源 WebView 浏览器。它们大多采用 GPL 或自定义许可证，本项目未复制其代码。
 
@@ -226,7 +228,7 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 | `-PofflineOcr=true` | 使用 Tesseract4Android 4.9.0 及简体中文 `tessdata_fast` 模型。两种分割方式的识别结果一致时才替换。 |
 | `-PofflineOcr=false` | 按正文字号显示每张原图。 |
 
-`gradle.properties` 当前选择 Tesseract。启用中文 OCR 开关时优先使用中文识别器。每种 OCR 构建只打包一个引擎及其模型，首次使用即可离线识别。两种引擎在识别结果不确定时都会显示原图。首次检出仓库后，按 `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt` 中列出的模型和转换命令生成 Git 忽略的 `app/src/chineseOcr/assets/chinese-ocr/recognizer.bin`。中文识别构建包含模型及针对四种 Android ABI 预编译的 CPU 库。要从源码重新构建 JNI 库，请解压上述 `SOURCES.txt` 指定的 ncnn 20261020 归档文件，安装 Android NDK 27.0.12077973 和 CMake 3.22.1，并传入 `-PncnnSourceDir=<folder>`。修改 JNI 后，将四份已剥离调试符号的 Release 库复制回 `app/src/chineseOcr/jniLibs/<abi>/`。
+`gradle.properties` 默认关闭两种 OCR，直接显示字符原图。启用中文 OCR 开关时优先使用中文识别器。每种 OCR 构建只打包一个引擎及其模型，首次使用即可离线识别。两种引擎在识别结果不确定时都会显示原图。首次检出仓库后，按 `app/src/chineseOcr/assets/chinese-ocr/SOURCES.txt` 中列出的模型和转换命令生成 Git 忽略的 `app/src/chineseOcr/assets/chinese-ocr/recognizer.bin`。中文识别构建包含模型及针对四种 Android ABI 预编译的 CPU 库。要从源码重新构建 JNI 库，请解压上述 `SOURCES.txt` 指定的 ncnn 20261020 归档文件，安装 Android NDK 27.0.12077973 和 CMake 3.22.1，并传入 `-PncnnSourceDir=<folder>`。修改 JNI 后，将四份已剥离调试符号的 Release 库复制回 `app/src/chineseOcr/jniLibs/<abi>/`。
 
 本地 OCR 基准测试通过 Android instrumentation 在空白测试设备上运行。构建调试版和 Android 测试 APK 时，传入所选 OCR 选项以及 `-PglyphBenchmarkDir=<local-folder>`。该文件夹应包含 PNG 图片和 UTF-8 编码的 `labels.json` 数组。每张不同的图片对应一个条目，包含文件名 `file`、预期字符 `expected` 和出现次数 `count`。将条目的 `expectChineseText` 或 `expectTesseractText` 设为 true，可要求对应引擎持续用已验证的字符替换该图片。用项目的测试运行器执行 `com.rc.novelreader.data.GlyphOcrBenchmark`，在 `GlyphBench` 日志中可查看原始识别结果、采纳的替换、错误及耗时。中文识别构建还包含 `com.rc.novelreader.data.ChineseGlyphTest`，覆盖缓存正文中的字符替换、未知图片，以及透明或深色背景的归一化。
 

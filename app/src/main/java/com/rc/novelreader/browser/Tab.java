@@ -479,9 +479,29 @@ final class Tab {
         return documentVisible && StrictSites.NAVIGATION.enabled(url);
     }
 
+    private boolean guardNovelRedirect(String from, String target) {
+        if (!documentVisible || Urls.sameSite(from, target)) return false;
+        if (BuildConfig.ADBLOCK) {
+            // Once identified, the filter engine handles this host, including allow rules.
+            if (!sniffPending || !AdBlocker.strictPossible(Urls.host(from))) return false;
+        } else {
+            // Only protect this document. In all-sites mode a jump that made it past
+            // strictNavigation() is from an explicit exception.
+            if (StrictSites.NAVIGATION.allSites()) return false;
+            if (sniffed != null) {
+                blockedRedirect(target);
+                return true;
+            }
+            if (!sniffPending) return false;
+        }
+        heldNavigation = target;
+        return true;
+    }
+
     /** Shows the progress bar from the moment a page is asked for, not from the moment it answers. */
     void begin() {
         documentVisible = false;
+        heldNavigation = null;
         starting = true;
         progress = FIRST_PROGRESS;
         a.onTabChanged(this);
@@ -728,23 +748,15 @@ final class Tab {
                 return true;
             }
             if (cur != null && AdBlocker.shouldBlockNavigation(u, cur, gesture, request.isRedirect())) {
-                if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_redirect, Urls.host(u)));
-                blocked++;
-                a.onTabChanged(Tab.this);
+                blockedRedirect(u);
                 return true;
             }
-            // A script that sends the reader to another site right after the page appeared is how pirate novel
-            // sites deliver ads. On a first visit the site is not known yet, so the jump waits for the sniffer:
-            // it is dropped if this turns out to be a novel page and carried out otherwise.
-            if (cur != null && sniffPending && !gesture && !request.isRedirect()
-                    && AdBlocker.strictPossible(Urls.host(cur)) && !Urls.sameSite(u, cur)) {
-                heldNavigation = u;
-                return true;
-            }
+            if (cur != null && !gesture && !request.isRedirect() && guardNovelRedirect(cur, u)) return true;
             if (gesture && !request.isRedirect() && "GET".equals(request.getMethod())
                     && a.current() == Tab.this && a.offerScript(u)) return true;
             if (gesture && !request.isRedirect() && "GET".equals(request.getMethod())
                     && openLinkInNewTab(u, cur)) return true;
+            heldNavigation = null;
             if (gesture && !request.isRedirect()) allowLinkLoad(u, cur);
             applySite(u);
             return false;
@@ -1096,6 +1108,8 @@ final class Tab {
             if (seq != pageSeq || web == null) return;
             String state = WebFetcher.decodeJs(v);
             if (state.equals("interactive") || state.equals("complete")) {
+                // A slow image can keep the load event pending past the first scripted jump.
+                if (loading && sniffed == null) sniffPending = true;
                 App.MAIN.postDelayed(() -> domScan(seq), 2000);
             } else if (state.equals("loading") && tries < 240) {
                 App.MAIN.postDelayed(() -> watchDom(seq, tries + 1), 250);
@@ -1168,11 +1182,15 @@ final class Tab {
         String held = heldNavigation;
         heldNavigation = null;
         if (held == null || web == null) return;
-        if (novel || strictNavigation()) {
-            if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_redirect, Urls.host(held)));
-            blocked++;
-            a.onTabChanged(this);
-        } else load(held);
+        if (novel || strictNavigation()) blockedRedirect(held);
+        else load(held);
+    }
+
+    private void blockedRedirect(String target) {
+        if (!App.prefs().getBoolean("mute_ad_toasts", false))
+            App.toast(a.getString(R.string.blocked_redirect, Urls.host(target)));
+        blocked++;
+        a.onTabChanged(this);
     }
 
     private void onSniffed(int seq, PageResult r, boolean manual, int attempt) {

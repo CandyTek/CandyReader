@@ -97,9 +97,10 @@ public class ShelfScrollTest {
 
     private void flingToEdge(int direction) {
         float from = direction > 0 ? .85f : .12f;
-        for (int i = 0; i < 80 && Ui.get(() -> grid.canScrollVertically(direction)); i++)
+        // Scrollbar offsets round to the edge while some padding is still off-screen.
+        for (int i = 0; i < 80 && Ui.get(() -> grid.canScrollList(direction)); i++)
             swipe(from, .97f - from, 4, 15, false);
-        assertTrue("flings reach the edge", Ui.waitFor(5000, () -> !grid.canScrollVertically(direction)));
+        assertTrue("flings reach the edge", Ui.waitFor(5000, () -> !grid.canScrollList(direction)));
     }
 
     @Test public void reverseWithoutLiftingAtBothEdges() {
@@ -141,6 +142,33 @@ public class ShelfScrollTest {
             touch(down, MotionEvent.ACTION_MOVE, .5f + direction * .04f);
             touch(down, MotionEvent.ACTION_MOVE, .5f + direction * .08f);
             assertTrue("fresh inward drag at edge " + direction, Ui.get(() -> grid.canScrollList(direction)));
+            touch(down, MotionEvent.ACTION_UP, .5f + direction * .08f);
+        }
+    }
+
+    @Test public void touchStopsFlingWhileEdgePaddingIsOnlyPartlyVisible() {
+        for (int direction : new int[]{-1, 1}) {
+            flingToEdge(direction);
+            long down = SystemClock.uptimeMillis();
+            int top = Ui.get(() -> {
+                grid.smoothScrollBy(0, 0);
+                int padding = direction < 0 ? grid.getPaddingTop() : grid.getPaddingBottom();
+                grid.scrollListBy(-direction * padding / 2);
+                assertTrue(grid.canScrollList(direction));
+                int position = grid.getChildAt(0).getTop();
+                grid.fling(direction * 5000);
+                // Catch the fling before its first animation frame.
+                MotionEvent e = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN,
+                        grid.getWidth() / 2f, grid.getHeight() / 2f, 0);
+                grid.dispatchTouchEvent(e);
+                e.recycle();
+                return position;
+            });
+            Ui.sleep(80);
+            assertEquals("old fling moved under the new finger at edge " + direction,
+                    top, (int) Ui.get(() -> grid.getChildAt(0).getTop()));
+            touch(down, MotionEvent.ACTION_MOVE, .5f + direction * .08f);
+            assertTrue(Ui.get(() -> direction * (top - grid.getChildAt(0).getTop()) < 0));
             touch(down, MotionEvent.ACTION_UP, .5f + direction * .08f);
         }
     }

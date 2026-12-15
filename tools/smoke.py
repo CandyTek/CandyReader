@@ -126,8 +126,10 @@ def fresh():
         sh('pm grant %s android.permission.%s' % (PKG, p))
 
 
-def open_reader(u=BOOK + '1001.html'):
+def open_reader(u=BOOK + '1001.html', settle=0):
     url(u)
+    if settle:
+        time.sleep(settle)
     if not tap_id('fab', 25):
         return False
     return wait_front('ReaderActivity', 15)
@@ -148,7 +150,8 @@ def position():
 
 def s_browse_and_read():
     """the plain path: a chapter page is recognised, reading mode opens, pages turn, Back returns to the browser"""
-    if not open_reader():
+    # On a fresh visit the chapter tries to redirect after 2.5 s. Do not win by tapping first.
+    if not open_reader(settle=5):
         return 'reading mode did not open from a chapter page (front: %s)' % front()
     keys(25, 30, 0.15)
     time.sleep(2)
@@ -412,12 +415,38 @@ def s_churn():
         return 'the browser did not come back (front: %s)' % front()
 
 
+def s_reader_speech():
+    """exit three readers during system speech and check that the speech service stops each time"""
+    def speaking():
+        return '.reader.SpeakService' in sh('dumpsys activity services ' + PKG)
+
+    for i in range(3):
+        if not open_reader(BOOK + '%d.html' % (1040 + i)):
+            return 'reading mode did not open in speech round %d' % (i + 1)
+        time.sleep(1.5)
+        sh('input keyevent KEYCODE_S')
+        time.sleep(2)
+        if not speaking():
+            return 'speech did not start in round %d (check the system TTS engine)' % (i + 1)
+        sh('input keyevent KEYCODE_BACK')
+        if not wait_front('BrowserActivity', 8):
+            return 'reader did not close during speech'
+        time.sleep(1)
+        if speaking():
+            return 'speech service still running after reader closed'
+
+
 def monkey(events, seed):
-    out = sh('monkey -p %s --pct-syskeys 0 --pct-appswitch 0 --ignore-security-exceptions --throttle 25 -s %d %d' % (PKG, seed, events), timeout=900)
+    # A keyboard flip writes to /dev/input/event0, which the shell cannot access on this device.
+    out = sh('monkey -p %s --pct-syskeys 0 --pct-appswitch 0 --pct-flip 0 --ignore-security-exceptions --throttle 25 -s %d %d' % (PKG, seed, events), timeout=900)
     open(os.path.join(OUT, 'monkey-%d.txt' % seed), 'w', encoding='utf-8').write(out)
     if 'CRASH' in out or 'NOT RESPONDING' in out:
         m = re.search(r'// (CRASH|NOT RESPONDING)[^\n]*\n(?:[^\n]*\n){0,12}', out)
         return 'monkey (seed %d): %s' % (seed, m.group(0)[:1200] if m else 'crash')
+    if 'Events injected: %d' % events not in out:
+        return 'monkey (seed %d) did not finish %d events' % (seed, events)
+    if 'Injection Failed' in out:
+        print('      monkey reported %d rejected inputs' % out.count('Injection Failed'))
 
 
 def s_monkey_browser():
@@ -436,7 +465,7 @@ def s_monkey_reader():
 
 SCENARIOS = [s_browse_and_read, s_rotation_storm, s_huge_and_tiny, s_dont_keep_activities, s_death_in_front,
              s_background_kill, s_tab_flood, s_marathon, s_bad_network, s_site_goes_away, s_hijacked_and_flaky,
-             s_churn, s_monkey_browser, s_monkey_reader]
+             s_churn, s_reader_speech, s_monkey_browser, s_monkey_reader]
 
 
 # ------------------------------------------------------------------ the run
@@ -455,7 +484,31 @@ def problems():
     return found, log
 
 
-def leaks():
+def heap_pending(log):
+    # Only checks since the last completed analysis or collection need more time.
+    tail = log.rsplit('HEAP ANALYSIS RESULT', 1)[-1].rsplit('All retained objects have been garbage collected', 1)[-1]
+    return re.search(r'Found \d+ objects? retained|dumping heap now|Failed to dump heap|Analysis in progress', tail)
+
+
+def leak_verdict(log):
+    """Check all analyses, including ones that completed before the final backgrounding."""
+    counts = [int(n) for n in re.findall(r'(\d+) APPLICATION LEAKS', log)]
+    if any(counts):
+        return 'LeakCanary: application leaks found (counts per analysis: %s, see leakcanary.txt)' % counts, True
+    if 'HEAP ANALYSIS FAILED' in log or log.count('HEAP ANALYSIS RESULT') != len(counts):
+        return 'LeakCanary: failed or incomplete heap analysis (see leakcanary.txt)', True
+    if 'LeakCanary is currently disabled' in log:
+        return 'LeakCanary: detection disabled (see leakcanary.txt)', True
+    if 'Watching instance of ' + PKG not in log:
+        return 'LeakCanary: no app objects observed, check the debug build and logcat', True
+    if heap_pending(log):
+        return 'LeakCanary: pending or failed heap dump (see leakcanary.txt)', True
+    if counts:
+        return 'LeakCanary: %d heap analyses, 0 application leaks' % len(counts), False
+    return 'LeakCanary: watching app objects, no heap dump triggered', False
+
+
+def leaks(previous):
     """Sends the app to the background and reads LeakCanary's verdict. @return (text, failed)"""
     sh('logcat -c')
     launcher()
@@ -465,30 +518,15 @@ def leaks():
         time.sleep(1)
     sh('input keyevent 3')
     end = time.time() + 240
-    log, seen = '', False
+    log = ''
     while time.time() < end:
         time.sleep(10)
         log = adb('logcat', '-d', '-s', 'LeakCanary:*')
-        seen = seen or 'retained' in log.lower() or 'dumping' in log.lower()
-        if 'HEAP ANALYSIS RESULT' in log:
-            time.sleep(5)
-            log = adb('logcat', '-d', '-s', 'LeakCanary:*')
+        combined = '\n'.join(previous + [log])
+        if time.time() > end - 190 and not heap_pending(combined):
             break
-        if not seen and time.time() > end - 190:
-            break
-    open(os.path.join(OUT, 'leakcanary.txt'), 'w', encoding='utf-8').write(log)
-    if 'HEAP ANALYSIS RESULT' not in log:
-        if seen:
-            return 'LeakCanary saw retained objects but its analysis did not finish in four minutes (see leakcanary.txt)', True
-        return 'LeakCanary: no retained objects, no heap dump needed', False
-    m = re.search(r'(\d+) APPLICATION LEAKS', log)
-    n = int(m.group(1)) if m else 0
-    if n == 0:
-        return 'LeakCanary: heap analysed, 0 application leaks', False
-    body = '\n'.join(l.split('LeakCanary: ', 1)[-1] for l in log.splitlines())
-    start = body.find('APPLICATION LEAKS')
-    stop = body.find('LIBRARY LEAKS')
-    return 'LeakCanary: %d APPLICATION LEAK(S)\n%s' % (n, body[start:stop if stop > start else start + 6000][:6000]), True
+    open(os.path.join(OUT, 'leakcanary.txt'), 'w', encoding='utf-8').write(combined)
+    return leak_verdict(combined)
 
 
 def main():
@@ -552,6 +590,7 @@ def main():
     sh('cmd statusbar disable-for-setup true')      # a random swipe must not reach the quick settings (Wi-Fi carries adb)
     sh('input keyevent KEYCODE_WAKEUP')
     failed = []
+    leak_logs = []
     try:
         fresh()
         for s in todo:
@@ -564,6 +603,8 @@ def main():
             except subprocess.TimeoutExpired as e:
                 why = 'a device command did not return: %s' % ' '.join(e.cmd)[:200]
             found, log = problems()
+            # The next scenario clears logcat. Preserve LeakCanary's output first.
+            leak_logs.extend(line for line in log.splitlines() if '/LeakCanary(' in line)
             if why:
                 found.insert(0, why)
             if found:
@@ -573,7 +614,7 @@ def main():
             if adb('get-state').strip() != 'device':
                 print('the device went away; stopping')
                 break
-        text, bad = leaks()
+        text, bad = leaks(leak_logs)
         print(text)
         if bad:
             failed.append('leaks')

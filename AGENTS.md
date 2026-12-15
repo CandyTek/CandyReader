@@ -144,9 +144,10 @@ Needs the debug build installed. It generates the mock site, starts the three se
 the app and that the expected screen is in front. Scenarios: plain read, rotation storm, font scale and
 display density extremes, "don't keep activities", death in front, kill in the background with tabs, 40
 tabs, 400 page turns, the chaos site (503, cut connections, stalls), the site going away mid-book, the
-hijack / flaky / human-check books, open-close churn, and two monkey runs of 6000 events. At the end the app
-goes to the background and **LeakCanary's verdict is read from logcat** (also saved as `leakcanary.txt` in the
-log folder the script prints). It changes rotation, font scale, density, "don't keep activities" and the
+hijack / flaky / human-check books, open-close churn, three exits during system speech (`reader_speech`,
+needs a working system voice), and two monkey runs of 6000 events. The script preserves LeakCanary logs
+across scenarios and checks them after backgrounding the app. Missing or disabled detection fails the check.
+See `leakcanary.txt` in the log folder it prints. It changes rotation, font scale, density, "don't keep activities" and the
 status bar on the device and restores them in a `finally`; if it is killed hard, run
 `adb shell wm density reset; adb shell settings put system font_scale 1.0; adb shell settings put global
 always_finish_activities 0; adb shell cmd statusbar disable-for-setup false`. Wi-Fi is never switched off:
@@ -483,7 +484,8 @@ adblock/assets/          bundled hosts, filter lists, scripts, picker and third-
   end of the break is stored in the pref `r_rest_until`, so leaving the reader does not skip it.
 - Speech: `Speaker` feeds the engine one passage at a time and asks the activity for the next chapter
   (`onSpeakChapterEnd`); `deliver()` restarts it when that chapter's text arrives. `SpeakService` is only a
-  foreground keep-alive so the process is not frozen with the screen off.
+  foreground keep-alive so the process is not frozen with the screen off. Detach the TTS progress listener
+  before shutdown in both the reader and browser. The system connection can outlive the activity.
 - Paper backgrounds are whatever pictures lie in `assets/paper` (`.jpg`, `.jpeg`, `.webp`, `.png`): the
   folder is listed, **no file name appears in code** (owner's rule, 2026-11-16), and each file becomes a theme
   with the key `a<file>` after the five flat ones. `Backgrounds.measure` tells from the picture what it is:
@@ -690,10 +692,11 @@ the nine-second probe.
 
 ### Ad blocking
 
-`adblock=true` in `gradle.properties` includes the browser filters by default. `-Padblock=false` omits
+`-Padblock=true` includes the browser filters. The default `adblock=false` in `gradle.properties` omits
 `src/adblock/jniLibs`, `src/adblock/assets` and the JNI keep rules. Guard filter initialization and UI
 with `BuildConfig.ADBLOCK`. Keep `StrictSites` controls, local file access checks, sniffing and chapter
-cleanup independent. Run the fresh-data redirect check below with ad blocking included.
+cleanup independent. On API 24+ the base build protects the current novel document against automatic
+cross-site jumps without marking the host. Run the fresh-data redirect check below in either build.
 
 The tools menu's element picker shares tap/scroll handling with the book cover picker.
 It appends a domain-scoped CSS rule to My filters and reapplies the compiled rules to live pages.
@@ -858,7 +861,7 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
   address; calling the site's fragment API directly would be a hard-coded site.
 - The Android 13 test device has eSpeak NG installed for the browser's system-voice tests. The book reader's
   passage loop, highlight, pause and chapter hand-over were exercised through the online voice against a
-  server that answers every request with a beep. Its system-voice path still needs a device run.
+  server that answers every request with a beep. The system-voice smoke test checks closing the reader during speech.
   Font import and background pictures (system file picker)
   were not exercised; screen-off timer only by reading the code.
 - The AI assistant has never made a real request (no key at hand): only its settings dialog was opened.
