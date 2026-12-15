@@ -6,6 +6,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.testing.MiniSite;
 import com.rc.novelreader.testing.Ui;
@@ -134,6 +135,10 @@ public class FilterListTest {
     @Test(timeout = 120000)
     public void subscriptionFiltersRealRequestsAndDynamicElements() throws Exception {
         AdFilterLists.awaitReady();
+        if (!BuildConfig.ADBLOCK) {
+            liteSubscriptionAndSameSiteAds();
+            return;
+        }
         assertTrue("Bundled EasyList compiles offline", AdFilterLists.counts().get(AdFilterLists.EASYLIST) > 50000);
         try (MiniSite site = new MiniSite()) {
             String list = site.url("/filters.txt");
@@ -178,6 +183,64 @@ public class FilterListTest {
         }
     }
 
+    private void liteSubscriptionAndSameSiteAds() throws Exception {
+        assertFalse(AdFilterLists.counts().containsKey(AdFilterLists.EASYLIST));
+        assertTrue(AdFilterLists.totalCount() > 100);
+        try (MiniSite site = new MiniSite()) {
+            String list = site.url("/hosts.txt");
+            assertEquals(5, AdFilterLists.update(list));
+            BrowserActivity browser = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, site.url("/lite-demo/")));
+            try {
+                assertTrue(visibleResult(browser, "window.fixtureLoaded && !window.bannerLoaded"
+                        + " && getComputedStyle(document.querySelector('.ad-banner')).display==='none'"
+                        + " && getComputedStyle(document.querySelector('.candy-hidden')).display==='none'"
+                        + " && getComputedStyle(document.querySelector('.candy-visible')).display!=='none'"));
+                assertEquals(0, site.hits("/ads/banner.js"));
+                assertEquals(1, site.hits("/candy-filter-allowed.js"));
+                assertTrue(visibleResult(browser, "var p=document.createElement('div');p.id='hijack';"
+                        + "p.style.cssText='position:fixed;inset:0;opacity:.01;z-index:9000';"
+                        + "var dialog=p.cloneNode();dialog.id='login';dialog.setAttribute('role','dialog');"
+                        + "document.body.appendChild(dialog);document.body.appendChild(p);true"));
+                assertTrue(visibleResult(browser, "getComputedStyle(document.querySelector('#hijack')).display==='none'"));
+                assertTrue(visibleResult(browser, "getComputedStyle(document.querySelector('#login')).display!=='none'"));
+                App.prefs().edit().putBoolean("adblock", false).apply();
+                AdBlocker.reload();
+                Ui.main(() -> browser.current().injectFilters());
+                assertTrue(visibleResult(browser, "!window.__nsStop && getComputedStyle(document.querySelector('#hijack')).display!=='none'"
+                        + " && getComputedStyle(document.querySelector('.ad-banner')).display!=='none'"));
+                assertEquals(1, site.hits("/lite-demo/"));
+                App.prefs().edit().putBoolean("adblock", true).apply();
+                AdBlocker.reload();
+                Ui.main(() -> browser.current().injectFilters());
+                assertTrue(visibleResult(browser, "getComputedStyle(document.querySelector('#hijack')).display==='none'"));
+                try {
+                    AdFilterLists.update(site.url("/portal/"));
+                    fail("HTML accepted as a subscription");
+                } catch (IOException expected) {
+                    assertTrue(AdFilterLists.counts().containsKey(list));
+                }
+                String ad = "https://cdn.track.fiction.invalid/tag";
+                assertTrue(AdBlocker.shouldBlockNavigation(ad, site.url("/"), true, false));
+                assertFalse(AdBlocker.shouldBlockNavigation("https://safe.track.fiction.invalid/", site.url("/"), true, false));
+                AdBlocker.setSiteOff("127.0.0.1", true);
+                assertFalse(AdBlocker.shouldBlockNavigation(ad, site.url("/"), true, false));
+                Ui.main(() -> browser.current().reload());
+                assertTrue(Ui.waitFor(10000, () -> site.hits("/ads/banner.js") == 1));
+                assertTrue(visibleResult(browser, "window.bannerLoaded && getComputedStyle(document.querySelector('.ad-banner')).display!=='none'"));
+                assertEquals(1, site.hits("/hosts.txt"));
+            } finally {
+                Ui.finish(browser);
+                Db.clearHistory();
+                AdBlocker.setSiteOff("127.0.0.1", false);
+                App.prefs().edit().putBoolean("adblock", true).apply();
+                AdBlocker.reload();
+                AdFilterLists.remove(list);
+            }
+            assertNull(FilterEngine.match("https://track.fiction.invalid/tag", site.url("/"), "image", "GET"));
+        }
+    }
+
     @Test(timeout = 90000)
     public void customFiltersSurviveReloadAndRetainTheirScope() throws Exception {
         AdFilterLists.awaitReady();
@@ -185,16 +248,20 @@ public class FilterListTest {
         String url = "https://media.fiction.invalid/v/banner.js";
         String other = "https://story.example/";
         try {
-            AdFilterLists.setCustom("||media.fiction.invalid/v/$script,third-party,domain=story.example\n"
+            String network = BuildConfig.ADBLOCK ? "||media.fiction.invalid/v/$script,third-party,domain=story.example\n"
                     + "@@||media.fiction.invalid/v/allowed.js$script\n"
                     + "||retired.invalid^\n||retired.invalid^$badfilter\n"
+                    : "||media.fiction.invalid^$third-party\n@@||allowed.media.fiction.invalid^\n"
+                    + "||retired.invalid^$script,domain=story.example\n";
+            AdFilterLists.setCustom(network
                     + "##.fiction-sponsor\nstory.example#@#.fiction-sponsor");
             AdFilterLists.init();
-            assertTrue(AdFilterLists.custom().contains("$badfilter"));
+            assertTrue(AdFilterLists.custom().startsWith(network));
             assertEquals("block", FilterEngine.match(url, other, "script", "GET"));
-            assertNull(FilterEngine.match(url, "https://unrelated.test/", "script", "GET"));
+            if (BuildConfig.ADBLOCK) assertNull(FilterEngine.match(url, "https://unrelated.test/", "script", "GET"));
             assertNull(FilterEngine.match(url, "https://media.fiction.invalid/", "script", "GET"));
-            assertEquals("allow", FilterEngine.match("https://media.fiction.invalid/v/allowed.js", other, "script", "GET"));
+            String exempt = BuildConfig.ADBLOCK ? "https://media.fiction.invalid/v/allowed.js" : "https://allowed.media.fiction.invalid/v/";
+            assertEquals("allow", FilterEngine.match(exempt, other, "script", "GET"));
             assertNull(FilterEngine.match("https://retired.invalid/", other, "script", "GET"));
             assertTrue(new org.json.JSONObject(FilterEngine.pageRules("https://unrelated.test/")).getString("css")
                     .contains(".fiction-sponsor{"));

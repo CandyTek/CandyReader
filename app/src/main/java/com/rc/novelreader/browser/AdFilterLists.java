@@ -4,6 +4,7 @@ import android.util.AtomicFile;
 import android.util.Log;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.net.Http;
 
@@ -35,10 +36,10 @@ import java.util.regex.Pattern;
 /** Local list storage. A failed download, compilation or write leaves the previous generation active. */
 public final class AdFilterLists {
     public static final String EASYLIST = "https://easylist-downloads.adblockplus.org/easylistchina+easylist.txt";
-    static final String LEGACY_URL = "https://anti-ad.net/domains.txt";
+    public static final String LEGACY_URL = "https://anti-ad.net/domains.txt";
     private static final String CUSTOM = "custom";
     private static final int MAX_TOTAL = 24 * 1024 * 1024;
-    private static final Pattern HOST = Pattern.compile("(?i)^(?:(?:0\\.0\\.0\\.0|127\\.0\\.0\\.1|::1|::)\\s+)?([a-z0-9_-]+(?:\\.[a-z0-9_-]+)*\\.[a-z]{2,})(?:\\s+#.*)?$");
+    static final Pattern HOST = Pattern.compile("(?i)^(?:(?:0\\.0\\.0\\.0|127\\.0\\.0\\.1|::1|::)\\s+)?([a-z0-9_-]+(?:\\.[a-z0-9_-]+)*\\.[a-z]{2,})(?:\\s+#.*)?$");
     private static final CountDownLatch ready = new CountDownLatch(1);
     private static final java.util.concurrent.atomic.AtomicBoolean started = new java.util.concurrent.atomic.AtomicBoolean();
     private static volatile Map<String, Integer> counts = Collections.emptyMap();
@@ -46,7 +47,7 @@ public final class AdFilterLists {
     private static volatile Map<String, Set<String>> elementSelectors = Collections.emptyMap();
     private static volatile int generation;
     private static volatile int totalCount;
-    private static volatile String procedureJs = "";
+    private static volatile String procedureJs = "", overlayJs = "";
     private AdFilterLists() {}
 
     private static AtomicFile store() {
@@ -79,6 +80,7 @@ public final class AdFilterLists {
 
     static synchronized void init() {
         try {
+            overlayJs = RuleStore.readAsset(App.I, "cosmetic.js");
             procedureJs = RuleStore.readAsset(App.I, "adblock/cosmetics.js");
             install(saved(), null);
         } catch (Exception e) {
@@ -99,6 +101,7 @@ public final class AdFilterLists {
 
     static int generation() { return generation; }
     static String procedures() { return procedureJs; }
+    static String overlays() { return overlayJs; }
     public static void whenReady(Runnable action) {
         if (ready.getCount() == 0) action.run();
         else App.IO.execute(() -> { awaitReady(); App.MAIN.post(action); });
@@ -208,14 +211,14 @@ public final class AdFilterLists {
 
     private static int install(JSONObject state, String changed) throws IOException, JSONException {
         List<String> keys = new ArrayList<>();
-        keys.add(EASYLIST);
+        if (BuildConfig.ADBLOCK) keys.add(EASYLIST);
         for (Iterator<String> it = state.keys(); it.hasNext();) {
             String k = it.next();
-            if (!k.equals(EASYLIST)) keys.add(k);
+            if (!BuildConfig.ADBLOCK || !k.equals(EASYLIST)) keys.add(k);
         }
         List<byte[]> lists = new ArrayList<>();
-        String defaults = normalize(RuleStore.readAsset(App.I, "adhosts.txt"))
-                + RuleStore.readAsset(App.I, "adblock/browser-filters.txt");
+        String defaults = prepare(RuleStore.readAsset(App.I, "adhosts.txt"))
+                + "\n" + RuleStore.readAsset(App.I, "adblock/browser-filters.txt");
         lists.add(defaults.getBytes(StandardCharsets.UTF_8));
         long bytes = 0;
         for (String k : keys) {
@@ -224,17 +227,14 @@ public final class AdFilterLists {
             else {
                 String raw = state.getString(k).trim();
                 if (raw.startsWith("<") || raw.indexOf('\0') >= 0) throw new IOException("Invalid filter list");
-                list = normalize(raw).getBytes(StandardCharsets.UTF_8);
+                list = prepare(raw).getBytes(StandardCharsets.UTF_8);
             }
             bytes += list.length;
             if (bytes > MAX_TOTAL) throw new IOException("Filter lists exceed 24 MiB");
             lists.add(list);
         }
         int[] totals = new int[lists.size()];
-        long next = FilterEngine.build(lists.toArray(new byte[0][]),
-                read(App.I.getAssets().open("adblock/resources.json")), totals);
-        if (next == 0) throw new IOException("Filter compilation failed");
-        try {
+        try (FilterEngine next = new FilterEngine(lists.toArray(new byte[0][]), totals)) {
             Map<String, Integer> active = new LinkedHashMap<>();
             for (int i = 0; i < keys.size(); i++) active.put(keys.get(i), totals[i + 1]);
             int count = active.containsKey(changed) ? active.get(changed) : 0;
@@ -250,8 +250,7 @@ public final class AdFilterLists {
                     throw e;
                 }
             }
-            FilterEngine.publish(next);
-            next = 0;
+            next.publish();
             int total = 0;
             for (int value : totals) total += value;
             totalCount = total;
@@ -260,8 +259,11 @@ public final class AdFilterLists {
             counts = Collections.unmodifiableMap(active);
             generation++;
             return count;
-        } finally {
-            if (next != 0) FilterEngine.free(next);
         }
+    }
+
+    private static String prepare(String raw) {
+        // Lite indexes hosts directly. Only the Rust engine needs synthetic $document rules.
+        return BuildConfig.ADBLOCK ? normalize(raw) : raw;
     }
 }

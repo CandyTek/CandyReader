@@ -27,7 +27,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 
 import com.rc.novelreader.App;
-import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
@@ -481,19 +480,8 @@ final class Tab {
 
     private boolean guardNovelRedirect(String from, String target) {
         if (!documentVisible || Urls.sameSite(from, target)) return false;
-        if (BuildConfig.ADBLOCK) {
-            // Once identified, the filter engine handles this host, including allow rules.
-            if (!sniffPending || !AdBlocker.strictPossible(Urls.host(from))) return false;
-        } else {
-            // Only protect this document. In all-sites mode a jump that made it past
-            // strictNavigation() is from an explicit exception.
-            if (StrictSites.NAVIGATION.allSites()) return false;
-            if (sniffed != null) {
-                blockedRedirect(target);
-                return true;
-            }
-            if (!sniffPending) return false;
-        }
+        // Once identified, the filter engine handles this host, including allow rules.
+        if (!sniffPending || !AdBlocker.strictPossible(Urls.host(from))) return false;
         heldNavigation = target;
         return true;
     }
@@ -608,10 +596,16 @@ final class Tab {
     }
 
     void injectFilters() {
-        if (!BuildConfig.ADBLOCK) return;
         final String page = url;
-        if (web == null || !documentVisible || !web.getSettings().getJavaScriptEnabled()
-                || !AdBlocker.http(page) || !AdBlocker.isOn(Urls.host(page))) return;
+        if (web == null || !documentVisible || !web.getSettings().getJavaScriptEnabled() || !AdBlocker.http(page)) return;
+        if (!AdBlocker.isOn(Urls.host(page))) {
+            if (filterDocument == pageSeq) {
+                filterDocument = -1;
+                web.evaluateJavascript("if(window.__nsStop)window.__nsStop();"
+                        + "if(window.__candyClearFilters)window.__candyClearFilters();", null);
+            }
+            return;
+        }
         int generation = AdFilterLists.generation();
         final boolean strict = AdBlocker.isStrict(pageHost);
         final boolean automatic = AdBlocker.automaticHiding();
@@ -627,7 +621,7 @@ final class Tab {
             try {
                 String js = AdBlocker.cosmeticScript(page, strict, automatic, updateDocument);
                 if (js != null) App.MAIN.post(() -> {
-                    if (web == target && seq == pageSeq && filterGeneration == generation && filterStrict == strict
+                    if (web == target && seq == pageSeq && filterDocument == seq && filterGeneration == generation && filterStrict == strict
                             && AdBlocker.automaticHiding() == automatic && AdBlocker.isOn(Urls.host(page)))
                         target.evaluateJavascript(js, null);
                 });
@@ -1203,7 +1197,7 @@ final class Tab {
             if (a.current() == this) PageCover.capture(this, r.book.cover, 0);
             shelfDetailOffered = false;
             offerShelfDetail();
-            if (BuildConfig.ADBLOCK && r.confidence() >= 70 && !RuleStore.isNovelHost(pageHost)) {
+            if (r.confidence() >= 70 && !RuleStore.isNovelHost(pageHost)) {
                 RuleStore.addNovelHost(pageHost);
                 cosmeticInjected = false;
                 inject(); // re-run in strict mode now that the site is known

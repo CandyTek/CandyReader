@@ -79,16 +79,6 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             if (!App.prefs().contains("image_mode")) App.prefs().edit().putString("image_mode",
                     App.prefs().getBoolean("block_images", false) ? "none" : "all").apply();
             addPreferencesFromResource(R.xml.prefs);
-            if (!BuildConfig.ADBLOCK) {
-                // StrictSites shares this screen but operates independently of the filter engine.
-                PreferenceScreen page = (PreferenceScreen) findPreference("ad_settings");
-                page.setTitle(R.string.pref_cat_navigation);
-                page.setSummary(R.string.pref_page_navigation_hint);
-                for (int i = page.getPreferenceCount() - 1; i >= 0; i--) {
-                    Preference row = page.getPreference(i);
-                    if (!row.getKey().startsWith("strict_")) page.removePreference(row);
-                }
-            }
             if (getArguments() == null) {
                 PreferenceScreen index = getPreferenceScreen();
                 for (int i = 0; i < index.getPreferenceCount(); i++) {
@@ -121,6 +111,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 bindPositiveNumber("reader_distance", "1");
                 bindPositiveNumber("reader_interval", "60");
             } else if ("ad_settings".equals(key)) {
+                if (!BuildConfig.ADBLOCK) findPreference("adblock").setSummary(R.string.pref_adblock_lite_sum);
                 confirmStrict(StrictSites.CLICK, R.string.strict_click_confirm,
                         R.string.strict_click_warning, R.string.strict_click_except);
                 confirmStrict(StrictSites.NAVIGATION, R.string.strict_navigation_confirm,
@@ -136,14 +127,6 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
         }
 
         @Override public boolean onPreferenceTreeClick(PreferenceScreen screen, Preference preference) {
-            if (BuildConfig.ADBLOCK) {
-                switch (preference.getKey()) {
-                    case "ad_list": AdFilterLists.whenReady(() -> { if (isAdded()) adListDialog(); }); return true;
-                    case "ad_custom": AdFilterLists.whenReady(() -> { if (isAdded()) editFilters(true); }); return true;
-                    case "ad_sites_off": adRulesDialog(false); return true;
-                    case "marked_ad_pages": adRulesDialog(true); return true;
-                }
-            }
             switch (preference.getKey()) {
                 case "manage_engines": startActivity(new Intent(getActivity(), SearchEnginesActivity.class)); break;
                 case "rules": startActivity(new Intent(getActivity(), RulesActivity.class)); break;
@@ -162,6 +145,10 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                         App.toast(getString(R.string.no_app_found));
                     }
                     break;
+                case "ad_list": AdFilterLists.whenReady(() -> { if (isAdded()) adListDialog(); }); break;
+                case "ad_custom": AdFilterLists.whenReady(() -> { if (isAdded()) editFilters(true); }); break;
+                case "ad_sites_off": adRulesDialog(false); break;
+                case "marked_ad_pages": adRulesDialog(true); break;
                 case "check_update": com.rc.novelreader.shelf.Updater.check(getActivity(), true); break;
                 case "licenses": Licenses.show(getActivity()); break;
                 case "feedback": BrowserActivity.open(getActivity(), PROJECT + "/issues"); break;
@@ -260,7 +247,6 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 case "ad_settings":
                     bindStrictList(StrictSites.BLACKLIST);
                     for (StrictSites mode : StrictSites.values()) bindStrictList(mode.exceptions);
-                    if (!BuildConfig.ADBLOCK) break;
                     AdFilterLists.whenReady(() -> {
                         if (isAdded()) findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, AdFilterLists.totalCount()));
                     });
@@ -277,11 +263,12 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
         private void adListDialog() {
             List<String> urls = new ArrayList<>(AdFilterLists.counts().keySet());
             urls.remove("custom");
-            if (!urls.contains(AdFilterLists.EASYLIST)) urls.add(0, AdFilterLists.EASYLIST);
+            String suggested = BuildConfig.ADBLOCK ? AdFilterLists.EASYLIST : AdFilterLists.LEGACY_URL;
+            if (!urls.contains(suggested)) urls.add(0, suggested);
             List<String> labels = new ArrayList<>();
             for (String u : urls) {
                 Integer count = AdFilterLists.counts().get(u);
-                String name = u.equals(AdFilterLists.EASYLIST) ? getString(R.string.ad_easylist) : u;
+                String name = BuildConfig.ADBLOCK && u.equals(AdFilterLists.EASYLIST) ? getString(R.string.ad_easylist) : u;
                 labels.add(count == null ? name : getString(R.string.ad_list_entry, name, count));
             }
             new AlertDialog.Builder(getActivity()).setTitle(R.string.pref_ad_list)
@@ -291,13 +278,15 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
         }
 
         private void listActions(String url) {
-            boolean bundled = url.equals(AdFilterLists.EASYLIST);
-            new AlertDialog.Builder(getActivity()).setTitle(bundled ? getString(R.string.ad_easylist) : url)
+            boolean bundled = BuildConfig.ADBLOCK && url.equals(AdFilterLists.EASYLIST);
+            AlertDialog.Builder dialog = new AlertDialog.Builder(getActivity()).setTitle(bundled ? getString(R.string.ad_easylist) : url)
                     .setMessage(R.string.ad_list_manual)
                     .setPositiveButton(R.string.update, (d, w) -> runFilterChange(() -> AdFilterLists.update(url)))
-                    .setNeutralButton(bundled ? R.string.ad_list_reset : R.string.remove,
-                            (d, w) -> runFilterChange(() -> { AdFilterLists.remove(url); return -1; }))
-                    .setNegativeButton(R.string.cancel, null).show();
+                    .setNegativeButton(R.string.cancel, null);
+            if (AdFilterLists.counts().containsKey(url))
+                dialog.setNeutralButton(bundled ? R.string.ad_list_reset : R.string.remove,
+                        (d, w) -> runFilterChange(() -> { AdFilterLists.remove(url); return -1; }));
+            dialog.show();
         }
 
         private void editFilters(boolean custom) {
@@ -315,8 +304,10 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 input.setSingleLine(true);
                 input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
             }
+            int help = custom ? R.string.ad_custom_help : R.string.ad_list_help;
+            if (!BuildConfig.ADBLOCK) help = custom ? R.string.ad_custom_lite_help : R.string.ad_list_lite_help;
             new AlertDialog.Builder(getActivity()).setTitle(custom ? R.string.ad_custom : R.string.pref_ad_list)
-                    .setMessage(custom ? R.string.ad_custom_help : R.string.ad_list_help).setView(box)
+                    .setMessage(help).setView(box)
                     .setPositiveButton(custom ? R.string.save : R.string.add, (d, w) -> {
                         String text = input.getText().toString().trim();
                         runFilterChange(() -> {

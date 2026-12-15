@@ -11,8 +11,8 @@ pages on arbitrary sites, strips ads, and reads them in a native reader with a b
   the big screens; dialogs, sheets and list rows are built in code.
 - **Base runtime dependencies: jsoup, and ZXing core for QR codes** (`com.google.zxing:core:3.3.3`, Apache 2.0,
   added at the owner's request on 2026-11-24; 3.3.x is the last line that runs on minSdk 23 without
-  desugaring, so do not bump it). Browser ad filtering uses Brave adblock-rust through JNI, with an offline
-  EasyList snapshot and bundled local resources. The owner approved Tesseract4Android and its bundled simplified Chinese
+  desugaring, so do not bump it). Browser ad filtering defaults to Java Lite. The full build uses Brave
+  adblock-rust through JNI, an offline EasyList snapshot and bundled resources. The owner approved Tesseract4Android and its bundled simplified Chinese
   model for `-PofflineOcr=true` and a second Chinese recognizer for `-PchineseOcr=true`
   (PP-OCRv5 mobile on ncnn, with a small C++ JNI bridge). Each build retains original character images
   in the book cache. See README for build switches. Do not add other libraries without asking. `org.json` and JUnit are test-only
@@ -258,7 +258,7 @@ browser/
   Tab.java               one tab: lazy WebView, WebViewClient/ChromeClient, per-page state, sniff scheduling
   AdBlocker.java         WebView request/navigation decisions and cosmetic injection
   AdFilterLists.java     offline EasyList, atomic subscription changes, migration and manual rules
-  FilterEngine.java      JNI access to adblock-rust; source and Cargo.lock in app/src/adblock
+  FilterEngine.java      selected at build time from adblockLite/java (Java) or adblock/java (JNI)
   Downloads.java         DownloadManager enqueue, data: URLs, file names
   LibraryActivity.java   bookmarks / history / downloads / offline pages, bookmark import-export
   BarActions.java        what a long press on each bar button does: action ids, names, the settings dialog
@@ -291,7 +291,8 @@ data/                    Db (SQLite), Library (book logic), RuleStore (rules + n
 settings/                SettingsActivity (+ res/xml/prefs.xml), RulesActivity, ScriptsActivity
 
 main/assets/rules.json   built-in template rules
-adblock/assets/          bundled hosts, filter lists, scripts, picker and third-party notices
+main/assets/             shared adhosts.txt, cosmetic.js, element picker and adblock/ CSS rules and script
+adblock/assets/          full build's EasyList, native engine resources and third-party notices
 ```
 
 ## 6. How the pieces behave (read before editing)
@@ -692,21 +693,23 @@ the nine-second probe.
 
 ### Ad blocking
 
-`-Padblock=true` includes the browser filters. The default `adblock=false` in `gradle.properties` omits
-`src/adblock/jniLibs`, `src/adblock/assets` and the JNI keep rules. Guard filter initialization and UI
-with `BuildConfig.ADBLOCK`. Keep `StrictSites` controls, local file access checks, sniffing and chapter
-cleanup independent. On API 24+ the base build protects the current novel document against automatic
-cross-site jumps without marking the host. Run the fresh-data redirect check below in either build.
+The default `adblock=false` selects `src/adblockLite/java` and `src/adblockLiteTest/java`. Lite loads
+the shared hosts and cosmetic defaults, checks common ad paths and matches domain suffixes and simple
+element rules. Keep scope and allow rules intact. Skip unsupported syntax without rewriting the saved text.
+`-Padblock=true` selects the JNI implementation and includes `src/adblock/assets`, native libraries and
+JNI keep rules. `BuildConfig.ADBLOCK` identifies the full engine. Both builds expose the browser controls,
+recognise novel hosts and honour the runtime `adblock` switch. Keep `StrictSites`, local file access checks,
+sniffing and chapter cleanup independent. Run the fresh-data redirect check below in either build.
 
 The tools menu's element picker shares tap/scroll handling with the book cover picker.
 It appends a domain-scoped CSS rule to My filters and reapplies the compiled rules to live pages.
 
-1. Network rules from Brave adblock-rust apply in both WebViews. The legacy bundled hosts, EasyList China +
-   EasyList, manual subscriptions and the user's rules compile together. The previous domain subscription is
+1. The selected engine applies to both WebViews. The full build compiles EasyList China + EasyList alongside
+   the shared hosts, manual subscriptions and the user's rules. The previous domain subscription is
    migrated locally on first edit. `files/adblock-lists.json` is replaced atomically after compilation.
 2. Keep novel-site strict mode, marked pages, incognito and per-site/global switches in the request path.
-3. Cosmetic filtering injects CSS, packaged scriptlets and procedural actions after document commit. Keep
-   injected CSS out of the DOM text captured by the sniffer. Normal builds package the four prebuilt JNI libraries.
+3. Cosmetic filtering injects CSS after document commit. The full build adds packaged scriptlets and
+   procedural actions. Keep injected CSS out of the DOM text captured by the sniffer. Full builds package the four prebuilt JNI libraries.
    Rebuild them with `tools/build-adblock.ps1` after changing the Rust crate. Keep the release JNI names.
 
 Users can mark individual HTTP(S) pages in the tools menu. Match the address including the query

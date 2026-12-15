@@ -1,11 +1,9 @@
 package com.rc.novelreader.browser;
 
-import android.content.Context;
 import android.content.SharedPreferences;
 import android.webkit.WebResourceResponse;
 
 import com.rc.novelreader.App;
-import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.util.Urls;
 
@@ -20,7 +18,6 @@ import java.util.regex.Pattern;
 /** WebView integration for filter lists, user page marks and novel-site navigation safeguards. */
 public final class AdBlocker {
     private AdBlocker() {}
-    private static volatile String cosmeticJs = "";
     private static final Set<String> siteOff = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static volatile boolean enabled = true, cosmetic = true, strict = true;
     private static volatile AdPageRules markedPages = new AdPageRules(Collections.emptySet());
@@ -33,17 +30,9 @@ public final class AdBlocker {
             "(?i)jquery|bootcdn|bootcss|cloudflare|jsdelivr|googleapis|gstatic|unpkg|staticfile|cdnjs|baomitu|recaptcha|hcaptcha"
                     + "|geetest|aliyuncs|qiniu|alicdn|bdimg|bdstatic|fonts\\.|polyfill|disqus|gravatar|wp\\.com");
 
-    public static void init(final Context ctx) {
-        if (!BuildConfig.ADBLOCK) return;
+    public static void init() {
         reload();
         siteOff.addAll(App.prefs().getStringSet("adblock_off_hosts", new HashSet<String>()));
-        App.IO.execute(() -> {
-            try {
-                cosmeticJs = RuleStore.readAsset(ctx, "cosmetic.js");
-            } catch (Exception e) {
-                android.util.Log.e("AdBlocker", "assets", e);
-            }
-        });
     }
 
     public static Set<String> sitesOff() {
@@ -52,7 +41,6 @@ public final class AdBlocker {
 
     /** Re-reads the switches from preferences. */
     public static synchronized void reload() {
-        if (!BuildConfig.ADBLOCK) return;
         SharedPreferences p = App.prefs();
         enabled = p.getBoolean("adblock", true);
         cosmetic = p.getBoolean("cosmetic", true);
@@ -90,7 +78,7 @@ public final class AdBlocker {
     }
 
     public static boolean isOn(String pageHost) {
-        return BuildConfig.ADBLOCK && enabled && !siteOff.contains(pageHost);
+        return enabled && !siteOff.contains(pageHost);
     }
 
     public static boolean isSiteOff(String pageHost) {
@@ -158,7 +146,6 @@ public final class AdBlocker {
     }
 
     public static WebResourceResponse intercept(android.webkit.WebResourceRequest request, String page) {
-        if (!BuildConfig.ADBLOCK) return null;
         String url = request.getUrl().toString();
         if (!http(url) || !isOn(Urls.host(request.isForMainFrame() ? url : page))) return null;
         // The first document can contain an immediate inline redirect without any subresource
@@ -180,7 +167,6 @@ public final class AdBlocker {
     }
 
     static String decision(String url, String page, Map<String, String> headers, String method) {
-        if (!BuildConfig.ADBLOCK) return null;
         if (isMarked(url)) return "block";
         String source = header(headers, "Referer");
         if (!http(source)) source = page;
@@ -232,9 +218,10 @@ public final class AdBlocker {
         String scriptlets = rules.optString("script");
         rules.remove("script");
         String overlays = automatic && (rules.optBoolean("generic") || strictPage)
-                ? cosmeticJs.replace("__STRICT__", Boolean.toString(strictPage)) : "";
+                ? AdFilterLists.overlays().replace("__STRICT__", Boolean.toString(strictPage)) : "";
         return "(function(){if(location.href.split('#')[0]!==" + org.json.JSONObject.quote(Urls.stripFragment(url))
-                + ")return;\n" + overlays + "\nif(window.__candyFilterVersion===" + version + ")return;"
+                + ")return;\nif(window.__nsStop)window.__nsStop();\n" + overlays
+                + "\nif(window.__candyFilterVersion===" + version + ")return;"
                 + "window.__candyFilterVersion=" + version + ";"
                 + AdFilterLists.procedures() + "(" + rules + ");\n"
                 + "const scriptletGlobals = Object.create(null);\n" + scriptlets + "\n})()";

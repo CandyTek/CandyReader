@@ -22,7 +22,6 @@ import android.widget.ImageButton;
 import android.widget.ListView;
 
 import com.rc.novelreader.App;
-import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
@@ -284,33 +283,25 @@ public class BrowserScreenTest {
         assertTrue(Ui.get(() -> browser.findViewById(R.id.fab).isShown()));
         Ui.main(() -> tab.web.evaluateJavascript("location.href='/links/'", null));
         assertTrue("same-site navigation", Ui.waitFor(5000, () -> "Links".equals(tab.title)));
-        if (!BuildConfig.ADBLOCK) {
+        assertTrue(AdBlocker.isStrict(tab.pageHost));
+        AdBlocker.setSiteOff("127.0.0.1", true);
+        try {
             Ui.main(() -> tab.load(site.url("/jump/plain")));
-            assertTrue("a non-novel on the same host may redirect", Ui.waitFor(5000, () -> target.equals(tab.url)));
+            assertTrue("a site exception also turns off strict filtering", Ui.waitFor(5000, () -> target.equals(tab.url)));
             assertEquals(1, site.hits("/portal/"));
+        } finally {
+            AdBlocker.setSiteOff("127.0.0.1", false);
         }
     }
 
     @Test(timeout = 40000)
-    public void markedPagesAndPopupSettingRequireAdBlockingSupport() {
+    public void markedPagesAndPopupSettingStopNavigationBeforeARequest() {
         String popup = site.url("/b/2.html");
         open("/links/");
         Tab tab = Ui.get(browser::current);
         try {
             assertTrue(Ui.waitFor(10000, () -> "Links".equals(tab.title) && !tab.busy()));
             AdBlocker.setMarked(popup + "#banner", true);
-            if (!BuildConfig.ADBLOCK) {
-                // Preferences can survive an install over a build with filtering enabled.
-                App.prefs().edit().putBoolean("block_popups", true).apply();
-                AdBlocker.reload();
-                assertFalse(AdBlocker.isOn(tab.pageHost));
-                assertEquals(null, AdBlocker.decision(popup, tab.url, null, "GET"));
-                tapLink(tab, 0.375f);
-                assertTrue(sniffedAs(PageResult.Type.CHAPTER, 10000));
-                assertEquals(1, site.hits("/b/2.html"));
-                assertEquals(0, AdFilterLists.generation());
-                return;
-            }
             AdBlocker.reload();
             assertEquals("block", AdBlocker.decision(popup, tab.url, null, "GET"));
             assertEquals(null, AdBlocker.decision(popup + "?chapter=2", tab.url, null, "GET"));

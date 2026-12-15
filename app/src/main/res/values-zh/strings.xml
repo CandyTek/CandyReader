@@ -269,8 +269,7 @@
     <string name="engine_qwant">Qwant</string>
     <string name="engine_mojeek">Mojeek</string>
     <string name="pref_cat_adblock">广告拦截</string>
-    <string name="pref_cat_navigation">跳转拦截</string>
-    <string name="pref_page_navigation_hint">自动跳转、跨站链接和网站例外</string>
+    <string name="pref_adblock_lite_sum">青春版 · 使用内置域名、网址特征和自定义规则拦截广告</string>
     <string name="pref_adblock">拦截广告与跟踪器</string>
     <string name="pref_adblock_sum">使用 EasyList 和自定义规则拦截广告与跟踪请求</string>
     <string name="pref_cosmetic">隐藏广告元素</string>
@@ -477,6 +476,8 @@
     <string name="ad_list_reset">恢复内置版本</string>
     <string name="ad_custom">我的过滤规则</string>
     <string name="ad_custom_help">每行输入一条 Adblock 规则。</string>
+    <string name="ad_custom_lite_help">每行一条。青春版支持域名、||域名^、@@ 放行、$third-party 和简单的 ## 隐藏、#@# 例外规则。其他规则会跳过。</string>
+    <string name="ad_list_lite_help">输入 hosts 文件或域名列表的 HTTP 或 HTTPS 地址。青春版会跳过不支持的 Adblock 规则。</string>
     <string name="ad_saved">已保存过滤规则</string>
     <string name="ad_list_failed">更改失败。原有规则仍然生效。</string>
     <string name="pref_ad_sites_off">已关闭广告拦截的网站</string>

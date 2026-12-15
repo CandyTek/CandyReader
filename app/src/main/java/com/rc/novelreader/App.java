@@ -37,7 +37,7 @@ public class App extends Application {
         } catch (Throwable ignored) {
         }
         RuleStore.load(this);
-        AdBlocker.init(this);
+        AdBlocker.init();
         IO.execute(Library::cleanup);
     }
 

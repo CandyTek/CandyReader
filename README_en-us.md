@@ -11,7 +11,7 @@ Candy Reader is an Android browser that recognises novel pages on any site, stri
 them into a native reading experience with a bookshelf and whole-book caching.
 
 - Package `com.rc.novelreader`, min SDK 23, target SDK 34, plain Java + framework views.
-- The sniffer uses jsoup, QR decoding uses ZXing core and WebView ad filtering uses Brave's native engine. [jsoup](https://jsoup.org), [ZXing](https://github.com/zxing/zxing), [adblock-rust](https://github.com/brave/adblock-rust)
+- The sniffer uses [jsoup](https://jsoup.org) and QR decoding uses [ZXing](https://github.com/zxing/zxing) core. WebView uses a Java ad filter by default and Brave's [adblock-rust](https://github.com/brave/adblock-rust) in the full build.
 - UI languages: English and Simplified Chinese.
 
 ## Build, install, test
@@ -22,11 +22,11 @@ gradlew.bat :app:testDebugUnitTest        # sniffing-engine tests (run on the JV
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
-**Browser ad blocking** is included by default (`adblock=true` in `gradle.properties`).
-Run `gradlew.bat -Padblock=false :app:assembleDebug` or `gradlew.bat -Padblock=false :app:assembleRelease`
-to omit the native filter engine, offline lists and element-hiding scripts. This also hides the related
-tools and settings. Independent redirect controls remain under **Settings → Navigation blocking**.
-Novel recognition and chapter cleanup work in both builds.
+**Browser ad blocking** defaults to Lite (`adblock=false` in `gradle.properties`). It includes a Java filter,
+a small offline host list and element hiding. Run `gradlew.bat -Padblock=true :app:assembleDebug` or
+`gradlew.bat -Padblock=true :app:assembleRelease` for the full build with the native engine, EasyList
+and replacement resources. Both builds have a master switch in **Settings → Ad blocking**, site exceptions
+in the tools menu and independent redirect controls.
 
 **Tests** - JVM unit tests for the engine, on-device tests against a novel site served inside the test
 (`sh tools/devtest.sh`), and a smoke run under hard conditions with leak detection (`python tools/smoke.py`).
@@ -136,19 +136,23 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
 
 `AdBlocker` works in three layers:
 
-1. **Network filtering** uses Brave adblock-rust 0.13.6 with an offline EasyList China + EasyList snapshot.
-   It evaluates request URLs, initiator domains, resource types, HTTP methods, third-party conditions and allow rules.
-   Filters can block a request or return a packaged replacement without contacting another server. In **Settings → Ad blocking**,
-   update the bundled list, add independent subscriptions (Adblock syntax, hosts files or domain lists), or edit **My filters**.
-   Updates run on demand. A failed update keeps the last working rules. Resetting the bundled list restores the shipped snapshot.
+1. **Network filtering** in Lite matches domains and their subdomains, third-party ad URLs and common
+   same-site ad script, frame and image paths. The full build uses Brave adblock-rust 0.13.6 with an
+   offline EasyList China + EasyList snapshot. It supports initiator, resource type and HTTP method
+   constraints and can return packaged replacement resources.
 2. **Strict mode on novel sites** - once the sniffer has recognised a host as a novel site,
    third-party scripts and frames are blocked there too, script-initiated cross-site redirects are
    stopped, and pop-ups to other sites are dropped. A CDN/captcha allow-list keeps sites working.
    On a first visit a script redirect that fires before the sniffer has finished is held back and only
    carried out if the page turns out not to be a novel page.
-3. **Element hiding** applies generic and site-specific selectors, hiding exceptions, common procedural filters and
-   packaged scriptlets to the main document. CSS also covers elements inserted after load. The existing overlay sweep
-   handles floating ads and click interception. Scriptlet injection begins when WebView commits the visible document.
+3. **Element hiding** uses CSS for static and dynamically inserted elements. A script checks for floating ads
+   and click-intercepting overlays. The full build also supports procedural filters and bundled scriptlets.
+
+In **Settings → Ad blocking**, add or update subscriptions or edit **My filters**. Lite supports hosts files,
+plain domains, `||domain^`, `@@||domain^` exceptions, `$third-party` and simple `##` and `#@#` element rules.
+Both builds share saved lists and custom filters. Lite skips unsupported lines but keeps their original text.
+Downloads require a manual update, including the suggested list in Lite. A failed update keeps the previous
+rules. The full build can reset EasyList to its bundled snapshot.
 
 The checked-in native libraries cover arm64, ARMv7, x86 and x86-64 with an Android API 23 target.
 To rebuild on Windows, install Rust with the four targets listed in `tools/build-adblock.ps1` and run

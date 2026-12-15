@@ -274,8 +274,7 @@
     <string name="engine_qwant">Qwant</string>
     <string name="engine_mojeek">Mojeek</string>
     <string name="pref_cat_adblock">Ad blocking</string>
-    <string name="pref_cat_navigation">Navigation blocking</string>
-    <string name="pref_page_navigation_hint">Automatic redirects, cross-site links and site exceptions</string>
+    <string name="pref_adblock_lite_sum">Lite · Block ads with built-in domains, URL patterns and your rules</string>
     <string name="pref_adblock">Block ads and trackers</string>
     <string name="pref_adblock_sum">Filter ad and tracking requests using EasyList and your rules</string>
     <string name="pref_cosmetic">Hide ad elements</string>
@@ -482,6 +481,8 @@
     <string name="ad_list_reset">Use bundled copy</string>
     <string name="ad_custom">My filters</string>
     <string name="ad_custom_help">Enter one Adblock rule per line.</string>
+    <string name="ad_custom_lite_help">One rule per line. Lite supports domains, ||domain^, @@ exceptions, $third-party and simple ## or #@# element rules. Other rules are skipped.</string>
+    <string name="ad_list_lite_help">Enter the HTTP or HTTPS address of a hosts file or domain list. Lite skips unsupported Adblock rules.</string>
     <string name="ad_saved">Filters saved</string>
     <string name="ad_list_failed">Could not apply the change. Your previous filters are still active.</string>
     <string name="pref_ad_sites_off">Sites with ad blocking turned off</string>

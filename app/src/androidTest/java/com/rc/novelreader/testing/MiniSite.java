@@ -203,6 +203,20 @@ public final class MiniSite implements Closeable {
         if (path.equals("/script-text")) return html("resource ");
         Answer a;
         int n = number(path);
+        if (path.equals("/hosts.txt")) {
+            a = html("0.0.0.0 track.fiction.invalid\n||media.story.invalid^$third-party\n"
+                    + "@@||safe.track.fiction.invalid^\n127.0.0.1##.candy-hidden\n127.0.0.1#@#.candy-visible\n");
+            a.type = "text/plain";
+            return a;
+        }
+        if (path.equals("/lite-demo/")) return html("<title>Lite fixture</title>"
+                + "<script src='/ads/banner.js'></script><script src='/candy-filter-allowed.js'></script>"
+                + "<div class='ad-banner'>Ad</div><p class='candy-hidden'>Banner</p><p class='candy-visible'>Chapter</p>");
+        if (path.equals("/ads/banner.js")) {
+            a = html("window.bannerLoaded=true");
+            a.type = "application/javascript";
+            return a;
+        }
         if (path.equals("/filters.txt")) {
             a = html("[Adblock Plus 2.0]\n/candy-filter-$script,domain=127.0.0.1\n"
                     + "@@/candy-filter-allowed.js$script\n127.0.0.1##.candy-hidden\n127.0.0.1##.candy-visible\n"

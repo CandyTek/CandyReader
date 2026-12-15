@@ -1,5 +1,13 @@
 (function (rules) {
   if (window.__candyProcedures) window.__candyProcedures.disconnect();
+  window.__candyClearFilters = function () {
+    if (window.__candyProcedures) window.__candyProcedures.disconnect();
+    clearTimeout(timer);
+    if (sheet) sheet.replaceSync('');
+    if (style) style.remove();
+    delete window.__candyFilterVersion;
+    delete window.__candyClearFilters;
+  };
   // Keep filter text out of outerHTML. The sniffer and offline-page capture read the document.
   if (typeof CSSStyleSheet === 'function' && 'replaceSync' in CSSStyleSheet.prototype && 'adoptedStyleSheets' in document) {
     var sheet = window.__candyFilterSheet;

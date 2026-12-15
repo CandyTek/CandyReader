@@ -10,7 +10,7 @@
 糖果阅读是一款 Android 浏览器，可以在各类网站上识别小说页面，去除广告和无关内容，让你在原生阅读器中阅读、收藏到书架或缓存整本书。
 
 - 应用包名为 `com.rc.novelreader`，最低支持 SDK 23，目标 SDK 34，使用纯 Java 和 Android 原生视图。
-- 小说识别使用 jsoup，二维码解码使用 ZXing core，WebView 广告过滤使用 Brave 的原生引擎。[jsoup](https://jsoup.org)、[ZXing](https://github.com/zxing/zxing)、[adblock-rust](https://github.com/brave/adblock-rust)
+- 小说识别使用 [jsoup](https://jsoup.org)，二维码解码使用 [ZXing](https://github.com/zxing/zxing) core。WebView 默认使用 Java 广告过滤器，完整版使用 Brave 的 [adblock-rust](https://github.com/brave/adblock-rust)。
 - **设置 → 关于与更新**提供离线开源许可、GitHub 项目主页和问题反馈入口。
 - 界面支持简体中文和英语。
 
@@ -22,7 +22,7 @@ gradlew.bat :app:testDebugUnitTest        # 在 JVM 上测试小说识别引擎�
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
-**浏览器广告拦截**默认不打包。运行 `gradlew.bat -Padblock=true :app:assembleDebug` 或 `gradlew.bat -Padblock=true :app:assembleRelease` 可加入广告过滤引擎、离线规则和隐藏脚本。默认构建保留小说识别、阅读器正文清理和独立的跳转拦截设置。
+**浏览器广告拦截**默认使用青春版（`adblock=false`），包含 Java 过滤器、小型离线域名表和元素隐藏工具。运行 `gradlew.bat -Padblock=true :app:assembleDebug` 或 `gradlew.bat -Padblock=true :app:assembleRelease` 可打包完整版，加入原生引擎、EasyList 快照和替代资源。两个版本都能在**设置 → 广告拦截**中关闭过滤，也可以从工具菜单仅对当前网站关闭。
 
 **测试**分为三层：在 JVM 上运行引擎单元测试，通过 `sh tools/devtest.sh` 在设备上访问测试进程内搭建的小说站点，以及通过 `python tools/smoke.py` 在异常和高负载条件下运行冒烟测试并检测内存泄漏。调试版集成了 [LeakCanary](https://square.github.io/leakcanary/)。
 
@@ -56,9 +56,11 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 
 `AdBlocker` 分三层拦截广告：
 
-1. **网络过滤**使用 Brave adblock-rust 0.13.6 和离线的 EasyList China + EasyList 规则快照。引擎结合请求网址、发起域名、资源类型、HTTP 方法、第三方条件和放行规则进行判断。过滤器可以拦截请求，也可以直接返回随应用打包的替代资源，无需联系其他服务器。在**设置 → 广告拦截**中可手动更新内置列表、添加独立订阅（支持 Adblock 语法、hosts 文件或域名列表），或编辑**我的过滤规则**。更新失败时继续使用上一次生效的规则。重置内置列表会恢复出厂快照。
+1. **网络过滤**。青春版按域名及其子域名匹配广告与跟踪请求，也检查第三方网址特征和站内常见的广告脚本、图片及框架路径。完整版使用 Brave adblock-rust 0.13.6 和离线的 EasyList China + EasyList，支持按资源类型、来源、HTTP 方法等条件过滤，也可以返回随应用打包的替代资源。
 2. **小说站点严格模式**：主机被识别为小说站点后，还会拦截第三方脚本和框架、脚本触发的跨站跳转，以及指向其他站点的弹窗。允许列表为 CDN 和验证码服务放行，以保证站点正常工作。初次访问时，如果脚本在小说识别完成前触发跳转，浏览器会暂缓执行，直到确认当前页不是小说页面才放行。
-3. **元素隐藏**：在主文档中应用通用和站点专用选择器、隐藏例外规则、常见的程序化过滤规则以及随应用打包的脚本片段。CSS 对加载后插入的元素同样有效，另有遮罩清理逻辑处理悬浮广告和拦截点击的元素。WebView 提交可见文档时即开始注入脚本片段。
+3. **元素隐藏**。CSS 规则对后续插入的元素同样有效，页面脚本检查动态出现的悬浮广告和劫持点击的透明层。完整版还支持程序化过滤和随应用打包的脚本片段。
+
+在**设置 → 广告拦截**中可手动添加或更新订阅，或编辑**我的过滤规则**。青春版支持 hosts 文件、纯域名、`||域名^`、`@@||域名^` 放行、`$third-party` 条件，以及简单的 `##` 隐藏和 `#@#` 例外规则。未支持的语法保留原文并跳过。两个版本共用已保存的订阅和自定义规则，更新失败时保持原有规则。青春版列出的推荐订阅要点“更新”才会下载。完整版可将 EasyList 重置为内置快照。
 
 仓库中的原生库覆盖 arm64、ARMv7、x86 和 x86-64，目标为 Android API 23。在 Windows 上重新构建时，请安装 Rust 及 `tools/build-adblock.ps1` 中列出的四个编译目标，再运行 `./tools/build-adblock.ps1 -Ndk <extracted-ndk-directory>`。本项目发布的构建使用 Rust 1.93.1 和 NDK r27d。Cargo 锁文件固定了引擎及其依赖版本。过滤规则快照、资源来源和第三方声明位于 `app/src/adblock/assets/adblock/`。
 
@@ -71,9 +73,7 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 - **拦截自动跳转**。网页显示后，只有手动点击才能跳转，包括在同一网站内跳转。
 - **拦截点击后的跨站跳转**。点击网页时只能在站内跳转。要打开某个站外链接，可长按或右键点击链接，从菜单中打开。
 
-默认构建中，Android 7 及以上的浏览器会暂缓识别期间由脚本发起的跨站跳转。如果当前页是小说，浏览器会拦截这次跳转和此后该页的自动跨站跳转。普通页面仍可跳转。这项保护不影响手动点击、站内跳转和 HTTP 重定向。
-
-**设置 → 跳转拦截**（打包广告过滤时为**设置 → 广告拦截**）中的两个“所有网站”开关默认关闭。关闭时，该项只对跳转拦截名单中的网站生效。开启后，该项改用独立的例外列表。可在网站的工具菜单选择**本站停用自动跳转拦截**或**本站停用跨站拦截**，也可在同一位置恢复。两项都开启时，工具菜单只显示这两个例外操作。可在设置中查看名单并移除网站。
+**设置 → 广告拦截**中的两个“所有网站”开关独立于广告过滤，默认关闭。关闭时，该项只对跳转拦截名单中的网站生效。开启后，该项改用独立的例外列表。可在网站的工具菜单选择**本站停用自动跳转拦截**或**本站停用跨站拦截**，也可在同一位置恢复。两项都开启时，工具菜单只显示这两个例外操作。可在设置中查看名单并移除网站。
 
 浏览器的功能设计参考了 Ninja、FOSS Browser 及其分支、Tuff Browser、Lightning 和 Yuzu 等轻量开源 WebView 浏览器。它们大多采用 GPL 或自定义许可证，本项目未复制其代码。
 

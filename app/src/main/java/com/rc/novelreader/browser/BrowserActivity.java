@@ -461,7 +461,7 @@ public class BrowserActivity extends Activity {
         refreshShelfMark();
         App.prefs().edit().putBoolean("browser_front", true).apply();
         AdBlocker.reload();
-        if (BuildConfig.ADBLOCK && App.prefs().getBoolean("adblock", true)) AdFilterLists.start();
+        if (App.prefs().getBoolean("adblock", true)) AdFilterLists.start();
         if (tabsCleared) closeAllTabs();
         for (Tab t : tabs) {
             t.applySettings();
@@ -2044,6 +2044,7 @@ public class BrowserActivity extends Activity {
         closeFind();
         if (urlBox.hasFocus()) blurUrl();
         final boolean page = cur.url.startsWith("http"), any = !cur.isHome() && cur.web != null;
+        final String host = cur.pageHost;
         final android.content.SharedPreferences p = App.prefs();
         List<Item> items = new ArrayList<>();
         items.add(new Item(R.drawable.ic_star, R.string.bookmarks, false, true, () -> LibraryActivity.open(this, 0)));
@@ -2088,20 +2089,17 @@ public class BrowserActivity extends Activity {
                 !"all".equals(imageMode), true, this::pickImageMode, R.string.image_mode));
         items.add(new Item(R.drawable.ic_text_size, R.string.text_size, p.getInt("text_zoom", 100) != 100, true, this::showTextSize));
 
+        items.add(new Item(R.drawable.ic_shield, R.string.adblock_site, page && AdBlocker.isOn(host), page, () -> {
+            AdBlocker.setSiteOff(host, !AdBlocker.isSiteOff(host));
+            App.toast(getString(AdBlocker.isSiteOff(host) ? R.string.adblock_site_off : R.string.adblock_site_on));
+            cur.reload();
+        }));
         final String pageUrl = cur.url;
-        if (BuildConfig.ADBLOCK) {
-            String host = cur.pageHost;
-            items.add(new Item(R.drawable.ic_shield, R.string.adblock_site, page && AdBlocker.isOn(host), page, () -> {
-                AdBlocker.setSiteOff(host, !AdBlocker.isSiteOff(host));
-                App.toast(getString(AdBlocker.isSiteOff(host) ? R.string.adblock_site_off : R.string.adblock_site_on));
-                cur.reload();
-            }));
-            items.add(new Item(R.drawable.ic_shield, R.string.pick_ad_element, false,
-                    page && cur.web != null, this::pickAdElement));
-            boolean marked = AdBlocker.isMarked(pageUrl);
-            items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page,
-                    marked, page, () -> AdPageDialog.show(this, pageUrl), R.string.mark_ad_page));
-        }
+        items.add(new Item(R.drawable.ic_shield, R.string.pick_ad_element, false,
+                page && cur.web != null, this::pickAdElement));
+        boolean marked = AdBlocker.isMarked(pageUrl);
+        items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page,
+                marked, page, () -> AdPageDialog.show(this, pageUrl), R.string.mark_ad_page));
         String site = page ? Urls.host(pageUrl) : "";
         boolean allClicks = StrictSites.CLICK.allSites(), allNavigation = StrictSites.NAVIGATION.allSites();
         if (!allClicks || !allNavigation) items.add(strictTool(StrictSites.BLACKLIST, site, R.drawable.ic_strict_click,
@@ -2743,7 +2741,7 @@ public class BrowserActivity extends Activity {
     }
 
     void pickAdElement() {
-        if (!BuildConfig.ADBLOCK || cur == null || cur.web == null || !AdBlocker.http(cur.url)) return;
+        if (cur == null || cur.web == null || !AdBlocker.http(cur.url)) return;
         int disabled = !cur.web.getSettings().getJavaScriptEnabled() ? R.string.javascript
                 : !App.prefs().getBoolean("adblock", true) ? R.string.pref_adblock
                 : AdBlocker.isSiteOff(Urls.host(cur.url)) ? R.string.adblock_site : 0;

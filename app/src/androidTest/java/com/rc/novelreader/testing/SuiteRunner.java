@@ -49,6 +49,7 @@ public class SuiteRunner extends Instrumentation {
             "com.rc.novelreader.reader.LayoutTest",
             "com.rc.novelreader.reader.ReaderScreenTest",
             "com.rc.novelreader.reader.HideSelectionTest",
+            "com.rc.novelreader.browser.FilterListTest",
             "com.rc.novelreader.browser.BrowserScreenTest",
             "com.rc.novelreader.browser.StrictClickTest",
             "com.rc.novelreader.browser.BrowserToolsTest",
@@ -89,8 +90,6 @@ public class SuiteRunner extends Instrumentation {
                 List<Class<?>> classes = new ArrayList<>();
                 String only = args.getString("class");
                 for (String n : only == null ? ALL : only.split(",")) classes.add(Class.forName(n.trim()));
-                if (only == null && BuildConfig.ADBLOCK)
-                    classes.add(Class.forName("com.rc.novelreader.browser.FilterListTest"));
                 if (only == null && BuildConfig.CHINESE_OCR)
                     classes.add(Class.forName("com.rc.novelreader.data.ChineseGlyphTest"));
                 if (only == null && BuildConfig.OFFLINE_TRANSLATE)

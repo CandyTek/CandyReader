@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application'
 }
 
-def adblock = providers.gradleProperty('adblock').map { it.toBoolean() }.getOrElse(true)
+def adblock = providers.gradleProperty('adblock').map { it.toBoolean() }.getOrElse(false)
 def chineseOcr = providers.gradleProperty('chineseOcr').map { it.toBoolean() }.getOrElse(false)
 def offlineOcr = providers.gradleProperty('offlineOcr').map { it.toBoolean() }.getOrElse(false) && !chineseOcr
 def ncnnSource = providers.gradleProperty('ncnnSourceDir')
@@ -73,8 +73,12 @@ android {
     }
     sourceSets {
         if (adblock) {
+            main.java.srcDir('src/adblock/java')
             main.assets.srcDir('src/adblock/assets')
             main.jniLibs.srcDir('src/adblock/jniLibs')
+        } else {
+            main.java.srcDir('src/adblockLite/java')
+            test.java.srcDir('src/adblockLiteTest/java')
         }
         if (offlineTranslate) {
             main.assets.srcDir('src/offlineTranslate/assets')
