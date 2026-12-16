@@ -66,6 +66,10 @@ pages on arbitrary sites, strips ads, and reads them in a native reader with a b
 
 ## 3. Build, test, install
 
+Clone with `--recurse-submodules`. If `github-rc-updater-android/updater/build.gradle` is absent,
+run `git submodule update --init --recursive` in the root before building. Keep local edits in the
+submodule intact. See `docs/UPDATING.md` for the two-repository workflow.
+
 Environment already set in the shell: `JAVA_HOME` = Android Studio JBR (JDK 21), `GRADLE_USER_HOME` =
 `I:\android\.gradle`, SDK at `I:\AndroidSdk` (`local.properties`). Gradle 8.9 wrapper (Tencent mirror),
 AGP 8.7.3, Maven through Aliyun mirrors.
@@ -231,7 +235,8 @@ util/Urls.java           resolve, normalize, host, registrable, sameSite, chapte
 util/Texts.java          chapter-title patterns (STRONG/WEAK), Chinese numerals, wlen (CJK = 2)
 util/BookParser.java     pure Java: text file -> chapters, EPUB (zip + jsoup) -> chapters
 util/Hanzi.java          pure Java: simplified/traditional conversion from assets/hanzi.txt
-:updater                 Android library in updater/. GitHub releases, APK selection, UI, download and install.
+:updater                 Android library in github-rc-updater-android/updater/ (Git submodule).
+                         GitHub releases, APK selection, UI, download and install.
                          Versions.newer also compares userscript header versions.
 util/QrDecoder.java      pure Java around ZXing: a camera frame or a picture -> the text of the square code in it
 
@@ -759,6 +764,10 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
 
 ### App update
 
+- Edit the library in `github-rc-updater-android/updater/`. Read the submodule's `AGENTS.md` first.
+  Its root is also a standalone Android project with a sample app. The host compiles the source
+  directly. When asked to publish changes, push the library commit before recording its gitlink
+  in Candy Reader. Keep Candy Reader releases and the sample's releases in their own repositories.
 - `:updater` is independent of the application. Keep the interface in `Updater`, with configuration and
   the browser callback in `App.onCreate`. Only the update module talks to the project release endpoints.
   Its three optional switches default to off. Automatic checks respect skips. Manual checks ignore skips.
@@ -769,7 +778,7 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
 - `UpdateService` starts only after a user request. Keep partial files in private cache keyed by digest.
   Verify size and SHA-256, application ID, signature, release/debug status, version and identity before
   `PackageInstaller`. The same version code can be reused across editions of the same release. Increment it
-  for every subsequent release, including previews. See `updater/README.md` for the publishing checklist.
+  for every subsequent release, including previews. See `docs/UPDATING.md` for the publishing checklist.
 
 ### Data
 

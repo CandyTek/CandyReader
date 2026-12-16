@@ -1,5 +1,0 @@
-<resources>
-    <style name="UpdateWindow" parent="@android:style/Theme.Material.Dialog.NoActionBar">
-        <item name="android:windowNoTitle">true</item>
-    </style>
-</resources>

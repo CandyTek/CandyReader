@@ -16,6 +16,8 @@
 
 ## 构建、安装与测试
 
+首次克隆请用 `git clone --recurse-submodules https://github.com/CandyTek/CandyReader.git`。已有工作区在拉取新版后执行 `git submodule update --init --recursive`，取得本项目锁定的 [RC Updater](https://github.com/CandyTek/github-rc-updater-android) 源码。GitHub 的源码 ZIP 不包含子模块内容。
+
 ```
 gradlew.bat :app:assembleDebug            # app/build/outputs/apk/debug/NovelSniffer-debug.apk
 gradlew.bat :app:testDebugUnitTest        # 在 JVM 上测试小说识别引擎，无需连接设备
@@ -23,7 +25,9 @@ gradlew.bat :updater:testDebugUnitTest    # 测试选包、更新渠道、限流
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
-**应用发布**使用 [独立更新库和发版清单](updater/README.md)。运行 `tools/build-update-apks.ps1 -Version 1.0.1 -VersionCode 2` 可一次构建青春版、ARM64 广告增强版和 ARM64 全功能版。分别用同一正式密钥签名后，再生成备用清单并上传到同一个 GitHub Release。
+**更新库联调**可直接修改 `github-rc-updater-android/updater/`。Android Studio 将它作为 `:updater` 模块编译，改动会在下次构建糖果阅读时生效。单独打开 `github-rc-updater-android/` 可运行示例。详见[联调和更新子模块](docs/UPDATING.md)。
+
+**应用发布**使用[糖果阅读发版清单](docs/UPDATING.md)。运行 `tools/build-update-apks.ps1 -Version 1.0.1 -VersionCode 2` 可一次构建青春版、ARM64 广告增强版和 ARM64 全功能版。分别用同一正式密钥签名后，再生成备用清单并上传到同一个 GitHub Release。
 
 **浏览器广告拦截**默认使用青春版（`adblock=false`），包含 Java 过滤器、小型离线域名表和元素隐藏工具。运行 `gradlew.bat -Padblock=true :app:assembleDebug` 或 `gradlew.bat -Padblock=true :app:assembleRelease` 可打包广告增强版，加入原生引擎、EasyList 快照和替代资源。各版本都能在**设置 → 广告拦截**中关闭过滤，也可以从工具菜单仅对当前网站关闭。
 

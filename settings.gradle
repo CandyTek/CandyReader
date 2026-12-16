@@ -26,4 +26,9 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "OnlineNovelReader"
+def updaterDir = file('github-rc-updater-android/updater')
+if (!new File(updaterDir, 'build.gradle').isFile()) {
+    throw new GradleException('Missing RC Updater. Run git submodule update --init --recursive in the CandyReader checkout.')
+}
 include ':app', ':updater'
+project(':updater').projectDir = updaterDir

@@ -1,6 +1,34 @@
-# 糖果阅读更新库
+# 糖果阅读更新库联调与应用发布
 
-`:updater` 是纯 Java Android Library，最低 API 23。它使用系统控件、前台服务和 `PackageInstaller`。运行时不需要外部依赖。用 `gradlew.bat :updater:assembleRelease` 可单独生成 AAR。
+## 联调和更新子模块
+
+[RC Updater](https://github.com/CandyTek/github-rc-updater-android) 是独立的 Java Android Library，最低 API 23。糖果阅读将仓库锁定到一个 Git 提交，`settings.gradle` 直接把 `github-rc-updater-android/updater/` 映射为 `:updater`。构建时不下载源码，也不需要手动复制 AAR。糖果阅读继续从 `CandyTek/CandyReader` 检查更新。
+
+在糖果阅读根目录运行下列命令。已有未提交的子模块改动时，先在子模块内保存好改动。
+
+```sh
+git submodule update --init --recursive
+git -C github-rc-updater-android status -sb
+```
+
+只需调试时，在 Android Studio 同时编辑 `:app` 和 `:updater`，重新运行糖果阅读即可。也可以将 `github-rc-updater-android/` 作为独立工程打开，配置 SDK 后运行 `:sample`。示例应用使用自己的包名、签名、更新源。
+
+准备修改并提交更新库时，先看上面的分支状态。新克隆的子模块通常处于分离头指针状态。要基于锁定版本开发，可在子模块中用 `git switch -c <分支名>` 创建分支。要沿用主线时，在子模块中用 `git switch main` 和 `git pull --ff-only`。在糖果阅读根目录测试。
+
+```powershell
+.\gradlew.bat :updater:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
+```
+
+先在子模块提交并推送确认过的库改动。若只需升级到已发布的版本，用 `git -C github-rc-updater-android fetch --tags` 后执行 `git -C github-rc-updater-android switch --detach v1.0.1`，将标签换成目标版本。测试通过后在糖果阅读仓库记录指针。
+
+```sh
+git diff --submodule=log -- github-rc-updater-android
+git add github-rc-updater-android
+git commit -m "Update RC Updater" -- github-rc-updater-android
+git push
+```
+
+更新库自己的发布流程见[独立项目说明](https://github.com/CandyTek/github-rc-updater-android#readme)。下文只用于糖果阅读发版。
 
 ## 发版清单
 

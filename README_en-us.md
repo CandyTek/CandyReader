@@ -17,6 +17,10 @@ them into a native reading experience with a bookshelf and whole-book caching.
 
 ## Build, install, test
 
+Clone with `git clone --recurse-submodules https://github.com/CandyTek/CandyReader.git`. In an existing
+checkout, run `git submodule update --init --recursive` after pulling to get the pinned
+[RC Updater](https://github.com/CandyTek/github-rc-updater-android) source. GitHub source ZIPs omit submodules.
+
 ```
 gradlew.bat :app:assembleDebug            # app/build/outputs/apk/debug/NovelSniffer-debug.apk
 gradlew.bat :app:testDebugUnitTest        # sniffing-engine tests (run on the JVM, no device needed)
@@ -24,7 +28,12 @@ gradlew.bat :updater:testDebugUnitTest    # APK selection, channels, rate limits
 adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 ```
 
-**Publishing** uses the [standalone updater and release checklist](updater/README.md). Run `tools/build-update-apks.ps1 -Version 1.0.1 -VersionCode 2` to build Lite, ARM64 advanced ad blocking and ARM64 Full. Sign the three APKs with the same existing release key before generating the optional backup index and attaching them to one GitHub release.
+**Developing the updater** is possible directly in `github-rc-updater-android/updater/`. Android Studio
+builds it as `:updater` so edits take effect on the next Candy Reader build. Open
+`github-rc-updater-android/` separately to run the sample. Push library changes first, then commit the
+updated submodule pointer in Candy Reader.
+
+**Publishing** uses the [Candy Reader release checklist](docs/UPDATING.md). Run `tools/build-update-apks.ps1 -Version 1.0.1 -VersionCode 2` to build Lite, ARM64 advanced ad blocking and ARM64 Full. Sign the three APKs with the same existing release key before generating the optional backup index and attaching them to one GitHub release.
 
 **Browser ad blocking** defaults to Lite (`adblock=false` in `gradle.properties`). It includes a Java filter,
 a small offline host list and element hiding. Run `gradlew.bat -Padblock=true :app:assembleDebug` or
