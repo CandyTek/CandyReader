@@ -904,7 +904,7 @@
     <string name="strict_click_summary">点击时只允许站内跳转。仍可长按或右键点击站外链接&#xFF0C;从菜单中打开。</string>
     <string name="mute_ad_toasts">关闭广告拦截吐司</string>
     <string name="frequent_page_colors">更频繁地跟随网页颜色</string>
-    <string name="web_blank_turn">轻点网页空白处翻页</string>
+    <string name="web_blank_turn">轻点网页上下区域翻页</string>
     <string name="web_blank_halves">上下分区&#xFF08;各 1/2&#xFF09;</string>
     <string name="web_blank_thirds">上下各 1/3 分区</string>
     <string name="web_blank_quarters">上下各 1/4 分区</string>

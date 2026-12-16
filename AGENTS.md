@@ -360,11 +360,12 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   `starUrl`/`starOn`; set `starUrl = null` after changing bookmarks, `homeDirty = true` to rebuild the start page.
 - `AdPageRules` keeps existing exact addresses and distinguishes host with effective port, host on all ports,
   and regular expressions. Navigation and subresource checks share an immutable compiled snapshot.
-- `WebPaging` uses the visible page height for volume keys, floating controls and blank-area taps.
+- `WebPaging` uses the visible page height for volume keys, floating controls and taps in the top and bottom zones.
   `web_blank_turn` stores a string. 0 disables taps and 2, 3 or 4 sets the fraction at each edge.
   Migrate the old boolean before inflating settings. A previous true value selects quarters.
   The optional `web_float_down_only` hides the upper button and its spacing together.
-  Blank-area detection runs in the displayed document. `WebSpeech` uses the same text extraction as
+  The displayed document handles taps on plain text and whitespace alike. Leave interactive elements,
+  selected text and canceled clicks alone. `WebSpeech` uses the same text extraction as
   `ReadingView` for whole pages. Selection speech reads only the selected text. Its foreground toolbar
   navigates paragraphs, while sentence-sized utterances keep pause/resume useful without word timing.
   The page uses DOM ranges for following and CSS highlights on supporting WebViews. Both the marks and the
@@ -454,7 +455,10 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   and inset the header and text. The font catalogue uses local labels and official links in
   `res/values/font_links.xml`. Keep personal-use downloads separate from open-source fonts and show their
   terms before opening the selected site. No bundled catalogue fonts or automatic requests. User imports
-  are included in backups.
+  are included in backups. The browser and reader share `SystemFontPicker` but keep separate choices.
+  In `r_font`, a system file is stored as `system/<name>`. Local imports retain their absolute paths.
+  Only imported rows allow long-press deletion. The reader can use system collections on API 26+
+  and prefers the matching language and script on API 29+ when font metadata is available.
 - Forward turns and scrolling report passed text through `PageView.Host.onRead`. Keep jumps and reflows out
   of that count. `reader_auto_shelf` defaults to 21000 characters, with 0 disabling automatic additions.
   Unshelved book counts survive sessions and are cleared on shelving or deletion.
@@ -889,8 +893,10 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
   passage loop, highlight, pause and chapter hand-over were exercised through the online voice against a
   server that answers every request with a beep. The system-voice smoke test checks closing the reader during speech.
   The Android 13 browser imported TTF and OTF files from the system picker. Local pages displayed both,
-  as well as a system font found by name and a typed 123% text size. The reader's font and background
-  pickers remain untested on a device. The screen-off timer was checked only by reading the code.
+  as well as a system font found by name and a typed 123% text size. The reader selected a system CJK
+  collection and kept its font and character offset after reopening a local TXT. Importing files through
+  the reader's font and background pickers remains untested on a device. The screen-off timer was
+  checked only by reading the code.
 - The AI assistant has never made a real request (no key at hand): only its settings dialog was opened.
   WebDAV upload/download, EPUB import on a device (unit test only), the word-list review cards, the night
   schedule, shake, double tap and the brightness edge are untested on a device.

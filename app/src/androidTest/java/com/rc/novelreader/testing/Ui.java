@@ -3,8 +3,10 @@ package com.rc.novelreader.testing;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.os.Bundle;
 import android.os.SystemClock;
 import android.preference.PreferenceScreen;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ListAdapter;
 
 import com.rc.novelreader.settings.SettingsActivity;
@@ -54,6 +56,28 @@ public final class Ui {
 
     public static void main(Runnable r) {
         SuiteRunner.I.runOnMainSync(r);
+    }
+
+    private static AccessibilityNodeInfo editor(AccessibilityNodeInfo node) {
+        if (node == null || node.isEditable()) return node;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo found = editor(node.getChild(i));
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    /** Replace the text of the editor in the active dialog. */
+    public static void type(String value) {
+        long end = SystemClock.uptimeMillis() + 4000;
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+        do {
+            AccessibilityNodeInfo input = editor(SuiteRunner.I.getUiAutomation().getRootInActiveWindow());
+            if (input != null && input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return;
+            sleep(100);
+        } while (SystemClock.uptimeMillis() < end);
+        throw new AssertionError("Missing editor");
     }
 
     public static void tapText(String label) throws Exception {

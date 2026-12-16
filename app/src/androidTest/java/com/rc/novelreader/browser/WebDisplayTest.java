@@ -7,10 +7,8 @@ import android.app.Instrumentation;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.net.Uri;
-import android.os.Bundle;
 import android.os.SystemClock;
 import android.preference.ListPreference;
-import android.view.accessibility.AccessibilityNodeInfo;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
@@ -51,27 +49,6 @@ public class WebDisplayTest {
         return result.poll(3, TimeUnit.SECONDS);
     }
 
-    private static AccessibilityNodeInfo editor(AccessibilityNodeInfo node) {
-        if (node == null || node.isEditable()) return node;
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo found = editor(node.getChild(i));
-            if (found != null) return found;
-        }
-        return null;
-    }
-
-    private static void type(String value) {
-        long end = SystemClock.uptimeMillis() + 4000;
-        Bundle args = new Bundle();
-        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
-        do {
-            AccessibilityNodeInfo input = editor(SuiteRunner.I.getUiAutomation().getRootInActiveWindow());
-            if (input != null && input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return;
-            Ui.sleep(100);
-        } while (SystemClock.uptimeMillis() < end);
-        fail("Missing editor");
-    }
-
     private static void click(SettingsActivity.Prefs prefs, String key) {
         Ui.main(() -> prefs.onPreferenceTreeClick(prefs.getPreferenceScreen(), prefs.findPreference(key)));
     }
@@ -87,10 +64,10 @@ public class WebDisplayTest {
                 assertEquals(settings.getString(R.string.web_font_percent, 115),
                         Ui.get(() -> prefs.findPreference("text_zoom").getSummary()));
                 click(prefs, "text_zoom");
-                type("201");
+                Ui.type("201");
                 Ui.tapText(settings.getString(R.string.ok));
                 assertEquals(115, WebTextSize.percent());
-                type("123");
+                Ui.type("123");
                 Ui.tapText(settings.getString(R.string.ok));
                 assertTrue(Ui.waitFor(3000, () -> WebTextSize.percent() == 123 &&
                         settings.getString(R.string.web_font_percent, 123).equals(prefs.findPreference("text_zoom").getSummary())));
@@ -99,7 +76,7 @@ public class WebDisplayTest {
             }
             assertEquals(123, (int) Ui.get(() -> tab.web.getSettings().getTextZoom()));
             Ui.main(() -> WebTextSize.show(browser, zoom -> tab.web.getSettings().setTextZoom(zoom)));
-            type("151");
+            Ui.type("151");
             assertTrue(Ui.waitFor(3000, () -> tab.web.getSettings().getTextZoom() == 151));
             Ui.tapText(browser.getString(R.string.cancel));
             assertTrue(Ui.waitFor(3000, () -> tab.web.getSettings().getTextZoom() == 123));
@@ -112,9 +89,9 @@ public class WebDisplayTest {
     }
 
     @Test public void systemFamilyAndDeviceFileCanChangeOnTheOpenPage() throws Exception {
-        assertNull(FontFiles.system("../etc/fonts.xml"));
-        assertNull(FontFiles.system("/system/fonts/Roboto-Regular.ttf"));
-        assertNull(FontFiles.system("not-a-font.xml"));
+        assertNull(FontFiles.system("../etc/fonts.xml", false));
+        assertNull(FontFiles.system("/system/fonts/Roboto-Regular.ttf", false));
+        assertNull(FontFiles.system("not-a-font.xml", false));
         int imports = FontFiles.list().length;
         try (MiniSite site = new MiniSite()) {
             open(site);
@@ -129,18 +106,18 @@ public class WebDisplayTest {
                 Ui.finish(settings);
             }
             assertEquals("\"monospace\"", js("getComputedStyle(document.body).fontFamily"));
-            String[] names = FontFiles.systemNames();
+            String[] names = FontFiles.systemNames(false);
             if (names.length > 0) {
-                String name = FontFiles.system("Roboto-Regular.ttf") != null ? "Roboto-Regular.ttf" : names[0];
+                String name = FontFiles.system("Roboto-Regular.ttf", false) != null ? "Roboto-Regular.ttf" : names[0];
                 settings = Ui.launch(SettingsActivity.class);
                 try {
                     SettingsActivity.Prefs prefs = Ui.openSettingsPage(settings, "content_settings");
                     click(prefs, "web_font");
                     Ui.tapText(settings.getString(R.string.web_font_more));
                     // Leave out the suffix so the full label matches the result row alone.
-                    type(name.substring(0, name.lastIndexOf('.')).toLowerCase(java.util.Locale.ROOT));
+                    Ui.type(name.substring(0, name.lastIndexOf('.')).toLowerCase(java.util.Locale.ROOT));
                     Ui.tapText(name);
-                    assertTrue(Ui.waitFor(3000, () -> (WebFont.SYSTEM_FILE + name).equals(App.prefs().getString("web_font", ""))));
+                    assertTrue(Ui.waitFor(3000, () -> (FontFiles.SYSTEM_FILE + name).equals(App.prefs().getString("web_font", ""))));
                 } finally {
                     Ui.finish(settings);
                 }
@@ -206,6 +183,33 @@ public class WebDisplayTest {
                 tab.applySettings();
             });
             assertEquals("\"undefined\"", js("typeof window.__novelBlankTap"));
+            assertEquals(1, site.hits("/links/"));
+        }
+    }
+
+    @Test public void tapZonesTurnOnBodyTextButRespectLinksAndSelection() throws Exception {
+        App.prefs().edit().putString("web_blank_turn", "4").apply();
+        try (MiniSite site = new MiniSite()) {
+            open(site);
+            // Center each line so the taps land on glyphs, not on paragraph padding.
+            js("document.body.style='margin:0;text-align:center;font:32px/10vh sans-serif';"
+                    + "document.body.innerHTML='<p style=\"margin:0\"><span>窗外的雨停了。</span></p>'.repeat(40)");
+            int step = Ui.get(() -> Math.round(tab.web.getHeight() * WebPaging.percent() / 100f));
+            BrowserScreenTest.tapLink(tab, .85f);
+            assertTrue("down on text", Ui.waitFor(3000, () -> Math.abs(tab.web.getScrollY() - step) < 6));
+            BrowserScreenTest.tapLink(tab, .15f);
+            assertTrue("up on text", Ui.waitFor(3000, () -> tab.web.getScrollY() < 6));
+
+            js("document.body.children[8].innerHTML='<a style=\"display:inline\" href=\"#next\"><span>下一章</span></a>'");
+            BrowserScreenTest.tapLink(tab, .85f);
+            assertTrue("follow link", Ui.waitFor(3000, () -> tab.web.getUrl().endsWith("#next")));
+            assertEquals(0, (int) Ui.get(() -> tab.web.getScrollY()));
+
+            js("document.body.children[9].addEventListener('click',e=>getSelection().selectAllChildren(e.target))");
+            BrowserScreenTest.tapLink(tab, .95f);
+            Ui.sleep(450);
+            assertEquals("\"窗外的雨停了。\"", js("getSelection().toString().trim()"));
+            assertEquals(0, (int) Ui.get(() -> tab.web.getScrollY()));
             assertEquals(1, site.hits("/links/"));
         }
     }

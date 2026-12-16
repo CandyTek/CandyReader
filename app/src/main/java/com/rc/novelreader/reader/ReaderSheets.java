@@ -4,6 +4,7 @@ import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -30,6 +31,7 @@ import com.rc.novelreader.data.FontFiles;
 import com.rc.novelreader.data.Library;
 
 import com.rc.novelreader.data.ReadingPlaces;
+import com.rc.novelreader.settings.SystemFontPicker;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -645,7 +647,10 @@ final class ReaderSheets {
 
     // ------------------------------------------------------------------ fonts
 
+    private int fontRequest;
+
     void fonts() {
+        int request = ++fontRequest;
         final List<String> keys = new ArrayList<>(), names = new ArrayList<>();
         keys.add("");
         names.add(a.getString(R.string.rd_font_system));
@@ -653,21 +658,30 @@ final class ReaderSheets {
         names.add(a.getString(R.string.rd_font_serif));
         keys.add("mono");
         names.add(a.getString(R.string.rd_font_mono));
+        keys.add("cursive");
+        names.add(a.getString(R.string.web_font_cursive));
+        SystemFontPicker.addChoices(keys, names, ReaderPrefs.font, true);
+        int firstImport = keys.size();
         for (File f : FontFiles.list()) {
             keys.add(f.getPath());
             names.add(f.getName().replaceAll("\\.[A-Za-z0-9]{2,5}$", ""));
         }
         final AlertDialog d = dlg(R.string.font)
                 .setSingleChoiceItems(names.toArray(new String[0]), Math.max(0, keys.indexOf(ReaderPrefs.font)), (x, w) -> {
-                    ReaderPrefs.font = keys.get(w);
-                    a.changed();
                     x.dismiss();
+                    String key = keys.get(w);
+                    if (key == null || key.startsWith(FontFiles.SYSTEM_FILE)) {
+                        SystemFontPicker.show(a, ReaderPrefs.font, true, chosen -> loadSystemFont(chosen, request));
+                    } else {
+                        ReaderPrefs.font = key;
+                        a.changed();
+                    }
                 })
                 .setNeutralButton(R.string.rd_font_import, (x, w) -> a.pick(ReaderActivity.REQ_FONT))
                 .setPositiveButton(R.string.rd_font_download, (x, w) -> new FontSources().show())
                 .setNegativeButton(R.string.cancel, null).create();
         d.getListView().setOnItemLongClickListener((p, v, pos, id) -> {
-            if (pos < 3) return false;
+            if (pos < firstImport) return false;
             File font = new File(keys.get(pos));
             if (!font.delete()) return true;
             if (font.getName().equals(App.prefs().getString("web_font", "")))
@@ -681,7 +695,22 @@ final class ReaderSheets {
             return true;
         });
         d.show();
-        if (keys.size() > 3) App.toast(a.getString(R.string.rd_hold_to_delete));
+        if (keys.size() > firstImport) App.toast(a.getString(R.string.rd_hold_to_delete));
+    }
+
+    private void loadSystemFont(String key, int request) {
+        App.IO.execute(() -> {
+            Typeface loaded = FontFiles.readerSystemTypeface(key);
+            App.MAIN.post(() -> {
+                if (a.isDestroyed() || a.isFinishing() || request != fontRequest) return;
+                if (loaded == null) {
+                    App.toast(a.getString(R.string.rd_font_bad));
+                    return;
+                }
+                ReaderPrefs.selectSystemFont(key, loaded);
+                a.changed();
+            });
+        });
     }
 
     private final class FontSources {

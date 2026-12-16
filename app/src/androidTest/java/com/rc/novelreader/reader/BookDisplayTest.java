@@ -3,7 +3,10 @@ package com.rc.novelreader.reader;
 import static org.junit.Assert.*;
 
 import android.app.UiAutomation;
+import android.content.Intent;
 import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.net.Uri;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.GridView;
 
@@ -11,7 +14,9 @@ import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
+import com.rc.novelreader.data.FontFiles;
 import com.rc.novelreader.data.Library;
+import com.rc.novelreader.data.LocalBooks;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.settings.SettingsActivity;
 import com.rc.novelreader.shelf.ShelfActivity;
@@ -21,6 +26,10 @@ import com.rc.novelreader.testing.Ui;
 
 import org.junit.After;
 import org.junit.Test;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
 
 /** Cross-screen checks for native sheets, reader appearance and bundled notices. */
 public class BookDisplayTest {
@@ -106,6 +115,78 @@ public class BookDisplayTest {
             } finally {
                 Ui.finish(shelf);
             }
+        }
+    }
+
+    @Test public void systemFontInReaderSurvivesReopeningAndKeepsTheCharacter() throws Exception {
+        String[] system = FontFiles.systemNames(true);
+        assertTrue(system.length > 0);
+        String name = system[0];
+        for (String file : system) {
+            if (file.endsWith(".ttc")) {
+                name = file;
+                assertNull(FontFiles.system(file, false));
+                break;
+            }
+        }
+        String key = FontFiles.SYSTEM_FILE + name;
+        String previous = App.prefs().getString("r_font", "");
+        String web = App.prefs().getString("web_font", "");
+        int imports = FontFiles.list().length;
+        File text = new File(App.I.getCacheDir(), "font-test.txt");
+        try {
+            try (FileOutputStream out = new FileOutputStream(text)) {
+                for (int i = 0; i < 100; i++) out.write((MiniSite.paragraph(i) + "\n\n").getBytes(StandardCharsets.UTF_8));
+            }
+            long id = LocalBooks.importFile(App.I, Uri.fromFile(text));
+            Library.saveProgress(id, 0, 2307);
+            App.prefs().edit().putString("r_font", "").apply();
+            Intent open = new Intent(App.I, ReaderActivity.class).putExtra("book", id);
+            ReaderActivity first = Ui.launch(open);
+            try {
+                assertTrue(Ui.waitFor(10000, () -> first.page.chapterPageCount() > 0));
+                ChapterLayout original = Ui.get(first.page::currentLayout);
+                Ui.main(() -> {
+                    first.onCenterTap();
+                    first.findViewById(R.id.btnDisplay).callOnClick();
+                    first.findViewById(R.id.optFont).callOnClick();
+                });
+                Ui.tapText(first.getString(R.string.web_font_more));
+                Ui.type(name.substring(0, name.lastIndexOf('.')).toLowerCase(java.util.Locale.ROOT));
+                Ui.tapText(name);
+                assertTrue(Ui.waitFor(5000, () -> key.equals(ReaderPrefs.font)));
+                assertNotSame(original, Ui.get(first.page::currentLayout));
+                assertNotSame(Typeface.DEFAULT, Ui.get(ReaderPrefs::typeface));
+                assertEquals(2307, (int) Ui.get(first.page::currentOffset));
+                assertEquals(key, App.prefs().getString("r_font", ""));
+            } finally {
+                Ui.finish(first);
+            }
+            // Evict the selected face so the second open must resolve the saved key.
+            Ui.main(() -> {
+                ReaderPrefs.font = "";
+                ReaderPrefs.typeface();
+            });
+            ReaderActivity second = Ui.launch(open);
+            try {
+                assertTrue(Ui.waitFor(10000, () -> second.page.chapterPageCount() > 0));
+                assertEquals(key, Ui.get(() -> ReaderPrefs.font));
+                assertNotSame(Typeface.DEFAULT, Ui.get(ReaderPrefs::typeface));
+                assertEquals(2307, (int) Ui.get(second.page::currentOffset));
+                Ui.main(() -> second.findViewById(R.id.optFont).callOnClick());
+                windowWith(name);
+                Ui.tapText(second.getString(R.string.rd_font_system));
+                assertTrue(Ui.waitFor(3000, () -> ReaderPrefs.typeface() == Typeface.DEFAULT));
+                assertEquals(2307, (int) Ui.get(second.page::currentOffset));
+                assertEquals(web, App.prefs().getString("web_font", ""));
+                assertEquals(imports, FontFiles.list().length);
+            } finally {
+                Ui.finish(second);
+            }
+        } finally {
+            text.delete();
+            App.prefs().edit().putString("r_font", previous).apply();
+            Ui.main(ReaderPrefs::load);
         }
     }
 

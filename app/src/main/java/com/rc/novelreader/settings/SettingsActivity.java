@@ -12,12 +12,8 @@ import android.preference.SwitchPreference;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.MenuItem;
-import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.SearchView;
-import android.widget.TextView;
 
 import com.rc.novelreader.App;
 import com.rc.updater.Updater;
@@ -40,7 +36,6 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 @SuppressWarnings("deprecation")
@@ -290,14 +285,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 keys.add(family.key);
                 labels.add(getString(family.label));
             }
-            boolean system = current.startsWith(WebFont.SYSTEM_FILE)
-                    && FontFiles.system(current.substring(WebFont.SYSTEM_FILE.length())) != null;
-            keys.add(null);
-            labels.add(getString(R.string.web_font_more));
-            if (system) {
-                keys.add(current);
-                labels.add(WebFont.label(current));
-            }
+            SystemFontPicker.addChoices(keys, labels, current, false);
             for (File file : FontFiles.list()) {
                 keys.add(file.getName());
                 labels.add(file.getName());
@@ -306,69 +294,12 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                     .setSingleChoiceItems(labels.toArray(new String[0]), Math.max(0, keys.indexOf(current)), (dialog, which) -> {
                         dialog.dismiss();
                         String key = keys.get(which);
-                        if (key == null || key.startsWith(WebFont.SYSTEM_FILE)) systemFonts(current);
+                        if (key == null || key.startsWith(FontFiles.SYSTEM_FILE))
+                            SystemFontPicker.show(getActivity(), current, false, this::selectFont);
                         else selectFont(key);
                     })
                     .setNeutralButton(R.string.rd_font_import, (dialog, which) -> pickFont())
                     .setNegativeButton(R.string.cancel, null).show();
-        }
-
-        private void systemFonts(String current) {
-            App.IO.execute(() -> {
-                String[] names = FontFiles.systemNames();
-                App.MAIN.post(() -> {
-                    if (!isResumed()) return;
-                    if (names.length == 0) App.toast(getString(R.string.web_font_none));
-                    else showSystemFonts(names, current);
-                });
-            });
-        }
-
-        private void showSystemFonts(String[] names, String current) {
-            SearchView search = new SearchView(getActivity());
-            search.setIconifiedByDefault(false);
-            search.setQueryHint(getString(R.string.web_font_search));
-            LinearLayout heading = new LinearLayout(getActivity());
-            heading.setOrientation(LinearLayout.VERTICAL);
-            heading.addView(search);
-            TextView empty = new TextView(getActivity());
-            empty.setText(R.string.js_no_match);
-            empty.setPadding(App.dp(20), App.dp(12), App.dp(20), App.dp(12));
-            heading.addView(empty);
-            ArrayAdapter<String> rows = new ArrayAdapter<>(getActivity(),
-                    android.R.layout.simple_list_item_single_choice, new ArrayList<>());
-            AlertDialog dialog = new AlertDialog.Builder(getActivity()).setCustomTitle(heading)
-                    .setSingleChoiceItems(rows, -1, (d, i) -> {
-                        selectFont(WebFont.SYSTEM_FILE + rows.getItem(i));
-                        d.dismiss();
-                    })
-                    .setNegativeButton(R.string.cancel, null).create();
-            SearchView.OnQueryTextListener filter = new SearchView.OnQueryTextListener() {
-                @Override public boolean onQueryTextChange(String text) {
-                    String query = text.trim().toLowerCase(Locale.ROOT);
-                    rows.setNotifyOnChange(false);
-                    rows.clear();
-                    dialog.getListView().clearChoices();
-                    int chosen = -1;
-                    for (String name : names) {
-                        if (!name.toLowerCase(Locale.ROOT).contains(query)) continue;
-                        if ((WebFont.SYSTEM_FILE + name).equals(current)) chosen = rows.getCount();
-                        rows.add(name);
-                    }
-                    rows.notifyDataSetChanged();
-                    if (chosen >= 0) dialog.getListView().setItemChecked(chosen, true);
-                    dialog.getListView().setSelection(Math.max(0, chosen));
-                    return true;
-                }
-                @Override public boolean onQueryTextSubmit(String text) { return true; }
-            };
-            dialog.show();
-            // AlertDialog looks for input fields in the content, skipping the custom title.
-            dialog.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
-            dialog.getListView().setEmptyView(empty);
-            search.clearFocus();
-            search.setOnQueryTextListener(filter);
-            filter.onQueryTextChange("");
         }
 
         private void pickFont() {

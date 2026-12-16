@@ -117,8 +117,7 @@ public final class WebPaging {
         return true;
     }
 
-    // Observe ordinary single clicks after page handlers. Caret rectangles distinguish text from
-    // the blank padding in the same paragraph, even when a text line wraps.
+    // Treat plain text and the gaps between lines alike. Let page handlers and controls take priority.
     static void configureTaps(WebView web, int divisor) {
         // The caller keeps the installed state until scripting is available again.
         String remove = "if(window.__novelBlankTap)window.removeEventListener('click',window.__novelBlankTap);";
@@ -129,11 +128,6 @@ public final class WebPaging {
                 + "||getComputedStyle(el).cursor==='pointer'||!getSelection().isCollapsed)return;"
                 + "var v=window.visualViewport,h=v?v.height:innerHeight,y=e.clientY-(v?v.offsetTop:0);"
                 + "var zone=h/" + divisor + ",dir=y<zone?-1:y>=h-zone?1:0;if(!dir)return;"
-                + "var caret=document.caretRangeFromPoint(e.clientX,e.clientY);"
-                + "if(caret&&caret.startContainer.nodeType===3){var n=caret.startContainer,i=caret.startOffset;"
-                + "caret.setStart(n,Math.max(0,i-1));caret.setEnd(n,Math.min(n.length,i+1));"
-                + "for(var r of caret.getClientRects())if(e.clientX>=r.left&&e.clientX<=r.right"
-                + "&&e.clientY>=r.top&&e.clientY<=r.bottom)return;}"
                 + "window.scrollBy(0,dir*Math.round(h*" + percent() + "/100));};"
                 + "window.addEventListener('click',window.__novelBlankTap);" : "delete window.__novelBlankTap;";
         web.evaluateJavascript("(function(){" + remove + script + "})()", null);

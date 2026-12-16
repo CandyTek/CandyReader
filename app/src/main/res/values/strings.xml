@@ -910,7 +910,7 @@
     <string name="strict_click_summary">Block taps that take you to another site. Long-press or right-click a link to open it from the menu.</string>
     <string name="mute_ad_toasts">Mute ad blocking messages</string>
     <string name="frequent_page_colors">Update page colors more often</string>
-    <string name="web_blank_turn">Tap blank areas to turn pages</string>
+    <string name="web_blank_turn">Tap the top or bottom to turn pages</string>
     <string name="web_blank_halves">Top and bottom halves</string>
     <string name="web_blank_thirds">Top and bottom thirds</string>
     <string name="web_blank_quarters">Top and bottom quarters</string>

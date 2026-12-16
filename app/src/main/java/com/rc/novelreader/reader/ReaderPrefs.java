@@ -87,7 +87,7 @@ public final class ReaderPrefs {
     /** Page margins in dp; top and bottom are added to the room the header and footer take. */
     public static int marginL = 22, marginR = 22, marginT = 0, marginB = 0;
     public static boolean indent = true, bold = false, header = true, footer = true;
-    /** "" system, "serif", "mono", or the path of an imported font file. */
+    /** "" system default, a built-in family, a system/ file name, or the path of a private import. */
     public static String font = "";
     public static String themeKey = "b0", dayKey = "b0";
     public static int mode = PageView.COVER;
@@ -353,13 +353,23 @@ public final class ReaderPrefs {
 
     // ------------------------------------------------------------------ fonts
 
+    /** Reuse the face loaded off the UI thread when the font picker returns. */
+    static void selectSystemFont(String key, Typeface loaded) {
+        font = faceKey = key;
+        face = loaded;
+    }
+
     /** The typeface for body text; an unreadable font file falls back to the system face. */
     public static Typeface typeface() {
         if (face != null && font.equals(faceKey)) return face;
         Typeface t = null;
         if (font.equals("serif")) t = Typeface.SERIF;
         else if (font.equals("mono")) t = Typeface.MONOSPACE;
-        else if (!font.isEmpty()) t = FontFiles.typeface(new File(font));
+        else if (font.equals("cursive")) t = Typeface.create("cursive", Typeface.NORMAL);
+        else if (font.startsWith(FontFiles.SYSTEM_FILE)) {
+            t = FontFiles.readerSystemTypeface(font);
+            if (t == null) font = "";
+        } else if (!font.isEmpty()) t = FontFiles.typeface(new File(font));
         if (t == null) t = Typeface.DEFAULT;
         face = t;
         faceKey = font;

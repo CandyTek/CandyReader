@@ -85,10 +85,11 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   has the page looked at now. **Detect novel** in the tools menu analyzes the visible page again and
   opens the chapter or book details on success, even when the reading buttons are hidden.
 - **Page controls** - match the browser controls, status bar and navigation bar to the page color.
-  You can also enable faster color matching. Turn pages with the volume
-  keys, draggable up/down buttons, or a tap on blank space. Under **Settings → Browser controls → Tap blank
-  areas to turn pages**, choose the top and bottom halves, thirds or quarters, or turn it off. A tap in
-  the upper zone scrolls up and one in the lower zone scrolls down. Blank-area taps require JavaScript.
+  You can also enable faster color matching. Turn pages with the volume keys, draggable up/down buttons
+  or a tap. Under **Settings → Browser controls → Tap the top or bottom to turn pages**, choose the top
+  and bottom halves, thirds or quarters, or turn it off. Tap text or blank space in the upper zone to
+  scroll up or in the lower zone to scroll down. Links, buttons and input fields keep their usual behavior.
+  Tap-to-turn requires JavaScript.
   Choose the distance as a percentage of the visible height and optionally snap
   the buttons to the nearest side. You can also show only the page-down button.
   “Read web page aloud” (Ctrl+Shift+U) reads the article with an installed
@@ -278,8 +279,11 @@ automatic additions. The existing exit preference still applies to unshelved boo
 - **Tap zones**: the screen is a 3x3 grid, each cell opens the menu, turns back, turns forward or does nothing.
   Default: left column back, right column forward, centre menu; one tap sets "everything but the centre
   turns forward".
-- **Fonts** include system, serif and monospace. Use **Find fonts** to open an open-source font release
-  in the browser. Download and unzip if necessary, then use **Import font file** to select a TTF or OTF.
+- Under **Display → Font**, choose System, Serif, Monospace or Cursive. Tap **More system fonts** to search
+  the device by file name. On Android 8 or later the reader also supports system TTC and OTC collections.
+  The reader uses system files directly and remembers its choice independently of the browser.
+  Use **Find fonts** to open a font release in the browser. Download and unzip if necessary, then use
+  **Import font file** to select a TTF or OTF.
 - **Themes**: five flat colours, one theme for every picture in `app/src/main/assets/paper` (ten now: five
   seamless paper textures from [ambientCG](https://ambientcg.com), CC0, and five sheets of old paper from
   papertexture.io; see the `LICENSE.txt` there), and your own: background colour, text colour, one of those

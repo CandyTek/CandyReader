@@ -18,8 +18,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** One private resource for the displayed document. Never put a file path or font bytes in the DOM. */
 public final class WebFont {
-    public static final String SYSTEM_FILE = "system/";
-
     /** Only these fixed CSS values may go into script. File selections use an opaque URL. */
     public enum Family {
         PAGE("", R.string.web_font_default, ""),
@@ -45,7 +43,7 @@ public final class WebFont {
     }
 
     private static File file(String key) {
-        return key.startsWith(SYSTEM_FILE) ? FontFiles.system(key.substring(SYSTEM_FILE.length())) : FontFiles.find(key);
+        return key.startsWith(FontFiles.SYSTEM_FILE) ? FontFiles.systemSelection(key, false) : FontFiles.find(key);
     }
 
     public static String label(String key) {
@@ -53,7 +51,7 @@ public final class WebFont {
         if (family != null) return App.I.getString(family.label);
         File font = file(key);
         if (font == null) return App.I.getString(R.string.web_font_default);
-        return key.startsWith(SYSTEM_FILE) ? App.I.getString(R.string.web_font_device, font.getName()) : font.getName();
+        return key.startsWith(FontFiles.SYSTEM_FILE) ? App.I.getString(R.string.web_font_device, font.getName()) : font.getName();
     }
 
     private static final String PREFIX = "https://" + UUID.randomUUID() + ".invalid/";
