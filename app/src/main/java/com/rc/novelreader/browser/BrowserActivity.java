@@ -64,7 +64,6 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 
 import com.rc.novelreader.App;
@@ -366,13 +365,10 @@ public class BrowserActivity extends Activity {
         exitFull.setOnClickListener(v -> setFullscreen(false));
         setupFind();
 
-        // "browser_front" still set: the last process died with the browser on screen (see saveTabsSoon), which
-        // is the same loss as the system recreating it, so the tabs come back the same way
         Intent incoming = getIntent();
         boolean hasDestination = incoming.getData() != null || incoming.hasExtra(EXTRA_QUERY)
                 || Intent.ACTION_SEND.equals(incoming.getAction()) || Intent.ACTION_WEB_SEARCH.equals(incoming.getAction());
-        restoreTabs(!hasDestination && (savedInstanceState != null || App.prefs().getBoolean("restore_tabs", false)
-                || App.prefs().getBoolean("browser_front", false)));
+        restoreTabs(!hasDestination);
         live = new java.lang.ref.WeakReference<>(this);
         handleIntent(getIntent());
         com.rc.novelreader.reader.ReaderActivity.resumeAfterKill(this);
@@ -449,7 +445,6 @@ public class BrowserActivity extends Activity {
                 refreshUi();
             } else openTab(u, null, false, false);
         } else if (cur == null) {
-            // the tabs of last time wait in the tab list; none of them is loaded for having been open
             openTab(null, null, false, false);
         }
     }
@@ -468,7 +463,6 @@ public class BrowserActivity extends Activity {
         schedulePageColor();
         com.rc.novelreader.data.Events.add(shelfChanges);
         refreshShelfMark();
-        App.prefs().edit().putBoolean("browser_front", true).apply();
         AdBlocker.reload();
         if (App.prefs().getBoolean("adblock", true)) AdFilterLists.start();
         if (tabsCleared) closeAllTabs();
@@ -501,7 +495,6 @@ public class BrowserActivity extends Activity {
         if (cur != null && cur.web != null) cur.web.onPause();
         if (customView != null) hideCustomView();
         saveTabs();
-        App.prefs().edit().remove("browser_front").apply();
         CookieManager.getInstance().flush();
         super.onPause();
     }
@@ -558,7 +551,7 @@ public class BrowserActivity extends Activity {
 
     /** Keeps a small picture of what the tab in front shows, for the tab views. */
     void snapshot() {
-        if (cur == null || customView != null) return;
+        if (cur == null || customView != null || cur.awaitingCache()) return;
         TabThumbs.capture(cur, cur.isHome() ? home : cur.web);
     }
 
@@ -902,22 +895,20 @@ public class BrowserActivity extends Activity {
         }
     }
 
-    /**
-     * The tabs of last time always come back, but only as entries of the tab views (with the picture kept of
-     * each): a tab is loaded when it is picked, as in Chrome, so starting the browser asks no site for
-     * anything.
-     * @param load also show the tab that was in front, which loads it (the switch "restore_tabs", or the
-     *             browser was taken away while in use)
-     */
-    private void restoreTabs(boolean load) {
+    /** An incoming address takes the foreground. Other restored tabs wait until selected. */
+    private void restoreTabs(boolean showLast) {
+        if (!App.prefs().getBoolean("restore_tabs", false)) {
+            App.prefs().edit().remove("tabs_json").remove("tabs_current").apply();
+            TabThumbs.prune(Collections.emptySet());
+            return;
+        }
         Set<Long> ids = new HashSet<>();
         try {
             JSONArray arr = new JSONArray(App.prefs().getString("tabs_json", "[]"));
             int current = App.prefs().getInt("tabs_current", -1);
             Tab show = null;
-            boolean restore = App.prefs().getBoolean("restore_tabs", false);
-            boolean defer = restore && App.prefs().getBoolean("restore_deferred", false);
-            boolean cache = restore && App.prefs().getBoolean("restore_cache", false);
+            boolean cache = App.prefs().getBoolean("restore_cache", false);
+            boolean defer = !cache && App.prefs().getBoolean("restore_deferred", false);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 Tab t = new Tab(this, false);
@@ -933,7 +924,7 @@ public class BrowserActivity extends Activity {
                 tabs.add(t);
                 if (i == current) show = t;
             }
-            if (load && show != null) switchTo(show);
+            if (showLast && show != null) switchTo(show);
         } catch (Exception ignored) {
         }
         TabThumbs.prune(ids);
@@ -2124,7 +2115,7 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_image, "cell".equals(imageMode) ? R.string.images_cell
                 : "none".equals(imageMode) ? R.string.no_images : R.string.images_all,
                 !"all".equals(imageMode), true, this::pickImageMode, R.string.image_mode));
-        items.add(new Item(R.drawable.ic_text_size, R.string.text_size, p.getInt("text_zoom", 100) != 100, true, this::showTextSize));
+        items.add(new Item(R.drawable.ic_text_size, R.string.text_size, WebTextSize.percent() != 100, true, this::showTextSize));
 
         items.add(new Item(R.drawable.ic_shield, R.string.adblock_site, page && AdBlocker.isOn(host), page, () -> {
             AdBlocker.setSiteOff(host, !AdBlocker.isSiteOff(host));
@@ -2277,42 +2268,9 @@ public class BrowserActivity extends Activity {
     }
 
     private void showTextSize() {
-        final android.content.SharedPreferences p = App.prefs();
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(App.dp(20), App.dp(18), App.dp(20), App.dp(8));
-        final TextView value = new TextView(this);
-        value.setGravity(Gravity.CENTER);
-        value.setTextSize(16);
-        final SeekBar bar = new SeekBar(this);
-        bar.setMax(30); // 50%..200% in steps of 5
-        bar.setProgress((p.getInt("text_zoom", 100) - 50) / 5);
-        value.setText(p.getInt("text_zoom", 100) + "%");
-        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                int zoom = 50 + progress * 5;
-                value.setText(zoom + "%");
-                p.edit().putInt("text_zoom", zoom).apply();
-                for (Tab t : tabs) t.applySettings();
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-            }
+        WebTextSize.show(this, zoom -> {
+            for (Tab t : tabs) if (t.web != null) t.web.getSettings().setTextZoom(zoom);
         });
-        box.addView(value);
-        box.addView(bar, new LinearLayout.LayoutParams(-1, App.dp(48)));
-        new AlertDialog.Builder(this).setTitle(R.string.text_size).setView(box)
-                .setPositiveButton(R.string.ok, null)
-                .setNeutralButton("100%", (d, w) -> {
-                    p.edit().putInt("text_zoom", 100).apply();
-                    for (Tab t : tabs) t.applySettings();
-                }).show();
     }
 
     private void showPageInfo() {

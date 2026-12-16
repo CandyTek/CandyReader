@@ -2,6 +2,8 @@ package com.rc.novelreader.reader;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Intent;
@@ -487,6 +489,61 @@ public class ReaderScreenTest {
         assertTrue(settled(20000));
         assertEquals(6, (int) Ui.get(() -> reader.page.currentIdx()));
         assertTrue(Ui.get(() -> reader.page.currentOffset()) > 0);
+    }
+
+    @Test public void importedBookReusesLinesAcrossThemesAndReflowsBeforeCrossingChapters() throws Exception {
+        File file = new File(App.I.getCacheDir(), "themes.txt");
+        long id;
+        try {
+            StringBuilder text = new StringBuilder();
+            for (int chapter = 1; chapter <= 3; chapter++) {
+                text.append("第").append(chapter).append("章 山路\n\n");
+                for (int i = 0; i < 120; i++) text.append(MiniSite.paragraph(i)).append("\n\n");
+            }
+            try (OutputStream out = new FileOutputStream(file)) {
+                out.write(text.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            id = LocalBooks.importFile(App.I, Uri.fromFile(file));
+        } finally {
+            file.delete();
+        }
+        Library.saveProgress(id, 1, 2307);
+        open(id, -1);
+        assertTrue(Ui.waitFor(10000, () -> reader.shownText(0) != null && reader.shownText(2) != null));
+        Ui.get(() -> {
+            PageView page = reader.page;
+            ChapterLayout original = page.currentLayout();
+            assertNotNull(original);
+            int count = page.chapterPageCount();
+            reader.onCenterTap();
+            reader.findViewById(R.id.btnDisplay).callOnClick();
+            android.view.ViewGroup row = reader.findViewById(R.id.themeRow);
+            for (int i : new int[]{3, 2, 0}) {
+                row.getChildAt(i).callOnClick();
+                assertSame(original, page.currentLayout());
+                assertEquals(ReaderPrefs.fg(), original.lines.get(0).layout.getPaint().getColor());
+                assertEquals(ReaderPrefs.fg(), original.lines.get(original.lines.size() - 1).layout.getPaint().getColor());
+                assertEquals(count, page.chapterPageCount());
+                assertEquals(2307, page.currentOffset());
+            }
+            reader.findViewById(R.id.modeNone).callOnClick();
+            assertSame(original, page.currentLayout());
+            reader.findViewById(R.id.fontPlus).callOnClick();
+            assertNotSame(original, page.currentLayout());
+            assertEquals(2307, page.currentOffset());
+            int newCount = page.chapterPageCount();
+            reader.onBackPressed();
+            page.jumpToChapterPage(newCount - 1);
+            page.turn(true);
+            assertEquals(2, page.currentIdx());
+            assertEquals(newCount, page.chapterPageCount());
+            assertEquals(0, page.chapterPage());
+            page.turn(false);
+            assertEquals(1, page.currentIdx());
+            assertEquals(newCount - 1, page.chapterPage());
+            return true;
+        });
+        assertEquals(0, site.totalHits());
     }
 
     @Test(timeout = 300000)

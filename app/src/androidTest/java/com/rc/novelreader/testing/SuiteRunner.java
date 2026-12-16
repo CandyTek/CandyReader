@@ -52,6 +52,7 @@ public class SuiteRunner extends Instrumentation {
             "com.rc.novelreader.reader.HideSelectionTest",
             "com.rc.novelreader.browser.FilterListTest",
             "com.rc.novelreader.browser.BrowserScreenTest",
+            "com.rc.novelreader.browser.WebDisplayTest",
             "com.rc.novelreader.browser.StrictClickTest",
             "com.rc.novelreader.browser.BrowserToolsTest",
             "com.rc.novelreader.browser.WebSpeechTest",

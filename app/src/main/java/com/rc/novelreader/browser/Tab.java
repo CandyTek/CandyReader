@@ -18,6 +18,7 @@ import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebHistoryItem;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -151,6 +152,7 @@ final class Tab {
     /** Counts page loads: what was started for an earlier page gives up. */
     int pageSeq;
     final ScriptRunner scripts = new ScriptRunner(this);
+    private final WebFont webFont = new WebFont();
 
     boolean scriptPage(String address, int document) {
         return web != null && documentVisible && document == pageSeq && address != null
@@ -173,7 +175,7 @@ final class Tab {
     PageResult sniffed;
     private boolean shelfDetailOffered;
     boolean hideDiscovery, hideReadButton, onShelf, deferred, restoreFromCache;
-    private boolean cacheOnly, bypassUaCache;
+    private boolean cacheOnly, bypassCache;
     private PageResult referringProfile;
     /** The page has loaded but the sniffer has not yet said what it is. */
     private boolean sniffPending;
@@ -307,10 +309,8 @@ final class Tab {
         boolean navigate = web != null && !isHome();
         if (navigate) {
             if (busy()) web.stopLoading();
-            setCacheOnly(false);
             // Some servers vary their HTML by UA but omit the Vary header.
-            bypassUaCache = true;
-            web.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+            bypassCacheForLoad();
         }
         applySettings();
         if (navigate) {
@@ -334,10 +334,11 @@ final class Tab {
             web.setInitialScale(desktop ? Math.max(1, Math.round(100f * width /
                     Math.max(1100f, width / a.getResources().getDisplayMetrics().density))) : 0);
         }
-        s.setTextZoom(p.getInt("text_zoom", 100));
+        s.setTextZoom(WebTextSize.percent());
         applyImages();
         applySite(address());
         configurePageTaps();
+        if (documentVisible) webFont.apply(web);
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(p.getBoolean("cookies", true));
         cm.setAcceptThirdPartyCookies(web, p.getBoolean("third_party_cookies", false));
@@ -425,7 +426,7 @@ final class Tab {
         applySite(u);
         pageColor = 0;
         url = u;
-        title = "";
+        if (!cachedRestore) title = "";
         navUrl = u;
         navRetries = 0;
         String doc = localDocument == null ? null : localDocument.toString();
@@ -499,6 +500,9 @@ final class Tab {
     void reload() {
         clickSite = null;
         if (deferred) {
+            restoreFromCache = false;
+            // A preview has no document for WebView.reload(). Make its first load a refresh.
+            bypassCacheForLoad();
             load(pendingUrl);
             return;
         }
@@ -508,10 +512,21 @@ final class Tab {
         begin();
     }
 
+    private void bypassCacheForLoad() {
+        cacheOnly = false;
+        bypassCache = true;
+        view().getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+    }
+
     private void setCacheOnly(boolean enabled) {
         if (cacheOnly == enabled) return;
         cacheOnly = enabled;
         web.getSettings().setCacheMode(enabled ? WebSettings.LOAD_CACHE_ONLY : WebSettings.LOAD_DEFAULT);
+    }
+
+    /** Keep the previous thumbnail until a cached page is actually available to draw. */
+    boolean awaitingCache() {
+        return cacheOnly && (!documentVisible || busy());
     }
 
     void stop() {
@@ -529,10 +544,11 @@ final class Tab {
     static final int FIRST_PROGRESS = 12;
 
     void destroyWeb() {
+        webFont.reset();
         clickSite = null;
         committedPage = null;
         documentVisible = false;
-        desktopScale = bypassUaCache = cacheOnly = false;
+        desktopScale = bypassCache = cacheOnly = false;
         readingDestination = null;
         sniffSeq++;
         scripts.reset();
@@ -591,9 +607,9 @@ final class Tab {
 
     private void configurePageTaps() {
         if (!web.getSettings().getJavaScriptEnabled()) return;
-        boolean enabled = App.prefs().getBoolean("web_blank_turn", false);
-        if (enabled || tapsInstalled) WebPaging.configureTaps(web, enabled);
-        tapsInstalled = enabled;
+        int divisor = WebPaging.tapDivisor();
+        if (divisor > 0 || tapsInstalled) WebPaging.configureTaps(web, divisor);
+        tapsInstalled = divisor > 0;
     }
 
     void injectFilters() {
@@ -632,6 +648,7 @@ final class Tab {
 
     private void inject() {
         configurePageTaps();
+        if (documentVisible) webFont.apply(web);
         if (desktopMode()) web.evaluateJavascript(DESKTOP_VIEWPORT, null);
         if (a.current() == this) a.schedulePageColor();
         injectFilters();
@@ -758,7 +775,21 @@ final class Tab {
         }
 
         @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (web != view || !cacheOnly || !request.isForMainFrame()
+                    || !error.getDescription().toString().contains("ERR_CACHE_MISS")) return;
+            // Discard the error document before it can replace the saved preview or enter history.
+            pendingUrl = url.isEmpty() ? request.getUrl().toString() : url;
+            url = "";
+            deferred = true;
+            destroyWeb();
+            a.onTabChanged(Tab.this);
+        }
+
+        @Override
         public void onPageStarted(WebView view, String u, Bitmap favicon) {
+            if (view != web) return;
+            webFont.reset();
             documentVisible = false;
             pageColor = 0;
             hideReadButton = hideDiscovery = onShelf = false;
@@ -766,7 +797,7 @@ final class Tab {
             if (u == null || u.startsWith("about:")) url = url.startsWith("view-source:") ? url : "";
             else url = u;
             pageHost = Urls.host(url);
-            title = "";
+            if (!cacheOnly) title = "";
             // Keep the last confirmed icon and URL together to recognize stale callbacks.
             pendingIcon = null;
             blocked = 0;
@@ -808,11 +839,11 @@ final class Tab {
         @Override
         public void onPageFinished(WebView view, String u) {
             // WebView can finish a rejected navigation (including a 204) while still showing the old page.
-            if (u == null || !u.equals(view.getUrl())) return;
+            if (web != view || u == null || !u.equals(view.getUrl())) return;
             documentVisible = true;
             loading = starting = false;
-            if (bypassUaCache) {
-                bypassUaCache = false;
+            if (bypassCache) {
+                bypassCache = false;
                 view.getSettings().setCacheMode(cacheOnly ? WebSettings.LOAD_CACHE_ONLY : WebSettings.LOAD_DEFAULT);
             }
             navUrl = null; // reloads and history moves start no tracked navigation, so nothing stale may remain
@@ -839,6 +870,7 @@ final class Tab {
 
         @Override
         public void doUpdateVisitedHistory(WebView view, String u, boolean isReload) {
+            if (view != web) return;
             if (u != null && !u.startsWith("about:") && !u.startsWith("data:")) url = pageAddress(u);
             a.onTabChanged(Tab.this);
             if (web == view && u != null) scripts.changed(u);
@@ -853,6 +885,8 @@ final class Tab {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             String u = request.getUrl().toString();
+            WebResourceResponse font = webFont.intercept(request, u);
+            if (font != null) return font;
             // WebView bypasses shouldOverrideUrlLoading for form POSTs. A 204 keeps the current document.
             if (request.isForMainFrame() && "POST".equals(request.getMethod())) {
                 String from = committedPage;
@@ -959,6 +993,7 @@ final class Tab {
         }
         @Override
         public void onProgressChanged(WebView view, int p) {
+            if (view != web) return;
             // link taps, history moves and redirects report progress before onPageStarted: that is a load too
             if (p >= 100) starting = false;
             else if (!loading) starting = true;
@@ -969,6 +1004,7 @@ final class Tab {
 
         @Override
         public void onReceivedTitle(WebView view, String t) {
+            if (view != web) return;
             title = t == null || t.startsWith("http") || t.startsWith("about:") ? "" : t;
             a.onTabChanged(Tab.this);
         }

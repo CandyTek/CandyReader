@@ -235,6 +235,7 @@ public final class MiniSite implements Closeable {
             return a;
         }
         if (path.equals("/cacheable/")) return html("<title>Saved locally</title><p>Cache fixture</p>");
+        if (path.equals("/no-store/")) return html("<title>Online only</title><h1>Preview this page</h1>");
         if (path.equals("/with-icon/"))
             return html("<title>Icon fixture</title><link rel='icon' href='/covers/jacket.png'><p>Page with an icon</p>");
         if (path.equals("/serial/first") || path.equals("/serial/rest")) {
@@ -486,6 +487,7 @@ public final class MiniSite implements Closeable {
                     .append("Connection: close\r\n");
             if (a.location != null) h.append("Location: ").append(a.location).append("\r\n");
             if (path.equals("/cacheable/")) h.append("Cache-Control: public, max-age=3600\r\n");
+            if (path.equals("/no-store/")) h.append("Cache-Control: no-store\r\n");
             OutputStream out = sock.getOutputStream();
             out.write(h.append("\r\n").toString().getBytes(StandardCharsets.ISO_8859_1));
             if (!parts[0].equals("HEAD")) out.write(a.body);

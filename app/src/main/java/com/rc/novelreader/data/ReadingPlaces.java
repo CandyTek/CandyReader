@@ -77,6 +77,11 @@ public final class ReadingPlaces {
     }
 
     public static void saveProgress(Chapter chapter, int offset) {
+        saveProgress(chapter, offset, false);
+    }
+
+    /** Commit the final position, automatic bookmark and close history together on exit. */
+    public static void saveProgress(Chapter chapter, int offset, boolean closing) {
         SQLiteDatabase db = Db.get();
         db.beginTransaction();
         try {
@@ -94,6 +99,7 @@ public final class ReadingPlaces {
                         + " (SELECT id FROM reader_places WHERE bookId=? AND kind=? ORDER BY id DESC LIMIT 3)",
                         new Object[]{chapter.bookId, AUTO, chapter.bookId, AUTO});
             }
+            if (closing) add(chapter, offset, CLOSED, null);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();

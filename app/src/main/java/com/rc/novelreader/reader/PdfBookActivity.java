@@ -179,8 +179,7 @@ public final class PdfBookActivity extends Activity {
         if (displayed >= 0) {
             Chapter page = pages.get(displayed);
             int bookmarkOffset = enlarged ? scroll.getScrollY() / 2 : scroll.getScrollY();
-            ReadingPlaces.saveProgress(page, bookmarkOffset);
-            if (isFinishing()) ReadingPlaces.add(page, bookmarkOffset, ReadingPlaces.CLOSED, "");
+            ReadingPlaces.saveProgress(page, bookmarkOffset, isFinishing());
         }
         super.onPause();
     }

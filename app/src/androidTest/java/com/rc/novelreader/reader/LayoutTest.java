@@ -110,6 +110,22 @@ public class LayoutTest {
         }
     }
 
+    @Test public void justifiedHitTestingBeforeDrawingUsesTheSamePositions() {
+        ChapterLayout cl = build(repeat("山河日月星辰大海", 200), 30, 614, 360, true);
+        int first = cl.lineOfOffset(1);
+        ChapterLayout.Line line = cl.lines.get(first);
+        assertTrue(line.stretchPending);
+        float x = cl.xOf(first, 10);
+        assertTrue(line.stretched());
+        assertEquals(10, cl.boundaryAt(first, x));
+        Bitmap page = Bitmap.createBitmap(614, 360, Bitmap.Config.RGB_565);
+        cl.draw(new Canvas(page), 0, cl.pages.get(0)[1], 614);
+        assertEquals(x, cl.xOf(first, 10), .01f);
+        assertEquals(10, cl.offsetAt(first, x));
+        assertTrue(cl.lines.get(first + 50).stretchPending);
+        page.recycle();
+    }
+
     @Test
     public void everyPositionCanBeDrawnAndHit() {
         String text = MiniSite.paragraph(1) + "\n" + repeat("The wind came down from the pass. ", 30) + "\n" + MiniSite.paragraph(2);

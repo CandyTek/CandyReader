@@ -69,7 +69,8 @@
             android:entries="@array/tools_layout_names" android:entryValues="@array/tools_layout_values" />
         <SwitchPreference android:key="edge_back" android:title="@string/edge_back" android:defaultValue="false" />
         <SwitchPreference android:key="pull_refresh" android:title="@string/pull_refresh" android:defaultValue="false" />
-        <SwitchPreference android:key="web_blank_turn" android:title="@string/web_blank_turn" android:defaultValue="false" />
+        <ListPreference android:key="web_blank_turn" android:title="@string/web_blank_turn" android:defaultValue="0"
+            android:summary="%s" android:entries="@array/web_blank_names" android:entryValues="@array/web_blank_values" />
         <SwitchPreference android:key="web_volume_turn" android:title="@string/web_volume_turn" android:defaultValue="false" />
         <SwitchPreference android:key="web_float_turn" android:title="@string/web_float_turn" android:defaultValue="false" />
         <SwitchPreference android:key="web_float_down_only" android:title="@string/web_float_down_only" android:defaultValue="false" android:dependency="web_float_turn" />
@@ -96,10 +97,10 @@
             android:key="restore_tabs"
             android:summary="@string/pref_restore_tabs_sum"
             android:title="@string/pref_restore_tabs" />
-        <SwitchPreference android:key="restore_deferred" android:defaultValue="false" android:dependency="restore_tabs"
-            android:title="@string/restore_deferred" android:summary="@string/restore_deferred_help" />
         <SwitchPreference android:key="restore_cache" android:defaultValue="false" android:dependency="restore_tabs"
             android:title="@string/restore_cache" android:summary="@string/restore_cache_help" />
+        <SwitchPreference android:key="restore_deferred" android:defaultValue="false" android:dependency="restore_tabs"
+            android:title="@string/restore_deferred" android:summary="@string/restore_deferred_help" />
         <SwitchPreference
             android:defaultValue="false"
             android:disableDependentsState="true"
@@ -116,6 +117,8 @@
     </PreferenceScreen>
     <PreferenceScreen android:key="content_settings" android:title="@string/pref_cat_content"
         android:summary="@string/pref_page_content_hint" android:icon="@drawable/ic_image">
+        <Preference android:key="web_font" android:title="@string/web_font" />
+        <Preference android:key="text_zoom" android:title="@string/web_font_size" />
         <SwitchPreference android:key="page_colors" android:title="@string/page_colors" android:defaultValue="false" />
         <SwitchPreference android:key="frequent_page_colors" android:title="@string/frequent_page_colors" android:defaultValue="false" android:dependency="page_colors" />
         <ListPreference

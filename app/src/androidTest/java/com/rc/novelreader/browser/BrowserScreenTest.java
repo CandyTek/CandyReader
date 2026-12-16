@@ -343,6 +343,8 @@ public class BrowserScreenTest {
         App.prefs().edit().putBoolean("web_volume_turn", true).putBoolean("web_blank_turn", true)
                 .putBoolean("web_float_turn", true).putString("web_turn_percent", "50").commit();
         try {
+            WebPaging.migrate(App.prefs());
+            assertEquals(4, WebPaging.tapDivisor());
             open("/links/");
             Tab tab = Ui.get(browser::current);
             assertTrue(Ui.waitFor(10000, () -> "Links".equals(tab.title) && !tab.busy()));

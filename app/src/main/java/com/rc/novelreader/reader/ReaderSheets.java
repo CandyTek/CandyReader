@@ -26,6 +26,7 @@ import com.rc.novelreader.App;
 import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Chapter;
+import com.rc.novelreader.data.FontFiles;
 import com.rc.novelreader.data.Library;
 
 import com.rc.novelreader.data.ReadingPlaces;
@@ -652,13 +653,9 @@ final class ReaderSheets {
         names.add(a.getString(R.string.rd_font_serif));
         keys.add("mono");
         names.add(a.getString(R.string.rd_font_mono));
-        File[] files = ReaderPrefs.fontDir().listFiles();
-        if (files != null) {
-            java.util.Arrays.sort(files);
-            for (File f : files) {
-                keys.add(f.getPath());
-                names.add(f.getName().replaceAll("\\.[A-Za-z0-9]{2,5}$", ""));
-            }
+        for (File f : FontFiles.list()) {
+            keys.add(f.getPath());
+            names.add(f.getName().replaceAll("\\.[A-Za-z0-9]{2,5}$", ""));
         }
         final AlertDialog d = dlg(R.string.font)
                 .setSingleChoiceItems(names.toArray(new String[0]), Math.max(0, keys.indexOf(ReaderPrefs.font)), (x, w) -> {
@@ -671,7 +668,10 @@ final class ReaderSheets {
                 .setNegativeButton(R.string.cancel, null).create();
         d.getListView().setOnItemLongClickListener((p, v, pos, id) -> {
             if (pos < 3) return false;
-            new File(keys.get(pos)).delete();
+            File font = new File(keys.get(pos));
+            if (!font.delete()) return true;
+            if (font.getName().equals(App.prefs().getString("web_font", "")))
+                App.prefs().edit().remove("web_font").apply();
             if (ReaderPrefs.font.equals(keys.get(pos))) {
                 ReaderPrefs.font = "";
                 a.changed();
@@ -782,17 +782,6 @@ final class ReaderSheets {
         }
     }
 
-    static String nameOf(ReaderActivity a, Uri uri, String fallback) {
-        try (android.database.Cursor c = a.getContentResolver().query(uri, null, null, null, null)) {
-            if (c != null && c.moveToFirst()) {
-                int i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                if (i >= 0 && c.getString(i) != null) return c.getString(i).replaceAll("[\\\\/:*?\"<>|]", "_");
-            }
-        } catch (Exception ignored) {
-        }
-        return fallback;
-    }
-
     static void copy(ReaderActivity a, Uri from, File to) throws java.io.IOException {
         try (InputStream in = a.getContentResolver().openInputStream(from); OutputStream out = new FileOutputStream(to)) {
             if (in == null) throw new java.io.IOException("unreadable");
@@ -803,18 +792,10 @@ final class ReaderSheets {
 
     void importFont(final Uri uri) {
         App.IO.execute(() -> {
-            final File f = new File(ReaderPrefs.fontDir(), nameOf(a, uri, "font-" + System.currentTimeMillis() + ".ttf"));
-            boolean ok = false;
-            try {
-                copy(a, uri, f);
-                ok = ReaderPrefs.fromFile(f) != null;
-            } catch (Exception ignored) {
-            }
-            if (!ok) f.delete();
-            final boolean good = ok;
+            File f = FontFiles.importFile(uri);
             App.MAIN.post(() -> {
                 if (a.isDestroyed()) return;
-                if (!good) {
+                if (f == null) {
                     App.toast(a.getString(R.string.rd_font_bad));
                     return;
                 }

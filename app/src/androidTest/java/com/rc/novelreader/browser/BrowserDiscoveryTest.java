@@ -142,8 +142,8 @@ public class BrowserDiscoveryTest {
     }
 
     @Test public void everyRestoredTabWaitsForItsOwnRefresh() {
-        open("/links/");
-        assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title)));
+        open("/cacheable/");
+        assertTrue(Ui.waitFor(8000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
         Ui.main(() -> browser.openTab(site.url("/b/"), null, false, true));
         Ui.finish(browser);
         site.resetHits();
@@ -158,12 +158,13 @@ public class BrowserDiscoveryTest {
         assertTrue(Ui.waitFor(8000, () -> site.hits("/b/") == 1 && !second.busy()));
         Ui.main(() -> browser.switchTo(first));
         assertTrue(Ui.get(() -> first.deferred && first.web == null && !second.deferred));
-        assertEquals(0, site.hits("/links/"));
+        assertEquals(0, site.hits("/cacheable/"));
         Ui.main(() -> browser.findViewById(R.id.loadRestored).performClick());
-        assertTrue(Ui.waitFor(8000, () -> site.hits("/links/") == 1));
+        assertTrue(Ui.waitFor(8000, () -> site.hits("/cacheable/") == 1 && !first.busy()));
+        assertEquals(android.webkit.WebSettings.LOAD_DEFAULT, (int) Ui.get(() -> first.web.getSettings().getCacheMode()));
     }
 
-    @Test public void restoredTabWaitsThenReadsOnlyItsHttpCache() {
+    @Test public void cacheHitTakesPriorityOverPreview() throws Exception {
         open("/cacheable/");
         assertTrue(Ui.waitFor(10000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
         Ui.finish(browser);
@@ -171,16 +172,59 @@ public class BrowserDiscoveryTest {
         App.prefs().edit().putBoolean("restore_tabs", true).putBoolean("restore_cache", true)
                 .putBoolean("restore_deferred", true).commit();
         browser = Ui.launch(BrowserActivity.class);
-        assertTrue(Ui.get(() -> browser.current().deferred && browser.current().web == null));
+        assertTrue(Ui.waitFor(8000, () -> browser.current().web != null && !browser.current().busy()
+                && "Saved locally".equals(browser.current().title)));
+        assertNull(Ui.get(() -> browser.findViewById(R.id.loadRestored)));
         assertEquals(site.url("/cacheable/"), Ui.get(() -> browser.current().address()));
-        assertTrue(Ui.waitFor(5000, () ->
-                ((android.widget.ImageView) browser.findViewById(R.id.restoredPreview)).getDrawable() != null));
-        assertEquals(0, site.hits("/cacheable/"));
-        Ui.main(() -> browser.findViewById(R.id.loadRestored).performClick());
-        assertTrue(Ui.waitFor(8000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
-        assertEquals(0, site.hits("/cacheable/"));
+        // An uncached subresource must not cover the cached document with a preview.
+        js("var i=new Image();i.onerror=()=>document.title='Missing image';i.src='/no-store/'");
+        assertTrue(Ui.waitFor(5000, () -> "Missing image".equals(browser.current().title)));
+        assertFalse(Ui.get(() -> browser.current().deferred));
+        assertEquals(0, site.totalHits());
         Ui.main(() -> browser.current().load(site.url("/b/")));
         assertTrue(Ui.waitFor(6000, () -> site.hits("/b/") == 1));
+    }
+
+    @Test public void cacheMissShowsLastScreenshotUntilOneTapLoadsOnline() {
+        open("/no-store/");
+        assertTrue(Ui.waitFor(8000, () -> "Online only".equals(browser.current().title) && !browser.current().busy()));
+        Ui.finish(browser);
+        site.resetHits();
+        App.prefs().edit().putBoolean("restore_tabs", true).putBoolean("restore_cache", true)
+                .putBoolean("restore_deferred", true).commit();
+        browser = Ui.launch(BrowserActivity.class);
+        assertTrue(Ui.waitFor(8000, () -> {
+            android.widget.ImageView picture = browser.findViewById(R.id.restoredPreview);
+            return picture != null && picture.isShown() && picture.getDrawable() != null;
+        }));
+        Tab tab = Ui.get(browser::current);
+        assertTrue(Ui.get(() -> tab.deferred && tab.web == null && !tab.busy()));
+        assertEquals(site.url("/no-store/"), Ui.get(tab::address));
+        assertEquals("Online only", Ui.get(() -> tab.title));
+        assertEquals(0, site.totalHits());
+        Ui.main(() -> browser.findViewById(R.id.loadRestored).performClick());
+        assertTrue(Ui.waitFor(8000, () -> !tab.deferred && !tab.busy() && "Online only".equals(tab.title)));
+        assertEquals(1, site.hits("/no-store/"));
+        assertNull(Ui.get(() -> browser.findViewById(R.id.loadRestored)));
+    }
+
+    @Test public void restoreOffStartsWithOneHomeEvenWithOldSessionFlags() throws Exception {
+        saveSession("/links/", "/b/");
+        App.prefs().edit().putBoolean("restore_tabs", false).putBoolean("browser_front", true)
+                .putBoolean("restore_cache", true).putBoolean("restore_deferred", true).commit();
+        browser = Ui.launch(BrowserActivity.class);
+        assertTrue(Ui.get(() -> browser.tabs.size() == 1 && browser.current().isHome() && browser.current().web == null));
+        assertEquals(0, site.totalHits());
+    }
+
+    @Test public void plainRestoreLoadsOnlyTheSelectedTab() throws Exception {
+        saveSession("/links/", "/b/");
+        App.prefs().edit().putBoolean("restore_tabs", true).commit();
+        browser = Ui.launch(BrowserActivity.class);
+        assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title)));
+        assertEquals(1, site.hits("/links/"));
+        assertEquals(0, site.hits("/b/"));
+        assertTrue(Ui.get(() -> browser.tabs.size() == 2 && browser.tabs.get(1).web == null));
     }
 
     @Test public void addressSourcesCanBeDisabledIndependently() {
@@ -324,13 +368,18 @@ public class BrowserDiscoveryTest {
         }
     }
 
-    private void restoreCachedTabs(String... paths) throws Exception {
+    private void saveSession(String... paths) throws Exception {
         org.json.JSONArray tabs = new org.json.JSONArray();
         for (String path : paths) tabs.put(new org.json.JSONObject().put("u", site.url(path)));
-        App.prefs().edit().putString("tabs_json", tabs.toString()).putInt("tabs_current", 0)
-                .putBoolean("restore_tabs", true).putBoolean("restore_cache", true).commit();
+        App.prefs().edit().putString("tabs_json", tabs.toString()).putInt("tabs_current", 0).commit();
+    }
+
+    private void restoreCachedTabs(String... paths) throws Exception {
+        saveSession(paths);
+        App.prefs().edit().putBoolean("restore_tabs", true).putBoolean("restore_cache", true).commit();
         browser = Ui.launch(BrowserActivity.class);
-        assertTrue(Ui.waitFor(8000, () -> browser.current().web != null && !browser.current().busy()));
+        assertTrue(Ui.waitFor(8000, () -> browser.current().deferred
+                || (browser.current().web != null && !browser.current().busy())));
     }
 
     @Test public void switchingToRestoredBackgroundTabAlsoUsesCacheOnly() throws Exception {
@@ -338,15 +387,20 @@ public class BrowserDiscoveryTest {
         Tab second = Ui.get(() -> browser.tabs.get(1));
         assertNull(Ui.get(() -> second.web));
         Ui.main(() -> browser.switchTo(second));
-        assertTrue(Ui.waitFor(8000, () -> second.web != null && !second.busy()));
+        assertTrue(Ui.waitFor(8000, () -> second.deferred && second.web == null));
         assertEquals(0, site.hits("/cacheable/"));
         Ui.main(() -> browser.findViewById(R.id.btnReload).performClick());
         assertTrue(Ui.waitFor(8000, () -> site.hits("/cacheable/") == 1 && "Saved locally".equals(second.title)));
     }
 
     @Test public void cacheOnlySurvivesWebViewEviction() throws Exception {
+        open("/cacheable/?sleeping");
+        assertTrue(Ui.waitFor(8000, () -> "Saved locally".equals(browser.current().title) && !browser.current().busy()));
+        Ui.finish(browser);
+        site.resetHits();
         restoreCachedTabs("/cacheable/?sleeping");
         Tab first = Ui.get(browser::current);
+        assertNotNull(Ui.get(() -> first.web));
         assertEquals(0, site.hits("/cacheable/"));
         Ui.main(() -> {
             browser.openTab(null, null, false, false);
@@ -382,6 +436,7 @@ public class BrowserDiscoveryTest {
 
     @Test public void automaticCacheRestoreDoesNotFetchOnMissAndAllowsExplicitReload() throws Exception {
         restoreCachedTabs("/cacheable/?cold");
+        assertTrue(Ui.get(() -> browser.current().deferred && browser.findViewById(R.id.loadRestored).isShown()));
         assertEquals(0, site.hits("/cacheable/"));
         Ui.main(() -> browser.findViewById(R.id.btnReload).performClick());
         assertTrue(Ui.waitFor(8000, () -> site.hits("/cacheable/") == 1 && "Saved locally".equals(browser.current().title)));

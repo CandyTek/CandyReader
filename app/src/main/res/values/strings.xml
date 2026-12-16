@@ -449,8 +449,8 @@
     <string name="pref_search_custom_sum" formatted="false">Put %s where the search terms go, for example https://example.com/search?q=%s</string>
     <string name="pref_search_suggest">Search suggestions</string>
     <string name="pref_search_suggest_sum">Sends what you type to the search engine to get suggestions</string>
-    <string name="pref_restore_tabs">Open the last page on start</string>
-    <string name="pref_restore_tabs_sum">Off: the tabs of last time wait in the tab view and load only when you pick one</string>
+    <string name="pref_restore_tabs">Restore tabs on startup</string>
+    <string name="pref_restore_tabs_sum">Return to the last page and load other tabs when selected. Turn off to start with a single home tab.</string>
     <string name="pref_links_new_tab">Open all links in a new tab</string>
     <string name="pref_links_new_tab_sum">Open links in a new tab. On the start page, links open in the current tab.</string>
     <string name="pref_same_tab">Open new-window links in the same tab</string>
@@ -468,6 +468,17 @@
     <string name="act_nothing_to_read">No book has been read yet</string>
     <string name="pref_default_browser">Set as default browser</string>
     <string name="pref_cat_content">Page content</string>
+    <string name="web_font">Web page font</string>
+    <string name="web_font_default">Use the page font</string>
+    <string name="web_font_summary">%1$s · Choose a system font or import TTF or OTF. Requires JavaScript.</string>
+    <string name="web_font_cursive">Cursive</string>
+    <string name="web_font_more">More system fonts…</string>
+    <string name="web_font_device">System font · %1$s</string>
+    <string name="web_font_search">Search system fonts</string>
+    <string name="web_font_none">No other system fonts available</string>
+    <string name="web_font_size">Web page font size</string>
+    <string name="web_font_percent">%1$d%%</string>
+    <string name="web_font_size_range">Enter a whole number from %1$d%% to %2$d%%. The default is 100%%.</string>
     <string name="pref_ua">User agent</string>
     <string name="pref_ua_custom">Custom user agent</string>
     <string name="pref_javascript_sum">Turning this off breaks most sites and novel detection</string>
@@ -800,10 +811,10 @@
     <string name="launch_browser">Open the browser on launch</string>
     <string name="suggest_bookmarks">Search bookmarks in the address bar</string>
     <string name="suggest_history">Search history in the address bar</string>
-    <string name="restore_deferred">Wait for a tap before loading the restored page</string>
+    <string name="restore_deferred">Show a screenshot and Refresh button</string>
     <string name="restore_cache">Open the restored page from the local cache</string>
-    <string name="restore_cache_help">Each restored tab uses only the local web cache. If the page is unavailable, tap Refresh to load it online.</string>
-    <string name="load_restored">Load this page</string>
+    <string name="restore_cache_help">Try the local cache first. If the page is missing, show a screenshot and a Refresh button. Tap Refresh to load it online.</string>
+    <string name="load_restored">Refresh and load this page online</string>
     <string name="checked_discovery">✓ On bookshelf</string>
     <string name="pick_title">Tap the book title on the page · Cancel</string>
     <string name="pick_cover">Tap the cover on the page · Cancel</string>
@@ -899,7 +910,10 @@
     <string name="strict_click_summary">Block taps that take you to another site. Long-press or right-click a link to open it from the menu.</string>
     <string name="mute_ad_toasts">Mute ad blocking messages</string>
     <string name="frequent_page_colors">Update page colors more often</string>
-    <string name="web_blank_turn">Tap blank areas in the top or bottom quarter to turn pages</string>
+    <string name="web_blank_turn">Tap blank areas to turn pages</string>
+    <string name="web_blank_halves">Top and bottom halves</string>
+    <string name="web_blank_thirds">Top and bottom thirds</string>
+    <string name="web_blank_quarters">Top and bottom quarters</string>
     <string name="web_volume_turn">Turn web pages with volume keys</string>
     <string name="web_float_turn">Show floating page-turn buttons</string>
     <string name="web_float_snap">Snap page-turn buttons to the nearest edge</string>
@@ -949,7 +963,7 @@
     <string name="pref_page_loading_hint">Chapter preloading, retries and update checks</string>
     <string name="pref_page_controls_hint">Tools menu, gestures and page turns</string>
     <string name="pref_page_tabs_hint">Search engines, suggestions and tab restoration</string>
-    <string name="pref_page_content_hint">Images, page colors and user scripts</string>
+    <string name="pref_page_content_hint">Fonts, text size, images, page colors and user scripts</string>
     <string name="pref_page_privacy_hint">Cookies, site permissions and browsing data</string>
     <string name="pref_page_ad_hint">Blocking rules, pop-ups and site exceptions</string>
     <string name="pref_page_sniff_hint">Reading mode buttons and webpage recognition rules</string>
@@ -990,7 +1004,7 @@
     <string name="rd_overlay_opacity">Tint opacity · %1$d%%</string>
     <string name="pick_previous">Previous element</string>
     <string name="pick_next">Next element</string>
-    <string name="restore_deferred_help">Each restored tab waits until you tap Refresh in that tab.</string>
+    <string name="restore_deferred_help">Tap Refresh to load the page online. If local cache is also enabled, cached pages appear first.</string>
     <string name="oss_licenses">Open source licenses</string>
     <string name="project_feedback">Report an issue</string>
     <string name="project_home">Visit project website</string>

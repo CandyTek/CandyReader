@@ -12,8 +12,12 @@ import android.preference.SwitchPreference;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.MenuItem;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.SearchView;
+import android.widget.TextView;
 
 import com.rc.novelreader.App;
 import com.rc.updater.Updater;
@@ -25,13 +29,18 @@ import com.rc.novelreader.browser.BrowserActivity;
 import com.rc.novelreader.browser.SearchEngines;
 import com.rc.novelreader.browser.SearchEnginesActivity;
 import com.rc.novelreader.browser.StrictSites;
+import com.rc.novelreader.browser.WebFont;
+import com.rc.novelreader.browser.WebTextSize;
+import com.rc.novelreader.data.FontFiles;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.shelf.BookOpening;
 import com.rc.novelreader.shelf.DownloadService;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 @SuppressWarnings("deprecation")
@@ -71,6 +80,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
     }
 
     public static class Prefs extends PreferenceFragment {
+        private static final int PICK_WEB_FONT = 1;
         private static final String PROJECT = "https://github.com/CandyTek/CandyReader";
         private static final java.util.concurrent.ExecutorService FILTER_CHANGES =
                 java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -129,6 +139,11 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
 
         @Override public boolean onPreferenceTreeClick(PreferenceScreen screen, Preference preference) {
             switch (preference.getKey()) {
+                case "web_font": fontDialog(); break;
+                case "text_zoom":
+                    WebTextSize.show(getActivity(), zoom ->
+                            preference.setSummary(App.I.getString(R.string.web_font_percent, zoom)));
+                    break;
                 case "manage_engines": startActivity(new Intent(getActivity(), SearchEnginesActivity.class)); break;
                 case "rules": startActivity(new Intent(getActivity(), RulesActivity.class)); break;
                 case "user_scripts": startActivity(new Intent(getActivity(), ScriptsActivity.class)); break;
@@ -259,10 +274,131 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                     findPreference("marked_ad_pages").setSummary(String.valueOf(AdBlocker.markedPages().size()));
                     break;
                 case "content_settings":
+                    findPreference("web_font").setSummary(getString(R.string.web_font_summary,
+                            WebFont.label(App.prefs().getString("web_font", ""))));
+                    findPreference("text_zoom").setSummary(getString(R.string.web_font_percent, WebTextSize.percent()));
                     String ua = App.prefs().getString("ua_custom", "");
                     findPreference("ua_custom").setSummary(ua.isEmpty() ? getString(R.string.none) : ua);
                     break;
             }
+        }
+
+        private void fontDialog() {
+            String current = App.prefs().getString("web_font", "");
+            List<String> keys = new ArrayList<>(), labels = new ArrayList<>();
+            for (WebFont.Family family : WebFont.Family.values()) {
+                keys.add(family.key);
+                labels.add(getString(family.label));
+            }
+            boolean system = current.startsWith(WebFont.SYSTEM_FILE)
+                    && FontFiles.system(current.substring(WebFont.SYSTEM_FILE.length())) != null;
+            keys.add(null);
+            labels.add(getString(R.string.web_font_more));
+            if (system) {
+                keys.add(current);
+                labels.add(WebFont.label(current));
+            }
+            for (File file : FontFiles.list()) {
+                keys.add(file.getName());
+                labels.add(file.getName());
+            }
+            new AlertDialog.Builder(getActivity()).setTitle(R.string.web_font)
+                    .setSingleChoiceItems(labels.toArray(new String[0]), Math.max(0, keys.indexOf(current)), (dialog, which) -> {
+                        dialog.dismiss();
+                        String key = keys.get(which);
+                        if (key == null || key.startsWith(WebFont.SYSTEM_FILE)) systemFonts(current);
+                        else selectFont(key);
+                    })
+                    .setNeutralButton(R.string.rd_font_import, (dialog, which) -> pickFont())
+                    .setNegativeButton(R.string.cancel, null).show();
+        }
+
+        private void systemFonts(String current) {
+            App.IO.execute(() -> {
+                String[] names = FontFiles.systemNames();
+                App.MAIN.post(() -> {
+                    if (!isResumed()) return;
+                    if (names.length == 0) App.toast(getString(R.string.web_font_none));
+                    else showSystemFonts(names, current);
+                });
+            });
+        }
+
+        private void showSystemFonts(String[] names, String current) {
+            SearchView search = new SearchView(getActivity());
+            search.setIconifiedByDefault(false);
+            search.setQueryHint(getString(R.string.web_font_search));
+            LinearLayout heading = new LinearLayout(getActivity());
+            heading.setOrientation(LinearLayout.VERTICAL);
+            heading.addView(search);
+            TextView empty = new TextView(getActivity());
+            empty.setText(R.string.js_no_match);
+            empty.setPadding(App.dp(20), App.dp(12), App.dp(20), App.dp(12));
+            heading.addView(empty);
+            ArrayAdapter<String> rows = new ArrayAdapter<>(getActivity(),
+                    android.R.layout.simple_list_item_single_choice, new ArrayList<>());
+            AlertDialog dialog = new AlertDialog.Builder(getActivity()).setCustomTitle(heading)
+                    .setSingleChoiceItems(rows, -1, (d, i) -> {
+                        selectFont(WebFont.SYSTEM_FILE + rows.getItem(i));
+                        d.dismiss();
+                    })
+                    .setNegativeButton(R.string.cancel, null).create();
+            SearchView.OnQueryTextListener filter = new SearchView.OnQueryTextListener() {
+                @Override public boolean onQueryTextChange(String text) {
+                    String query = text.trim().toLowerCase(Locale.ROOT);
+                    rows.setNotifyOnChange(false);
+                    rows.clear();
+                    dialog.getListView().clearChoices();
+                    int chosen = -1;
+                    for (String name : names) {
+                        if (!name.toLowerCase(Locale.ROOT).contains(query)) continue;
+                        if ((WebFont.SYSTEM_FILE + name).equals(current)) chosen = rows.getCount();
+                        rows.add(name);
+                    }
+                    rows.notifyDataSetChanged();
+                    if (chosen >= 0) dialog.getListView().setItemChecked(chosen, true);
+                    dialog.getListView().setSelection(Math.max(0, chosen));
+                    return true;
+                }
+                @Override public boolean onQueryTextSubmit(String text) { return true; }
+            };
+            dialog.show();
+            // AlertDialog looks for input fields in the content, skipping the custom title.
+            dialog.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            dialog.getListView().setEmptyView(empty);
+            search.clearFocus();
+            search.setOnQueryTextListener(filter);
+            filter.onQueryTextChange("");
+        }
+
+        private void pickFont() {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+            try {
+                startActivityForResult(intent, PICK_WEB_FONT);
+            } catch (android.content.ActivityNotFoundException e) {
+                try {
+                    startActivityForResult(intent.setAction(Intent.ACTION_GET_CONTENT), PICK_WEB_FONT);
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    App.toast(getString(R.string.no_app_found));
+                }
+            }
+        }
+
+        @Override public void onActivityResult(int request, int result, Intent data) {
+            super.onActivityResult(request, result, data);
+            if (request != PICK_WEB_FONT || result != RESULT_OK || data == null || data.getData() == null) return;
+            App.IO.execute(() -> {
+                File font = FontFiles.importFile(data.getData());
+                App.MAIN.post(() -> {
+                    if (font == null) App.toast(App.I.getString(R.string.rd_font_bad));
+                    else selectFont(font.getName());
+                });
+            });
+        }
+
+        private void selectFont(String key) {
+            App.prefs().edit().putString("web_font", key).apply();
+            if (isAdded()) bind();
         }
 
         private void adListDialog() {

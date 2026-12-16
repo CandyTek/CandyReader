@@ -444,8 +444,8 @@
     <string name="pref_search_custom_sum" formatted="false">用 %s 代表搜索词&#xFF0C;例如 https://example.com/search?q=%s</string>
     <string name="pref_search_suggest">搜索建议</string>
     <string name="pref_search_suggest_sum">输入时向搜索引擎请求建议</string>
-    <string name="pref_restore_tabs">启动时打开上次的页面</string>
-    <string name="pref_restore_tabs_sum">关闭时&#xFF0C;上次的标签页留在标签页视图里&#xFF0C;点选后才加载</string>
+    <string name="pref_restore_tabs">启动时恢复标签页</string>
+    <string name="pref_restore_tabs_sum">开启后回到上次浏览的页面&#xFF0C;其他标签页在选中时加载。关闭后每次启动只打开一个主页标签。</string>
     <string name="pref_links_new_tab">所有链接在新窗口中打开</string>
     <string name="pref_links_new_tab_sum">点击链接时打开新标签页。当前为主页时&#xFF0C;链接在本页打开。</string>
     <string name="pref_same_tab">新窗口链接在当前标签打开</string>
@@ -463,6 +463,17 @@
     <string name="act_nothing_to_read">还没有读过的书</string>
     <string name="pref_default_browser">设为默认浏览器</string>
     <string name="pref_cat_content">网页内容</string>
+    <string name="web_font">网页字体</string>
+    <string name="web_font_default">使用网页原有字体</string>
+    <string name="web_font_summary">%1$s　·　可选系统字体或导入 TTF、OTF&#xFF0C;需启用 JavaScript</string>
+    <string name="web_font_cursive">手写体</string>
+    <string name="web_font_more">更多系统字体…</string>
+    <string name="web_font_device">系统字体 · %1$s</string>
+    <string name="web_font_search">搜索系统字体</string>
+    <string name="web_font_none">没有其他可用的系统字体</string>
+    <string name="web_font_size">网页字体大小</string>
+    <string name="web_font_percent">%1$d%%</string>
+    <string name="web_font_size_range">请输入 %1$d%% 到 %2$d%% 之间的整数&#xFF0C;默认 100%%。</string>
     <string name="pref_ua">浏览器标识 (UA)</string>
     <string name="pref_ua_custom">自定义 UA</string>
     <string name="pref_javascript_sum">关闭后多数网站和小说识别将无法工作</string>
@@ -795,10 +806,10 @@
     <string name="launch_browser">启动时进入浏览器</string>
     <string name="suggest_bookmarks">地址栏搜索书签</string>
     <string name="suggest_history">地址栏搜索历史记录</string>
-    <string name="restore_deferred">恢复上次页面时等待手动加载</string>
+    <string name="restore_deferred">恢复时显示截图和刷新按钮</string>
     <string name="restore_cache">使用本地缓存打开上次页面</string>
-    <string name="restore_cache_help">每个恢复的标签页都只读取本地网页缓存。若没有缓存&#xFF0C;点击刷新可联网加载。</string>
-    <string name="load_restored">加载此页面</string>
+    <string name="restore_cache_help">优先读取本地缓存。没有缓存时显示截图和刷新按钮&#xFF0C;点击刷新才联网加载。</string>
+    <string name="load_restored">刷新并联网加载此页面</string>
     <string name="checked_discovery">✓ 已在书架</string>
     <string name="pick_title">点选网页书名 · 取消</string>
     <string name="pick_cover">点选网页封面 · 取消</string>
@@ -893,7 +904,10 @@
     <string name="strict_click_summary">点击时只允许站内跳转。仍可长按或右键点击站外链接&#xFF0C;从菜单中打开。</string>
     <string name="mute_ad_toasts">关闭广告拦截吐司</string>
     <string name="frequent_page_colors">更频繁地跟随网页颜色</string>
-    <string name="web_blank_turn">轻点网页上方或下方四分之一区域的空白处翻页</string>
+    <string name="web_blank_turn">轻点网页空白处翻页</string>
+    <string name="web_blank_halves">上下分区&#xFF08;各 1/2&#xFF09;</string>
+    <string name="web_blank_thirds">上下各 1/3 分区</string>
+    <string name="web_blank_quarters">上下各 1/4 分区</string>
     <string name="web_volume_turn">音量键翻网页</string>
     <string name="web_float_turn">显示悬浮上下翻页按钮</string>
     <string name="web_float_snap">悬浮翻页按钮自动贴边</string>
@@ -943,7 +957,7 @@
     <string name="pref_page_loading_hint">章节预取、重试和书籍更新</string>
     <string name="pref_page_controls_hint">工具菜单、手势和网页翻页</string>
     <string name="pref_page_tabs_hint">搜索引擎、地址栏建议和标签页恢复</string>
-    <string name="pref_page_content_hint">图片、网页配色和用户脚本</string>
+    <string name="pref_page_content_hint">字体、字号、图片、网页配色和用户脚本</string>
     <string name="pref_page_privacy_hint">Cookie、网站权限和浏览数据</string>
     <string name="pref_page_ad_hint">拦截规则、弹窗和网站例外</string>
     <string name="pref_page_sniff_hint">阅读模式按钮和网页识别规则</string>
@@ -984,7 +998,7 @@
     <string name="rd_overlay_opacity">叠加色不透明度 · %1$d%%</string>
     <string name="pick_previous">上一个元素</string>
     <string name="pick_next">下一个元素</string>
-    <string name="restore_deferred_help">每个恢复的标签页都要单独点击刷新才会加载。</string>
+    <string name="restore_deferred_help">点击刷新才联网加载。若同时启用本地缓存&#xFF0C;优先显示缓存的网页。</string>
     <string name="oss_licenses">开源许可</string>
     <string name="project_feedback">反馈问题</string>
     <string name="project_home">前往官网</string>

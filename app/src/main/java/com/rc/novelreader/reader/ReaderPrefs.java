@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.data.FontFiles;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -201,8 +202,10 @@ public final class ReaderPrefs {
                 t.paper = o.optString("p");
                 // themes saved while textures were numbered: the number picks a paper so the theme keeps one
                 int kind = o.optInt("x");
-                List<Backgrounds.Paper> papers = Backgrounds.papers();
-                if (t.paper.isEmpty() && kind > 0 && !papers.isEmpty()) t.paper = papers.get((kind - 1) % papers.size()).file;
+                if (t.paper.isEmpty() && kind > 0) {
+                    List<Backgrounds.Paper> papers = Backgrounds.papers();
+                    if (!papers.isEmpty()) t.paper = papers.get((kind - 1) % papers.size()).file;
+                }
                 if (Backgrounds.paper(t.paper) == null) t.paper = "";
                 t.image = o.optString("i");
                 custom.add(t);
@@ -210,7 +213,8 @@ public final class ReaderPrefs {
         } catch (Exception ignored) {
         }
         if (find(themeKey) == null) themeKey = "b0";
-        if (find(dayKey) == null || find(dayKey).dark()) dayKey = "b0";
+        Theme day = find(dayKey);
+        if (day == null || day.dark()) dayKey = "b0";
     }
 
     public static void save() {
@@ -264,38 +268,47 @@ public final class ReaderPrefs {
 
     // ------------------------------------------------------------------ themes
 
+    private static Theme flat(int index) {
+        Theme t = new Theme();
+        t.key = "b" + index;
+        t.bg = BUILT_IN[index][0];
+        t.fg = BUILT_IN[index][1];
+        return t;
+    }
+
+    private static Theme paper(Backgrounds.Paper p) {
+        Theme t = new Theme();
+        t.key = "a" + p.file;
+        t.bg = p.color;
+        t.paper = p.file;
+        t.fg = 0xFF2E2A25;
+        if (t.dark()) t.fg = 0xFFA7ADA9;
+        return t;
+    }
+
     /** Built-in themes followed by the user's. */
     public static List<Theme> themes() {
         List<Theme> out = new ArrayList<>();
-        for (int i = 0; i < BUILT_IN.length; i++) {
-            Theme t = new Theme();
-            t.key = "b" + i;
-            t.bg = BUILT_IN[i][0];
-            t.fg = BUILT_IN[i][1];
-            out.add(t);
-        }
-        for (Backgrounds.Paper p : Backgrounds.papers()) {
-            Theme t = new Theme();
-            t.key = "a" + p.file;
-            t.bg = p.color;
-            t.paper = p.file;
-            // the picture decides: dark text on light paper, light on dark
-            t.fg = 0xFF2E2A25;
-            if (t.dark()) t.fg = 0xFFA7ADA9;
-            out.add(t);
-        }
+        for (int i = 0; i < BUILT_IN.length; i++) out.add(flat(i));
+        for (Backgrounds.Paper p : Backgrounds.papers()) out.add(paper(p));
         out.addAll(custom);
         return out;
     }
 
     private static Theme find(String key) {
-        for (Theme t : themes()) if (t.key.equals(key)) return t;
+        // A flat page can open before any paper assets have been measured.
+        for (int i = 0; i < BUILT_IN.length; i++) if (("b" + i).equals(key)) return flat(i);
+        if (key.startsWith("a")) {
+            Backgrounds.Paper p = Backgrounds.paper(key.substring(1));
+            if (p != null) return paper(p);
+        }
+        for (Theme t : custom) if (t.key.equals(key)) return t;
         return null;
     }
 
     public static Theme theme() {
         Theme t = find(themeKey);
-        return t != null ? t : themes().get(0);
+        return t != null ? t : flat(0);
     }
 
     public static void select(Theme t) {
@@ -340,33 +353,16 @@ public final class ReaderPrefs {
 
     // ------------------------------------------------------------------ fonts
 
-    public static File fontDir() {
-        File d = new File(App.I.getFilesDir(), "fonts");
-        if (!d.exists()) d.mkdirs();
-        return d;
-    }
-
     /** The typeface for body text; an unreadable font file falls back to the system face. */
     public static Typeface typeface() {
         if (face != null && font.equals(faceKey)) return face;
         Typeface t = null;
         if (font.equals("serif")) t = Typeface.SERIF;
         else if (font.equals("mono")) t = Typeface.MONOSPACE;
-        else if (!font.isEmpty()) t = fromFile(new File(font));
+        else if (!font.isEmpty()) t = FontFiles.typeface(new File(font));
         if (t == null) t = Typeface.DEFAULT;
         face = t;
         faceKey = font;
         return t;
-    }
-
-    /** null when the file is not a font Android can use. */
-    public static Typeface fromFile(File f) {
-        if (!f.isFile()) return null;
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 26) return new Typeface.Builder(f).build();
-            return Typeface.createFromFile(f);
-        } catch (Throwable e) {
-            return null;
-        }
     }
 }

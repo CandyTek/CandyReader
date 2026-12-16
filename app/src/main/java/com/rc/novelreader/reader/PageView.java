@@ -124,7 +124,8 @@ public class PageView extends View {
     // appearance
     private int mode = COVER, bg, fg, marginL, marginR, extraTop, extraBottom;
     private float lineMult = 1.5f, paraMult = 1f;
-    private boolean indent = true, header = true, footer = true;
+    private boolean indent = true, justify, twoPage, header = true, footer = true;
+    private ReaderPrefs.Theme theme;
     private int[] zones = ReaderPrefs.ZONES_DEFAULT;
     private Bitmap bgBitmap;
     private final Rect bgSrc = new Rect(), bgDst = new Rect();
@@ -288,6 +289,7 @@ public class PageView extends View {
 
     public void setMenuOpen(boolean open) {
         menuOpen = open;
+        if (!open) prepareNearbyLayouts();
         if (open && pendingTap != null) {
             removeCallbacks(pendingTap);
             pendingTap = null;
@@ -312,45 +314,67 @@ public class PageView extends View {
         invalidate();
     }
 
-    /** Re-reads {@link ReaderPrefs} and re-typesets, keeping the reading position. */
+    /** StaticLayout retains our paints. A colour change only needs a redraw, even for a very long chapter. */
     public void applyPrefs() {
-        prepareReflow();
+        float textSize = ReaderPrefs.textSp * getResources().getDisplayMetrics().scaledDensity;
+        Typeface face = ReaderPrefs.typeface();
+        Typeface titleFace = Typeface.create(face, Typeface.BOLD);
+        Typeface bodyFace = ReaderPrefs.bold ? titleFace : face;
+        boolean fakeBold = ReaderPrefs.bold && !bodyFace.isBold();
+        boolean typeset = paint.getTextSize() != textSize || paint.getTypeface() != bodyFace
+                || paint.isFakeBoldText() != fakeBold || titlePaint.getTypeface() != titleFace
+                || paint.getLetterSpacing() != ReaderPrefs.letterPct / 100f
+                || lineMult != ReaderPrefs.linePct / 100f || paraMult != ReaderPrefs.paraPct / 100f
+                || indent != ReaderPrefs.indent || justify != ReaderPrefs.justify;
+        int left = Math.round(ReaderPrefs.marginL * density), right = Math.round(ReaderPrefs.marginR * density);
+        int top = Math.round(ReaderPrefs.marginT * density), bottom = Math.round(ReaderPrefs.marginB * density);
+        boolean reflow = typeset || (mode == SCROLL) != (ReaderPrefs.mode == SCROLL)
+                || twoPage != ReaderPrefs.twoPage || header != ReaderPrefs.header || footer != ReaderPrefs.footer
+                || marginL != left || marginR != right || extraTop != top || extraBottom != bottom;
+        if (reflow) prepareReflow();
+        else if (mode != ReaderPrefs.mode) settleMotion();
         mode = ReaderPrefs.mode;
-        bg = ReaderPrefs.bg();
-        backgroundOverlay = ReaderPrefs.theme().overlay;
-        fg = ReaderPrefs.fg();
+        theme = ReaderPrefs.theme();
+        curlDirty = true;
+        bg = theme.bg;
+        backgroundOverlay = theme.overlay;
+        fg = theme.fg;
         lineMult = ReaderPrefs.linePct / 100f;
         paraMult = ReaderPrefs.paraPct / 100f;
         indent = ReaderPrefs.indent;
+        justify = ReaderPrefs.justify;
+        twoPage = ReaderPrefs.twoPage;
         header = ReaderPrefs.header;
         footer = ReaderPrefs.footer;
         zones = ReaderPrefs.zones;
         gestures = ReaderPrefs.gestures;
         edgeBright = ReaderPrefs.edgeBright;
         ruler = ReaderPrefs.ruler;
-        marginL = Math.round(ReaderPrefs.marginL * density);
-        marginR = Math.round(ReaderPrefs.marginR * density);
-        extraTop = Math.round(ReaderPrefs.marginT * density);
-        extraBottom = Math.round(ReaderPrefs.marginB * density);
-        float sp = getResources().getDisplayMetrics().scaledDensity;
-        Typeface face = ReaderPrefs.typeface();
-        paint.setTypeface(ReaderPrefs.bold ? Typeface.create(face, Typeface.BOLD) : face);
-        paint.setFakeBoldText(ReaderPrefs.bold && !paint.getTypeface().isBold());
+        marginL = left;
+        marginR = right;
+        extraTop = top;
+        extraBottom = bottom;
+        paint.setTypeface(bodyFace);
+        paint.setFakeBoldText(fakeBold);
         paint.setLetterSpacing(ReaderPrefs.letterPct / 100f);
-        paint.setTextSize(ReaderPrefs.textSp * sp);
+        paint.setTextSize(textSize);
         paint.setColor(fg);
-        titlePaint.setTypeface(Typeface.create(face, Typeface.BOLD));
+        titlePaint.setTypeface(titleFace);
         titlePaint.setFakeBoldText(!titlePaint.getTypeface().isBold());
-        titlePaint.setTextSize(ReaderPrefs.textSp * sp * 1.3f);
+        titlePaint.setTextSize(textSize * 1.3f);
         titlePaint.setColor(fg);
-        boolean dark = ReaderPrefs.theme().dark();
+        boolean dark = theme.dark();
         selPaint.setColor(dark ? 0x665FA8FF : 0x553B8BEB);
         hlPaint.setColor(dark ? 0x40FFD36A : 0x55F2C14E);
         handlePaint.setColor(0xFF3B8BEB);
         dropSelection();
         infoPaint.setTextSize(11.5f * density);
         infoPaint.setColor((fg & 0x00FFFFFF) | 0x99000000);
-        relayout(true);
+        if (reflow) relayout(typeset);
+        else {
+            refreshBackground();
+            invalidate();
+        }
     }
 
     /** Shows chapter idx at the given text offset (the chapter is requested from the host). */
@@ -403,7 +427,9 @@ public class PageView extends View {
         s.title = title == null ? "" : title;
         s.text = text == null ? "" : text;
         s.glyphs = glyphs;
-        layout(s);
+        s.layout = null;
+        if (s == cur || s == targetSlot) layout(s);
+        else prepareNearbyLayouts();
         if (dragDir != 0) curlDirty = true;
         // turning back into a chapter that arrives during the turn: its last page is the one coming in
         if (s == targetSlot && s != cur && dragDir < 0) targetPage = pages(s) - 1;
@@ -496,6 +522,14 @@ public class PageView extends View {
 
     public int currentIdx() {
         return cur == null ? 0 : cur.idx;
+    }
+
+    ChapterLayout currentLayout() {
+        return cur == null ? null : cur.layout;
+    }
+
+    boolean night() {
+        return theme.dark();
     }
 
     public int currentOffset() {
@@ -720,20 +754,21 @@ public class PageView extends View {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
         int oldColumnWidth = contentW, oldHeight = contentBottom - contentTop;
-        cols = ReaderPrefs.twoPage && mode != SCROLL && w > h && w >= 560 * density ? 2 : 1;
+        cols = twoPage && mode != SCROLL && w > h && w >= 560 * density ? 2 : 1;
         gutter = cols == 1 ? 0 : Math.max(Math.round(28 * density), (marginL + marginR) / 2 + Math.round(12 * density));
         contentW = Math.max(Math.round(40 * density), (w - marginL - marginR - gutter * (cols - 1)) / cols);
         contentTop = safeTop + extraTop + Math.round((header ? 34 : 12) * density);
         contentBottom = h - safeBottom - extraBottom - Math.round((footer ? 30 : 12) * density);
         if (contentBottom - contentTop < 60 * density) contentBottom = contentTop + Math.round(60 * density);
-        useBackground(Backgrounds.get(ReaderPrefs.theme(), w, h, () -> {
-            useBackground(Backgrounds.get(ReaderPrefs.theme(), getWidth(), getHeight(), null));
-            invalidate();
-        }));
+        refreshBackground();
         for (Slot s : new Slot[]{prev, cur, next}) {
             if (s == null || s.state != READY) continue;
-            if (styleChanged || contentW != oldColumnWidth || s.layout == null) layout(s);
-            else if (contentBottom - contentTop != oldHeight) s.layout.paginate(contentBottom - contentTop);
+            // Keep cached neighbour text through a run of font/spacing edits. Only the visible
+            // chapter needs new lines immediately. Turns and scrolling prepare the other slots.
+            if (styleChanged || contentW != oldColumnWidth) s.layout = null;
+            if (s.layout == null) {
+                if (s == cur) layout(s);
+            } else if (contentBottom - contentTop != oldHeight) s.layout.paginate(contentBottom - contentTop);
         }
         applyAnchor();
         invalidate();
@@ -742,7 +777,20 @@ public class PageView extends View {
     private void layout(Slot s) {
         if (contentW <= 0 || s.text == null) return;
         s.layout = ChapterLayout.build(s.title, s.text, paint, titlePaint, contentW, contentBottom - contentTop,
-                lineMult, paraMult, indent, ReaderPrefs.justify, s.glyphs);
+                lineMult, paraMult, indent, justify, s.glyphs);
+    }
+
+    private void ensureLayout(Slot s) {
+        if (s != null && s.state == READY && s.layout == null) layout(s);
+    }
+
+    /** Warm the next spread before a turn. During display edits only the visible text needs work. */
+    private void prepareNearbyLayouts() {
+        if (!ready() || menuOpen) return;
+        int height = contentBottom - contentTop;
+        if (mode == SCROLL ? scrollY <= height : page <= 1) ensureLayout(prev);
+        if (mode == SCROLL ? scrollY + 2 * height >= columnHeight(cur) : page + 2 >= pages(cur))
+            ensureLayout(next);
     }
 
     private void applyAnchor() {
@@ -759,6 +807,7 @@ public class PageView extends View {
 
     private void notifyPosition() {
         if (host == null || cur == null) return;
+        prepareNearbyLayouts();
         host.onPosition(cur.idx, page, pages(cur), currentOffset());
     }
 
@@ -949,10 +998,19 @@ public class PageView extends View {
         invalidate();
     }
 
+    private void refreshBackground() {
+        useBackground(Backgrounds.get(theme, getWidth(), getHeight(), () -> {
+            useBackground(Backgrounds.get(theme, getWidth(), getHeight(), null));
+            invalidate();
+        }));
+    }
+
     /** A paper texture is a tile repeated over the page at the screen's density, a picture fills the page. */
     private void useBackground(Bitmap b) {
+        if (bgBitmap == b) return;
+        curlDirty = true;
         bgBitmap = b;
-        if (b != null && Backgrounds.tiled(ReaderPrefs.theme())) {
+        if (b != null && Backgrounds.tiled(theme)) {
             android.graphics.BitmapShader s = new android.graphics.BitmapShader(b,
                     android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT);
             android.graphics.Matrix m = new android.graphics.Matrix();
@@ -984,7 +1042,7 @@ public class PageView extends View {
         }
         // fill the page, cropping what does not fit
         int bw = b.getWidth(), bh = b.getHeight();
-        if (Backgrounds.sheet(ReaderPrefs.theme())) {
+        if (Backgrounds.sheet(theme)) {
             // a sheet of paper has edges of its own: all four stay, whatever the shape of the screen
             bgSrc.set(0, 0, bw, bh);
         } else if ((long) bw * h > (long) bh * w) {
@@ -1094,6 +1152,7 @@ public class PageView extends View {
     }
 
     private void drawColumn(Canvas c, Slot s, float y) {
+        ensureLayout(s);
         if (s.state != READY || s.layout == null) {
             drawMessage(c, s, y, y + (contentBottom - contentTop) * 0.2f);
             return;
@@ -1125,6 +1184,7 @@ public class PageView extends View {
                 return false;
             } else if (cur.idx + 1 < host.chapterCount() || (cur.idx + 1 < count() && cur.state == READY)) {
                 if (next == null || next.idx != cur.idx + 1) next = request(cur.idx + 1, false);
+                ensureLayout(next);
                 targetSlot = next;
                 targetPage = 0;
             }
@@ -1134,6 +1194,7 @@ public class PageView extends View {
                 targetPage = page - 1;
             } else if (cur.idx > 0) {
                 if (prev == null || prev.idx != cur.idx - 1) prev = request(cur.idx - 1, true);
+                ensureLayout(prev);
                 targetSlot = prev;
                 targetPage = pages(prev) - 1;
             }
@@ -1273,6 +1334,7 @@ public class PageView extends View {
                     if (prev == null || prev.idx != cur.idx - 1) prev = request(cur.idx - 1, true);
                     next = cur;
                     cur = prev;
+                    ensureLayout(cur);
                     prev = null;
                     cur.fromEnd = cur.state != READY;
                     scrollY += columnHeight(cur) + gap;
@@ -1286,6 +1348,7 @@ public class PageView extends View {
             } else if (scrollY >= curH + gap && next != null) {
                 prev = cur;
                 cur = next;
+                ensureLayout(cur);
                 next = null;
                 cur.fromEnd = false;
                 scrollY -= curH + gap;
@@ -1585,7 +1648,7 @@ public class PageView extends View {
         float half = rulerBand() / 2;
         if (rulerY <= 0) rulerY = contentTop + (contentBottom - contentTop) * 0.35f;
         rulerY = Math.max(contentTop + half, Math.min(contentBottom - half, rulerY));
-        fill.setColor(ReaderPrefs.theme().dark() ? 0xB0000000 : 0x78000000);
+        fill.setColor(theme.dark() ? 0xB0000000 : 0x78000000);
         c.drawRect(0, 0, getWidth(), rulerY - half, fill);
         c.drawRect(0, rulerY + half, getWidth(), getHeight(), fill);
     }
@@ -1661,6 +1724,7 @@ public class PageView extends View {
             s = cur;
             pg = page + 1;
         } else if (next != null && next.idx == cur.idx + 1 && next.state == READY) {
+            ensureLayout(next);
             s = next;
         }
         int w = getWidth();
@@ -1883,7 +1947,8 @@ public class PageView extends View {
     // ------------------------------------------------------------------ selection and highlight
 
     private boolean ready() {
-        return cur != null && cur.state == READY && cur.layout != null && !cur.layout.lines.isEmpty();
+        ChapterLayout layout = currentLayout();
+        return layout != null && cur.state == READY && !layout.lines.isEmpty();
     }
 
     private float colX(int k) {

@@ -96,6 +96,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private static long readMs, lastSeen;
     private View topBar, bottomBar, displayPanel, tocPanel;
     private boolean keepStatusBar, keepNavBar;
+    private int appliedOrientation = -1;
     private TocDrawerLayout drawer;
     private TextView bookTitle, sourceUrl, btnShelf, btnNight, seekTip, tocInfo;
     private SeekBar seek;
@@ -251,7 +252,6 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         page.setLoadingText(getString(R.string.loading), getString(R.string.waited));
         // an imported book has no page to open
         page.setErrorLabels(getString(R.string.retry), book.local() ? null : getString(R.string.err_open_web), getString(R.string.verify));
-        page.applyPrefs();
         sheets = new ReaderSheets(this);
         tools = new ReaderTools(this, sheets);
         sheets.tools = tools;
@@ -461,7 +461,9 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         }
         lastReadChapter = chapters.get(idx);
         lastReadOffset = offset;
-        ReadingPlaces.saveProgress(lastReadChapter, offset);
+        boolean closing = isFinishing() && !closeRecorded;
+        ReadingPlaces.saveProgress(lastReadChapter, offset, closing);
+        if (closing) closeRecorded = true;
     }
 
     private void recordClose() {
@@ -1023,7 +1025,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         page.applyPrefs();
         showSystemUi(menuVisible());
         bindNightButton();
-        bindDisplayPanel();
+        if (displayPanel.getVisibility() == View.VISIBLE) bindDisplayPanel();
     }
 
     private void bindNightButton() {
@@ -1662,14 +1664,20 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     @SuppressWarnings("SourceLockedOrientationActivity")
     void applyWindowPrefs() {
         WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.screenBrightness = ReaderPrefs.brightness < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        float brightness = ReaderPrefs.brightness < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 : Math.max(0.01f, ReaderPrefs.brightness / 100f);
-        getWindow().setAttributes(lp);
+        if (lp.screenBrightness != brightness) {
+            lp.screenBrightness = brightness;
+            getWindow().setAttributes(lp);
+        }
         keepAwake();
-        int want = ReaderPrefs.orient == 1 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                : ReaderPrefs.orient == 2 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
-        if (getRequestedOrientation() != want) setRequestedOrientation(want);
+        if (appliedOrientation != ReaderPrefs.orient) {
+            appliedOrientation = ReaderPrefs.orient;
+            int want = appliedOrientation == 1 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    : appliedOrientation == 2 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+            if (getRequestedOrientation() != want) setRequestedOrientation(want);
+        }
         if (eyeView != null) {
             eyeView.setVisibility(ReaderPrefs.eye > 0 ? View.VISIBLE : View.GONE);
             eyeView.setBackgroundColor(android.graphics.Color.argb(ReaderPrefs.eye * 2, 255, 150, 40));
@@ -1678,10 +1686,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     void changed() {
         ReaderPrefs.save();
+        boolean night = page.night();
         page.applyPrefs();
-        showSystemUi(menuVisible());
+        if (night != page.night()) showSystemUi(menuVisible());
         applyWindowPrefs();
-        bindDisplayPanel();
+        if (displayPanel.getVisibility() == View.VISIBLE) bindDisplayPanel();
         listenForShake(ReaderPrefs.shake);
     }
 
@@ -1714,6 +1723,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     };
 
     private void listenForShake(boolean on) {
+        if (!on && sensors == null) return;
         if (sensors == null) sensors = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
         if (sensors == null) return;
         sensors.unregisterListener(shake);
@@ -1737,7 +1747,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             return;
         }
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) == 0)
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (ReaderPrefs.screenMin > 0 && !autoOn) App.MAIN.postDelayed(screenOff, ReaderPrefs.screenMin * 60000L);
     }
 
@@ -2250,7 +2261,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             hideMenus();
             sheets.layout();
         });
-        rebuildThemes();
+        App.IO.execute(Backgrounds::papers);
     }
 
     /** One dot per theme; the user's own can be edited with a long press, "+" makes a new one. */
@@ -2293,6 +2304,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private void bindDisplayPanel() {
+        if (themeList.isEmpty()) rebuildThemes();
         ((TextView) findViewById(R.id.fontValue)).setText(String.valueOf(ReaderPrefs.textSp));
         ((TextView) findViewById(R.id.lineValue)).setText(String.format(java.util.Locale.US, "%.1f", ReaderPrefs.linePct / 100f));
         findViewById(R.id.modeCover).setSelected(ReaderPrefs.mode == PageView.COVER);
@@ -2307,6 +2319,9 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         for (int i = 0; i < themeList.size() && i < row.getChildCount(); i++) {
             ReaderPrefs.Theme t = themeList.get(i);
             boolean on = t.key.equals(ReaderPrefs.themeKey);
+            View dot = row.getChildAt(i);
+            if (dot.getBackground() != null && dot.isSelected() == on) continue;
+            dot.setSelected(on);
             GradientDrawable d = new GradientDrawable();
             d.setCornerRadius(App.dp(17));
             // a texture or picture shows as a shaded dot
@@ -2316,7 +2331,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                         android.graphics.Color.green(t.bg) * 5 / 6, android.graphics.Color.blue(t.bg) * 4 / 5)});
             } else d.setColor(t.bg);
             d.setStroke(App.dp(on ? 2 : 1), on ? 0xFF6FBFAE : 0x55FFFFFF);
-            row.getChildAt(i).setBackground(d);
+            dot.setBackground(d);
         }
     }
 

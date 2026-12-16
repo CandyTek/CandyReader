@@ -48,6 +48,17 @@ final class ChapterLayout {
         /** Added after every character of a stretched line, and the layout index stretching starts at. */
         float gap;
         int stretchFrom;
+        boolean stretchPending;
+
+        // Pagination only needs line breaks and heights. Measure character advances once,
+        // when the line first becomes visible or selection needs its horizontal positions.
+        boolean stretched() {
+            if (stretchPending) {
+                stretchPending = false;
+                stretch(this);
+            }
+            return xs != null;
+        }
     }
 
     final List<Line> lines = new ArrayList<>();
@@ -69,7 +80,7 @@ final class ChapterLayout {
         if (title != null && !title.isEmpty()) {
             y += textSize * 0.4f;
             StaticLayout tl = heading(title, titlePaint, width);
-            cl.add(tl, y, -1, 0);
+            cl.add(tl, y, -1, 0, false);
             y += tl.getHeight() + textSize * 1.3f;
         }
         boolean cjk = Texts.mostlyCjk(text);
@@ -83,9 +94,7 @@ final class ChapterLayout {
                 // words are spread by the layout itself; text without spaces between words is spread here
                 CharSequence paragraph = withImages(indent + text.substring(pos, nl), images);
                 StaticLayout pl = make(paragraph, paint, width, lineMult, justify && !cjk);
-                int first = cl.lines.size();
-                cl.add(pl, y, pos, indent.length());
-                if (justify && cjk && !(paragraph instanceof Spanned)) cl.stretch(first, width);
+                cl.add(pl, y, pos, indent.length(), justify && cjk && !(paragraph instanceof Spanned));
                 y += pl.getHeight() + paraGap;
             }
             pos = nl + 1;
@@ -152,7 +161,7 @@ final class ChapterLayout {
                 .build();
     }
 
-    private void add(StaticLayout l, float y, int paraStart, int indentLen) {
+    private void add(StaticLayout l, float y, int paraStart, int indentLen, boolean stretch) {
         for (int i = 0; i < l.getLineCount(); i++) {
             Line ln = new Line();
             ln.layout = l;
@@ -162,6 +171,7 @@ final class ChapterLayout {
             ln.bottom = y + l.getLineBottom(i);
             ln.paraStart = paraStart;
             ln.indentLen = indentLen;
+            ln.stretchPending = stretch && i + 1 < l.getLineCount();
             int base = Math.max(0, paraStart);
             ln.offset = base + Math.max(0, l.getLineStart(i) - indentLen);
             ln.end = paraStart < 0 ? 0 : base + Math.max(0, l.getLineEnd(i) - indentLen);
@@ -170,40 +180,37 @@ final class ChapterLayout {
     }
 
     /**
-     * Stretches the lines of the paragraph added last, except its final one, to the right margin by widening
+     * Stretches a non-final line of a paragraph to the right margin by widening
      * the space after every character alike. Line breaking leaves a ragged edge wherever a punctuation mark
      * may not start a line or a narrow character (a digit, a Latin letter) sits among the wide ones.
      */
-    private void stretch(int first, int width) {
-        for (int i = first; i < lines.size() - 1; i++) {
-            Line ln = lines.get(i);
-            StaticLayout l = ln.layout;
-            int start = l.getLineStart(ln.line), end = l.getLineVisibleEnd(ln.line);
-            int from = start + (ln.line == 0 ? ln.indentLen : 0);
-            if (end - from < 8) continue;
-            float[] adv = new float[end - start];
-            l.getPaint().getTextWidths(l.getText(), start, end, adv);
-            float natural = 0;
-            int gaps = -1;
-            for (int k = 0; k < adv.length; k++) {
-                natural += adv[k];
-                // a character without an advance of its own (second half of a pair, a combining mark) is not spaced
-                if (start + k >= from && adv[k] > 0) gaps++;
-            }
-            float slack = width - natural;
-            // a line that falls far short was broken for another reason (a long address): leave it alone
-            if (gaps < 4 || slack < 0.5f || slack > l.getPaint().getTextSize() * 3) continue;
-            ln.gap = slack / gaps;
-            ln.stretchFrom = from;
-            ln.xs = new float[adv.length + 1];
-            float x = 0;
-            for (int k = 0; k < adv.length; k++) {
-                ln.xs[k] = x;
-                x += adv[k];
-                if (start + k >= from && adv[k] > 0) x += ln.gap;
-            }
-            ln.xs[adv.length] = x - ln.gap;
+    private static void stretch(Line ln) {
+        StaticLayout l = ln.layout;
+        int start = l.getLineStart(ln.line), end = l.getLineVisibleEnd(ln.line);
+        int from = start + (ln.line == 0 ? ln.indentLen : 0);
+        if (end - from < 8) return;
+        float[] adv = new float[end - start];
+        l.getPaint().getTextWidths(l.getText(), start, end, adv);
+        float natural = 0;
+        int gaps = -1;
+        for (int k = 0; k < adv.length; k++) {
+            natural += adv[k];
+            // a character without an advance of its own (second half of a pair, a combining mark) is not spaced
+            if (start + k >= from && adv[k] > 0) gaps++;
         }
+        float slack = l.getWidth() - natural;
+        // a line that falls far short was broken for another reason (a long address): leave it alone
+        if (gaps < 4 || slack < 0.5f || slack > l.getPaint().getTextSize() * 3) return;
+        ln.gap = slack / gaps;
+        ln.stretchFrom = from;
+        ln.xs = new float[adv.length + 1];
+        float x = 0;
+        for (int k = 0; k < adv.length; k++) {
+            ln.xs[k] = x;
+            x += adv[k];
+            if (start + k >= from && adv[k] > 0) x += ln.gap;
+        }
+        ln.xs[adv.length] = x - ln.gap;
     }
 
     int pageOfOffset(int offset) {
@@ -260,7 +267,7 @@ final class ChapterLayout {
         Line l = lines.get(lineIdx);
         if (l.paraStart < 0) return -1;
         int at;
-        if (l.xs != null) {
+        if (l.stretched()) {
             // as the layout answers: the character boundary nearest to x
             int k = 0;
             while (k < l.xs.length - 1 && x >= (l.xs[k] + l.xs[k + 1]) / 2) k++;
@@ -279,7 +286,7 @@ final class ChapterLayout {
         Line l = lines.get(lineIdx);
         if (l.paraStart < 0) return -1;
         int at;
-        if (l.xs != null) {
+        if (l.stretched()) {
             int k = 0;
             while (k < l.xs.length - 1 && x >= (l.xs[k] + l.xs[k + 1]) / 2) k++;
             at = l.layout.getLineStart(l.line) + k;
@@ -291,7 +298,7 @@ final class ChapterLayout {
     /** x of the chapter offset on the line; an offset at or past the line's end gives its right edge. */
     float xOf(int lineIdx, int offset) {
         Line l = lines.get(lineIdx);
-        if (l.xs != null) {
+        if (l.stretched()) {
             int k = offset >= l.end ? l.xs.length - 1
                     : Math.max(l.offset, offset) - l.paraStart + l.indentLen - l.layout.getLineStart(l.line);
             return l.xs[Math.max(0, Math.min(k, l.xs.length - 1))];
@@ -305,13 +312,13 @@ final class ChapterLayout {
         int i = from;
         while (i < to) {
             Line a = lines.get(i);
-            if (a.xs != null) {
+            if (a.stretched()) {
                 drawStretched(c, a);
                 i++;
                 continue;
             }
             int j = i;
-            while (j + 1 < to && lines.get(j + 1).layout == a.layout && lines.get(j + 1).xs == null) j++;
+            while (j + 1 < to && lines.get(j + 1).layout == a.layout && !lines.get(j + 1).stretched()) j++;
             Line b = lines.get(j);
             c.save();
             c.translate(0, a.layoutTop);

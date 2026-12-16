@@ -58,11 +58,12 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   link once, long-press or right-click it and open it from the menu. The two former lists merge on upgrade.
   Under Settings → Ad blocking, each option applies only to listed sites by default. If you enable
   an option on all sites, it uses its own exceptions. Use Tools to turn it off or back on for the current site.
-- **Tabs after a restart** - the tabs of last time come back in the tab views with their previews, but none is
-  loaded until you pick it. Settings can open the last page on launch, wait for a tap to load it, or read
-  it from the WebView cache. While waiting for a tap, the tab displays its saved preview with a central refresh button.
-  After a cache miss, tap reload to load the page online.
-  The app can start in the bookshelf or browser. Back on the first page of a tab opens the browser home
+- **Tabs after a restart** - the browser starts with one home tab by default. Turn on **Restore tabs on startup**
+  to return to the last page and load the other tabs when selected. The local cache option opens cached pages
+  immediately and shows a screenshot with a Refresh button if the page is missing. The screenshot option alone
+  goes straight to the preview. With both options enabled, the cache takes priority. Tap Refresh in the middle
+  of the screenshot or in the address bar to load the page online.
+- **Home and Back** - the app can start in the bookshelf or browser. Back on the first page of a tab opens the browser home
   page. Back again closes it and returns to the most recently viewed tab. On the last home tab,
   Back stays there by default. A browser setting opens the bookshelf instead.
 - **Address bar** - URL or search, suggestions from bookmarks, history and the search engine, paste-and-go,
@@ -76,14 +77,23 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   opens the chapter or book details on success, even when the reading buttons are hidden.
 - **Page controls** - match the browser controls, status bar and navigation bar to the page color.
   You can also enable faster color matching. Turn pages with the volume
-  keys, draggable up/down buttons, or a tap on blank space in the top or bottom quarter of the page
-  (requires JavaScript). Choose the distance as a percentage of the visible height and optionally snap
+  keys, draggable up/down buttons, or a tap on blank space. Under **Settings → Browser controls → Tap blank
+  areas to turn pages**, choose the top and bottom halves, thirds or quarters, or turn it off. A tap in
+  the upper zone scrolls up and one in the lower zone scrolls down. Blank-area taps require JavaScript.
+  Choose the distance as a percentage of the visible height and optionally snap
   the buttons to the nearest side. You can also show only the page-down button.
   “Read web page aloud” (Ctrl+Shift+U) reads the article with an installed
   Android voice. You can also select text and choose “Read selection aloud”. The toolbar pauses, resumes,
   skips paragraphs and lets you jump by tapping the paragraph count. The page follows the spoken phrase,
   with word highlighting on engines that supply timing. The toolbar also shows the phrase as a caption.
   Choose a speed from 0.5× to 3×, an installed offline voice, or turn off scrolling in the voice menu.
+- Under **Settings → Page content → Web page font**, choose a system family or use **More system fonts**
+  to search the device by file name. You can also import a local TTF or OTF file or use one already imported
+  in the reader. The browser and reader remember separate choices. Select **Use the page font** to restore
+  the default. Custom fonts require JavaScript and some pages restrict which fonts can load.
+- **Web page font size** under **Settings → Page content** shares its value with **Text size** in Tools.
+  Enter a whole percentage from 50 to 200 or drag the slider. Tap OK to save or 100% to reset.
+  Tools previews changes on the open page. Cancel restores the previous size.
 - **Mark as ad page** - block one address, the host at its current port, the host on every port, or URLs
   matching a custom regular expression. Manage saved rules in ad-blocking settings.
 - **Start page** - home favorites, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
@@ -242,6 +252,7 @@ rendering engine, sites whose last chapter simply has no next link), so the same
 a request every time.
 The reader keeps the same chapter and character when the font changes, the screen rotates, the display size changes, or a
 multi-window session resizes the page. Reopening the book returns to the page containing that character.
+Switching themes, night mode or volume-key controls reuses the current layout, including in imported books.
 
 The five reader buttons pair icons with labels. Tap **More** to open a bottom sheet with book tools
 and direct access to appearance, controls, text and voice options.

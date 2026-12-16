@@ -356,12 +356,20 @@ adblock/assets/          full build's EasyList, native engine resources and thir
 - `AdPageRules` keeps existing exact addresses and distinguishes host with effective port, host on all ports,
   and regular expressions. Navigation and subresource checks share an immutable compiled snapshot.
 - `WebPaging` uses the visible page height for volume keys, floating controls and blank-area taps.
+  `web_blank_turn` stores a string. 0 disables taps and 2, 3 or 4 sets the fraction at each edge.
+  Migrate the old boolean before inflating settings. A previous true value selects quarters.
   The optional `web_float_down_only` hides the upper button and its spacing together.
   Blank-area detection runs in the displayed document. `WebSpeech` uses the same text extraction as
   `ReadingView` for whole pages. Selection speech reads only the selected text. Its foreground toolbar
   navigates paragraphs, while sentence-sized utterances keep pause/resume useful without word timing.
   The page uses DOM ranges for following and CSS highlights on supporting WebViews. Both the marks and the
   system speech engine are released when the document changes, the user closes the toolbar or the browser pauses.
+- `FontFiles` holds imported files in the backed-up fonts directory. The browser stores an imported file
+  name, a `family/` key or a `system/` file name in `web_font`, independently of `r_font`. System files resolve
+  only in read-only font directories. `WebFont` uses fixed CSS families or a per-tab, single-use virtual
+  resource. Keep file and content URL access restricted. Applying a font needs JavaScript and works on
+  live tabs without reloading. `WebTextSize` in Settings and Tools shares the integer `text_zoom` (50–200).
+  Text zoom uses WebSettings and works without JavaScript.
 - The progress line is shown while `Tab.busy()`, i.e. from the moment a page is asked for (`Tab.begin`, or the
   engine reporting progress under 100), not from `onPageStarted`, which only comes once the server has
   answered; the shown value never drops under `FIRST_PROGRESS`. Reload through `Tab.reload()`, stop through
@@ -387,12 +395,12 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   half-size RGB_565 bitmap) when the tab is left, when a tab view opens and in `onPause`; ordinary tabs
   also keep it in `files/tabthumbs/<id>.jpg` (not part of a backup), incognito tabs in memory only. Sleeping
   tabs hold no bitmap while no tab view is up (`release`); the views read the file when they need it.
-- **Tabs after a restart (owner's request, 2026-11-24):** `restoreTabs` always brings the saved tabs back as
-  `pendingUrl` entries with their id, title and picture, and loads none of them; the browser opens a start
-  page. Only the switch `restore_tabs`, a recreated activity or a death in front (`browser_front`) also show
-  the tab that was in front. With `restore_tabs`, `restore_deferred` waits for a tap and `restore_cache`
-  uses WebView's cache-only mode for the restored address. The deferred view uses the local tab thumbnail
-  until the user taps refresh. Background tabs remain dormant.
+- **Tabs after a restart (owner's request, 2026-12-15).** With `restore_tabs` off, start with one home tab
+  unless an incoming intent supplies a destination. With it on, restore the last selected tab and leave
+  background tabs dormant until selected. `restore_cache` takes priority over `restore_deferred`. A main-frame
+  `ERR_CACHE_MISS` in cache-only mode uses the same thumbnail and Refresh button as a deferred tab, even
+  with `restore_deferred` off. Keep the thumbnail intact and ignore subresource misses. Either Refresh
+  button loads the address online in one tap. With neither option set, selected tabs load normally.
 - The icon in front of the address is the search engine's while a search can be typed (editing, or the start
   page), and then opens `SearchEngines.pick`; on a page it is the security icon and opens the page info.
   The engine icon is the site icon the browser already has, else a letter: never fetch one.
@@ -463,8 +471,11 @@ adblock/assets/          full build's EasyList, native engine resources and thir
 - The shelf animation chooser offers cover dissolve and 100° or 180° hinged openings in every build.
   `HingedOpening` transforms the live reader and projects the two faces of the cover in a sibling view.
   The expanding page's clip belongs to the reader alone so the cover's corners can extend past the paper.
-- Settings are static fields of `ReaderPrefs`; change one, then call `ReaderActivity.changed()` (save,
-  re-typeset keeping the position, window flags). Themes are addressed by key ("b0".."b4" flat, "a<file>" papers, "c..."
+- Settings are static fields of `ReaderPrefs`. Change one, then call `ReaderActivity.changed()` to save
+  and apply it. `PageView.applyPrefs` reuses the text paints and lines for colour and control changes.
+  A height change only paginates. Font metrics or width changes rebuild the current chapter and leave
+  cached neighbour text ready for layout near a boundary. CJK justification measures each line at first
+  draw or hit test. Themes are addressed by key ("b0".."b4" flat, "a<file>" papers, "c..."
   the user's), never by index.
 - Tap zones: `ReaderPrefs.zones`, 9 actions row by row. The zone editor refuses a grid without a menu cell.
 - `TocDrawerLayout` intercepts rightward drags in a 24dp strip extended by the system Back inset
@@ -552,10 +563,10 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   com.google.android.webview due to installPackageLI"; seen on the owner's phone on 2026-11-15), and it looks
   like a crash. It cannot be prevented, so nothing may depend on `onPause` alone: the reader writes the place
   inside the chapter 1.5 s after the page rests (`savePosition`), the browser writes its tab list 3 s after a
-  change (`saveTabsSoon`). The prefs `reader_front` (book id) and `browser_front` are set in `onResume` and
-  removed in `onPause`; one left behind means such a death. `ReaderActivity.resumeAfterKill` (called by the
+  change (`saveTabsSoon`). The reader sets `reader_front` (book id) in `onResume` and removes it in
+  `onPause`. A value left behind indicates such a death. `ReaderActivity.resumeAfterKill` (called by the
   first shelf or browser of the next process) reopens that book, at most once a minute so a reader that dies on
-  opening cannot lock the shelf away; the browser restores its tabs as it does after being recreated.
+  opening cannot lock the shelf away. Browser recovery follows the same `restore_tabs` setting as a cold start.
   Diagnose a reported "crash" with `adb shell dumpsys activity exit-info com.rc.novelreader` before looking
   for an exception.
 - `Library.extendLinked` finding a chapter must be followed by moving there (`extendLinked()` in the activity
@@ -734,7 +745,7 @@ exceptions must reach the native parser intact. List updates are explicit user a
 | `check_at_end` | reader re-reads the contents page at the last page | Refresh chip in the contents drawer |
 | `preload_chapters` | Fetch one chapter per interval within `reader_distance` on each side | Fetch on a page turn. Cached neighbours still load locally. |
 | `search_suggest` | completions from the search engine | local history/bookmark suggestions |
-| `restore_tabs` | loading the tab that was in front last time on start | start page; last time's tabs wait unloaded in the tab views |
+| `restore_tabs` | restoring the last session and opening the selected tab on startup | one home tab |
 | `auto_retry` (**on** by default, see "Failed chapters") | Retry a failed chapter at the shared `reader_interval` while reading | Retry button on the page |
 | `app_update` | startup release check, 24 h after a successful check | "Check for a new version now" in the settings |
 | `app_update_preview` | include recent prereleases when checking | latest stable release |
@@ -850,7 +861,7 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
 - Recovery after a foreground death was run with `adb shell am crash com.rc.novelreader` (the reader came back
   on its chapter above the restored browser; `run-as ... kill -9` is refused on that device). The Android 13
   reader also kept its chapter offset through rotation, display size and density changes, freeform resizing,
-  split screen and a subsequent force-stop/relaunch. The browser dying in front (`browser_front`) and a
+  split screen and a subsequent force-stop/relaunch. The browser dying in front and a
   real WebView update have not been exercised.
 - `Urls.normalize` leaves the port out, so two sites on one host that differ only in the port are one site to
   the library (same books, same cached chapters). Left as it is: changing the key would orphan the books
@@ -868,8 +879,9 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
 - The Android 13 test device has eSpeak NG installed for the browser's system-voice tests. The book reader's
   passage loop, highlight, pause and chapter hand-over were exercised through the online voice against a
   server that answers every request with a beep. The system-voice smoke test checks closing the reader during speech.
-  Font import and background pictures (system file picker)
-  were not exercised; screen-off timer only by reading the code.
+  The Android 13 browser imported TTF and OTF files from the system picker. Local pages displayed both,
+  as well as a system font found by name and a typed 123% text size. The reader's font and background
+  pickers remain untested on a device. The screen-off timer was checked only by reading the code.
 - The AI assistant has never made a real request (no key at hand): only its settings dialog was opened.
   WebDAV upload/download, EPUB import on a device (unit test only), the word-list review cards, the night
   schedule, shake, double tap and the brightness edge are untested on a device.
