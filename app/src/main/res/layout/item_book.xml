@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<com.rc.novelreader.shelf.BookCell xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical">
 
     <FrameLayout
         android:layout_width="match_parent"
+        android:clipChildren="false"
         android:layout_height="wrap_content">
 
         <com.rc.novelreader.shelf.CoverView
@@ -14,11 +15,26 @@
             android:layout_height="wrap_content"
             android:scaleType="centerCrop" />
 
+        <ImageView
+            android:id="@+id/pinned"
+            android:layout_width="20dp"
+            android:layout_height="22dp"
+            android:layout_gravity="top|start"
+            android:layout_marginStart="12dp"
+            android:background="@drawable/pin_ribbon"
+            android:contentDescription="@string/sh_pinned"
+            android:elevation="3dp"
+            android:padding="3dp"
+            android:src="@drawable/ic_pin"
+            android:tint="@color/brand_dark"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/badge"
             android:elevation="4dp"
             android:layout_width="wrap_content"
-            android:layout_height="18dp"
+            android:layout_height="wrap_content"
+            android:minHeight="18dp"
             android:layout_gravity="top|end"
             android:layout_margin="4dp"
             android:background="@drawable/badge_bg"
@@ -31,6 +47,7 @@
 
         <TextView
             android:id="@+id/cacheQueued"
+            android:elevation="4dp"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|start"
@@ -62,7 +79,8 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="7dp"
         android:ellipsize="end"
-        android:lines="2"
+        android:maxLines="2"
+        android:fontFamily="sans-serif-medium"
         android:fallbackLineSpacing="false"
         android:textColor="@color/text_primary"
         android:textSize="13.5sp" />
@@ -73,9 +91,10 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:fallbackLineSpacing="false"
-        android:singleLine="true"
+        android:maxLines="1"
         android:textColor="@color/text_secondary"
-        android:textSize="11sp" />
+        android:ellipsize="end"
+        android:textSize="11.5sp" />
 
     <TextView
         android:id="@+id/bookCategory"
@@ -88,4 +107,4 @@
         android:textColor="@color/brand_dark"
         android:textSize="11sp"
         android:visibility="invisible" />
-</LinearLayout>
+</com.rc.novelreader.shelf.BookCell>

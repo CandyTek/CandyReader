@@ -2,16 +2,20 @@
 <resources>
     <color name="brand">#2F6F62</color>
     <color name="brand_dark">#24574D</color>
+    <color name="brand_soft">#E0F0EA</color>
+    <color name="home_bookmarks">#AB681A</color>
+    <color name="home_downloads">#3B6593</color>
+    <color name="home_offline">#715989</color>
     <color name="surface">#FFFFFF</color>
-    <color name="page_bg">#F4F5F3</color>
+    <color name="page_bg">#F6F8F6</color>
     <color name="text_primary">#1F2421</color>
-    <color name="text_secondary">#6B736F</color>
+    <color name="text_secondary">#606E69</color>
     <color name="divider">#E3E6E3</color>
-    <color name="field_bg">#EDEFEC</color>
+    <color name="field_bg">#EDF2F0</color>
     <color name="badge">#D9483B</color>
     <color name="reader_panel">#FF222624</color>
     <color name="reader_panel_text">#E8ECE9</color>
-    <color name="reader_panel_dim">#8C9792</color>
+    <color name="reader_panel_dim">#AAB6B1</color>
     <color name="reader_accent">#6FBFAE</color>
 
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
@@ -21,7 +25,8 @@
         <item name="android:windowBackground">@color/page_bg</item>
         <item name="android:statusBarColor">@color/surface</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:navigationBarColor">@color/surface</item>
+        <!-- Older systems draw white navigation buttons. The v27 theme supports dark buttons. -->
+        <item name="android:navigationBarColor">@color/text_primary</item>
         <item name="android:textColorPrimary">@color/text_primary</item>
         <item name="android:textColorSecondary">@color/text_secondary</item>
     </style>
@@ -47,16 +52,37 @@
     </style>
 
     <style name="ShelfFilter" parent="@android:style/Widget.Material.Light.Button.Borderless">
-        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_weight">1</item>
-        <item name="android:paddingStart">3dp</item>
-        <item name="android:paddingEnd">3dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:drawableEnd">@drawable/ic_chevron_down</item>
+        <item name="android:drawableTint">@color/filter_text</item>
+        <item name="android:drawablePadding">4dp</item>
+        <item name="android:background">@drawable/filter_chip</item>
+        <item name="android:textColor">@color/filter_text</item>
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:minHeight">48dp</item>
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="ShelfAction" parent="@android:style/Widget.Material.Light.Button.Borderless">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">124dp</item>
+        <item name="android:paddingStart">14dp</item>
+        <item name="android:paddingEnd">14dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/surface</item>
+        <item name="android:background">@drawable/btn_primary</item>
     </style>
 
     <style name="BarButton">
@@ -83,23 +109,26 @@
     </style>
 
     <style name="ReaderMenuButton">
-        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:minHeight">60dp</item>
         <item name="android:paddingTop">7dp</item>
         <item name="android:paddingBottom">7dp</item>
         <item name="android:drawableTint">@color/reader_panel_text</item>
-        <item name="android:drawablePadding">3dp</item>
+        <item name="android:drawablePadding">5dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:gravity">center</item>
-        <item name="android:textSize">11sp</item>
+        <item name="android:textSize">11.5sp</item>
         <item name="android:textColor">@color/reader_panel_text</item>
         <item name="android:background">?android:attr/selectableItemBackground</item>
     </style>
 
     <style name="ReaderChip">
         <item name="android:layout_width">0dp</item>
-        <item name="android:layout_height">36dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">38dp</item>
+        <item name="android:paddingTop">4dp</item>
+        <item name="android:paddingBottom">4dp</item>
         <item name="android:layout_weight">1</item>
         <item name="android:layout_marginStart">4dp</item>
         <item name="android:layout_marginEnd">4dp</item>
@@ -109,8 +138,26 @@
         <item name="android:background">@drawable/chip_bg</item>
     </style>
 
+    <style name="ReaderMode" parent="ReaderChip">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_marginStart">3dp</item>
+        <item name="android:layout_marginEnd">3dp</item>
+        <item name="android:paddingStart">3dp</item>
+        <item name="android:paddingEnd">3dp</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:singleLine">true</item>
+    </style>
+
+    <style name="ReaderControlRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">46dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+
     <style name="ReaderLabel">
-        <item name="android:layout_width">72dp</item>
+        <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textColor">@color/reader_panel_dim</item>

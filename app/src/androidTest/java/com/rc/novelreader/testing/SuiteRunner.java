@@ -49,6 +49,7 @@ public class SuiteRunner extends Instrumentation {
             "com.rc.novelreader.data.BackupTest",
             "com.rc.novelreader.reader.LayoutTest",
             "com.rc.novelreader.reader.ReaderScreenTest",
+            "com.rc.novelreader.reader.ReaderPanelTest",
             "com.rc.novelreader.reader.HideSelectionTest",
             "com.rc.novelreader.browser.FilterListTest",
             "com.rc.novelreader.browser.BrowserScreenTest",

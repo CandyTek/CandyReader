@@ -9,6 +9,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <View
+        android:id="@+id/menuShade"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#46101B18"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
     <!-- top bar -->
     <LinearLayout
         android:id="@+id/topBar"
@@ -26,6 +34,7 @@
             android:layout_width="48dp"
             android:layout_height="52dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/back"
             android:src="@drawable/ic_back"
             android:tint="@color/reader_panel_text" />
 
@@ -39,9 +48,11 @@
                 android:id="@+id/bookTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
                 android:singleLine="true"
                 android:textColor="@color/reader_panel_text"
-                android:textSize="16sp" />
+                android:textSize="16sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/sourceUrl"
@@ -56,14 +67,16 @@
         <TextView
             android:id="@+id/btnShelf"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="36dp"
+            android:drawableTint="@color/surface"
             android:layout_marginStart="8dp"
-            android:background="@drawable/chip_bg"
+            android:background="@drawable/btn_primary"
             android:gravity="center"
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
-            android:text="@string/add_to_shelf"
-            android:textColor="@color/reader_panel_text"
+            android:contentDescription="@string/add_to_shelf"
+            android:text="@string/reader_add_short"
+            android:textColor="@color/surface"
             android:textSize="12sp" />
 
         <ImageButton
@@ -91,7 +104,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="@color/reader_panel"
+        android:background="@drawable/reader_sheet_bg"
         android:clickable="true"
         android:orientation="vertical"
         android:visibility="gone">
@@ -124,7 +137,8 @@
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
-                android:textColor="@color/reader_panel_text"
+                android:minWidth="64dp"
+                android:textColor="@color/reader_accent"
                 android:textSize="14sp" />
         </LinearLayout>
 
@@ -167,9 +181,17 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
-        <LinearLayout
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginStart="18dp"
+            android:layout_marginEnd="18dp"
+            android:background="#16FFFFFF" />
+
+        <com.rc.novelreader.reader.ReaderButtonRow
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:paddingTop="3dp"
             android:orientation="horizontal">
 
             <TextView
@@ -193,26 +215,27 @@
             <TextView
                 android:id="@+id/btnSpeak"
                 style="@style/ReaderMenuButton"
+                android:contentDescription="@string/read_aloud"
                 android:drawableTop="@drawable/ic_read_aloud"
-                android:text="@string/read_aloud" />
+                android:text="@string/reader_listen" />
 
             <TextView
                 android:id="@+id/btnMore"
                 style="@style/ReaderMenuButton"
                 android:drawableTop="@drawable/ic_more"
                 android:text="@string/more" />
-        </LinearLayout>
+        </com.rc.novelreader.reader.ReaderButtonRow>
     </LinearLayout>
 
     <!-- display settings -->
-    <LinearLayout
+    <ScrollView
         android:id="@+id/displayPanel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="@color/reader_panel"
+        android:background="@drawable/reader_sheet_bg"
         android:clickable="true"
-        android:orientation="vertical"
+        android:focusable="true"
         android:paddingStart="18dp"
         android:paddingTop="14dp"
         android:paddingEnd="18dp"
@@ -221,103 +244,105 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-            <TextView style="@style/ReaderLabel" android:text="@string/brightness" />
+            <LinearLayout android:id="@+id/brightRow" style="@style/ReaderControlRow">
+                <TextView style="@style/ReaderLabel" android:labelFor="@+id/brightSeek" android:text="@string/brightness" />
+                <LinearLayout style="@style/ReaderControlRow">
+                    <SeekBar
+                        android:id="@id/brightSeek"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="100" />
+                    <TextView
+                        android:id="@+id/brightSystem"
+                        style="@style/ReaderChip"
+                        android:layout_width="wrap_content"
+                        android:layout_weight="0"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:text="@string/system" />
+                </LinearLayout>
+            </LinearLayout>
 
-            <SeekBar
-                android:id="@+id/brightSeek"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="100" />
+            <LinearLayout android:id="@+id/sizeRow" style="@style/ReaderControlRow">
+                <TextView style="@style/ReaderLabel" android:text="@string/font_size" />
+                <LinearLayout style="@style/ReaderControlRow">
+                    <TextView android:id="@+id/fontMinus" style="@style/ReaderChip"
+                        android:contentDescription="@string/reader_smaller_text" android:text="@string/reader_font_minus" />
+                    <TextView
+                        android:id="@+id/fontValue"
+                        android:layout_width="wrap_content"
+                        android:minWidth="44dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:textColor="@color/reader_panel_text"
+                        android:textSize="14sp" />
+                    <TextView android:id="@+id/fontPlus" style="@style/ReaderChip"
+                        android:contentDescription="@string/reader_larger_text" android:text="@string/reader_font_plus" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/spacingRow" style="@style/ReaderControlRow">
+                <TextView style="@style/ReaderLabel" android:text="@string/line_spacing" />
+                <LinearLayout style="@style/ReaderControlRow">
+                    <TextView android:id="@+id/lineMinus" style="@style/ReaderChip"
+                        android:contentDescription="@string/reader_less_spacing" android:text="@string/rd_minus" />
+                    <TextView
+                        android:id="@+id/lineValue"
+                        android:layout_width="wrap_content"
+                        android:minWidth="44dp"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:textColor="@color/reader_panel_text"
+                        android:textSize="14sp" />
+                    <TextView android:id="@+id/linePlus" style="@style/ReaderChip"
+                        android:contentDescription="@string/reader_more_spacing" android:text="@string/rd_plus" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/themeRow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
 
             <TextView
-                android:id="@+id/brightSystem"
-                style="@style/ReaderChip"
+                style="@style/ReaderLabel"
                 android:layout_width="wrap_content"
-                android:layout_weight="0"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="@string/system" />
+                android:layout_marginTop="4dp"
+                android:layout_marginBottom="3dp"
+                android:text="@string/page_turn" />
+
+            <com.rc.novelreader.reader.ReaderButtonRow style="@style/ReaderControlRow">
+                <TextView android:id="@+id/modeCover" style="@style/ReaderMode" android:text="@string/mode_cover" />
+                <TextView android:id="@+id/modeSlide" style="@style/ReaderMode" android:text="@string/mode_slide" />
+                <TextView android:id="@+id/modeCurl" style="@style/ReaderMode" android:text="@string/rt_mode_curl" />
+                <TextView android:id="@+id/modeNone" style="@style/ReaderMode" android:text="@string/mode_none" />
+                <TextView android:id="@+id/modeScroll" style="@style/ReaderMode" android:text="@string/mode_scroll" />
+            </com.rc.novelreader.reader.ReaderButtonRow>
+
+            <com.rc.novelreader.reader.ReaderButtonRow style="@style/ReaderControlRow">
+                <TextView
+                    android:id="@+id/optVolume"
+                    style="@style/ReaderChip"
+                    android:layout_width="wrap_content"
+                    android:contentDescription="@string/volume_keys"
+                    android:text="@string/reader_volume_short" />
+                <TextView android:id="@+id/optFont" style="@style/ReaderChip" android:layout_width="wrap_content" android:text="@string/font" />
+                <TextView android:id="@+id/optLayout" style="@style/ReaderChip" android:layout_width="wrap_content" android:text="@string/page_layout" />
+            </com.rc.novelreader.reader.ReaderButtonRow>
         </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView style="@style/ReaderLabel" android:text="@string/font_size" />
-            <TextView android:id="@+id/fontMinus" style="@style/ReaderChip" android:text="A−" />
-            <TextView
-                android:id="@+id/fontValue"
-                android:layout_width="44dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:textColor="@color/reader_panel_text"
-                android:textSize="14sp" />
-            <TextView android:id="@+id/fontPlus" style="@style/ReaderChip" android:text="A+" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView style="@style/ReaderLabel" android:text="@string/line_spacing" />
-            <TextView android:id="@+id/lineMinus" style="@style/ReaderChip" android:text="−" />
-            <TextView
-                android:id="@+id/lineValue"
-                android:layout_width="44dp"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:textColor="@color/reader_panel_text"
-                android:textSize="14sp" />
-            <TextView android:id="@+id/linePlus" style="@style/ReaderChip" android:text="+" />
-        </LinearLayout>
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/themeRow"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView style="@style/ReaderLabel" android:text="@string/page_turn" />
-            <TextView android:id="@+id/modeCover" style="@style/ReaderChip" android:text="@string/mode_cover" />
-            <TextView android:id="@+id/modeSlide" style="@style/ReaderChip" android:text="@string/mode_slide" />
-            <TextView android:id="@+id/modeCurl" style="@style/ReaderChip" android:text="@string/rt_mode_curl" />
-            <TextView android:id="@+id/modeNone" style="@style/ReaderChip" android:text="@string/mode_none" />
-            <TextView android:id="@+id/modeScroll" style="@style/ReaderChip" android:text="@string/mode_scroll" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView android:id="@+id/optVolume" style="@style/ReaderChip" android:text="@string/volume_keys" />
-            <TextView android:id="@+id/optFont" style="@style/ReaderChip" android:text="@string/font" />
-            <TextView android:id="@+id/optLayout" style="@style/ReaderChip" android:text="@string/page_layout" />
-        </LinearLayout>
-    </LinearLayout>
+    </ScrollView>
 
     <!-- contents -->
     <FrameLayout
@@ -337,7 +362,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:layout_gravity="left"
-            android:background="#FF222624"
+            android:background="@color/reader_panel"
             android:clickable="true"
             android:orientation="vertical">
 
@@ -361,6 +386,7 @@
                         android:id="@+id/tocTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:ellipsize="end"
                         android:singleLine="true"
                         android:textColor="@color/reader_panel_text"
                         android:textSize="17sp"
@@ -405,7 +431,7 @@
                 android:id="@+id/tocList"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:divider="#18FFFFFF"
+                android:divider="#0DFFFFFF"
                 android:dividerHeight="1px"
                 android:fastScrollEnabled="true" />
         </LinearLayout>

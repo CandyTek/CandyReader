@@ -221,6 +221,7 @@ public class BrowserActivity extends Activity {
         customBox = findViewById(R.id.customBox);
         home = findViewById(R.id.home);
         homeBox = findViewById(R.id.homeBox);
+        setupHome();
         topBar = findViewById(R.id.topBar);
         findBar = findViewById(R.id.findBar);
         bottomBar = findViewById(R.id.bottomBar);
@@ -234,6 +235,10 @@ public class BrowserActivity extends Activity {
         fab = findViewById(R.id.fab);
         blockedBadge = findViewById(R.id.blocked);
         tabCount = findViewById(R.id.tabCount);
+        // The counters sit inside fixed-height toolbar icons.
+        for (TextView badge : new TextView[]{blockedBadge, tabCount}) {
+            if (badge.getTextSize() > App.dp(14)) badge.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, App.dp(14));
+        }
         btnReload = findViewById(R.id.btnReload);
         btnBack = findViewById(R.id.btnBack);
         btnForward = findViewById(R.id.btnForward);
@@ -1414,7 +1419,40 @@ public class BrowserActivity extends Activity {
 
     // ------------------------------------------------------------------ start page
 
-    private static final int[] TILE_COLORS = {0xFF2F6F62, 0xFF5B6ABF, 0xFFB5651D, 0xFF8E4585, 0xFF2E7DA6, 0xFFB23A48, 0xFF5E7D3A, 0xFF6B5B95};
+    private static final int[] TILE_COLORS = {0xFF2F6F62, 0xFF505D99, 0xFF945622, 0xFF844C7A, 0xFF336889, 0xFF9D4650, 0xFF516F38, 0xFF655589};
+
+    private int homeWidthLimitDp() {
+        return getResources().getConfiguration().screenHeightDp < 480 ? 360 : 560;
+    }
+
+    private void setupHome() {
+        View column = findViewById(R.id.homeColumn);
+        View banner = findViewById(R.id.homeBanner);
+        banner.setClipToOutline(true);
+        TextView name = findViewById(R.id.homeName);
+        float nameSize = name.getTextSize(), nameWidth = name.getPaint().measureText(name.getText().toString());
+        banner.setOnClickListener(v -> {
+            if (fullscreen) setFullscreen(false);
+            focusUrl();
+        });
+        TextView[] links = new TextView[LibrarySections.COUNT];
+        for (int i = 0; i < links.length; i++) links[i] = quickLink(i);
+        LibrarySections quick = findViewById(R.id.homeQuick);
+        quick.bind(links);
+        home.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l == or - ol && b - t == ob - ot) return;
+            // Use the viewport, including in split screen or with a side navigation bar.
+            int maxWidth = App.dp(homeWidthLimitDp());
+            int side = Math.max(App.dp(16), (r - l - maxWidth) / 2);
+            column.setPadding(side, column.getPaddingTop(), side, column.getPaddingBottom());
+            int width = Math.max(1, r - l - 2 * side);
+            // Keep the wordmark in the open sky to the left of the birds.
+            name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, nameSize * Math.min(1f, width * 0.46f / nameWidth));
+            ViewGroup.LayoutParams lp = banner.getLayoutParams();
+            lp.height = width * 148 / 360;
+            banner.setLayoutParams(lp);
+        });
+    }
 
     private int homeSeq;
 
@@ -1433,44 +1471,6 @@ public class BrowserActivity extends Activity {
 
     private void fillHome(List<String[]> favorites, List<String[]> marks, List<String[]> top) {
         homeBox.removeAllViews();
-        // keep the column readable on tablets and in landscape
-        int side = Math.max(App.dp(16), (getResources().getDisplayMetrics().widthPixels - App.dp(560)) / 2);
-        homeBox.setPadding(side, homeBox.getPaddingTop(), side, homeBox.getPaddingBottom());
-        TextView name = new TextView(this);
-        name.setText(R.string.app_name);
-        name.setTextSize(26);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
-        name.setTextColor(getColor(R.color.brand));
-        name.setGravity(Gravity.CENTER);
-        homeBox.addView(name, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView search = new TextView(this);
-        search.setText(R.string.url_hint);
-        search.setTextSize(15);
-        search.setTextColor(getColor(R.color.text_secondary));
-        search.setGravity(Gravity.CENTER_VERTICAL);
-        search.setBackgroundResource(R.drawable.field_bg);
-        search.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.surface)));
-        search.setPadding(App.dp(14), 0, App.dp(20), 0);
-        android.graphics.drawable.BitmapDrawable engine = new android.graphics.drawable.BitmapDrawable(getResources(),
-                SearchEngines.icon(this, SearchEngines.current(), App.dp(44)));
-        engine.setBounds(0, 0, App.dp(22), App.dp(22));
-        search.setCompoundDrawablesRelative(engine, null, null, null);
-        search.setCompoundDrawablePadding(App.dp(10));
-        search.setElevation(App.dp(1));
-        search.setOnClickListener(v -> focusUrl());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, App.dp(46));
-        lp.topMargin = App.dp(22);
-        lp.bottomMargin = App.dp(10);
-        lp.leftMargin = lp.rightMargin = App.dp(4);
-        homeBox.addView(search, lp);
-
-        LinearLayout quick = new LinearLayout(this);
-        quick.addView(quickLink(R.drawable.ic_star, R.string.bookmarks, () -> LibraryActivity.open(this, 0)));
-        quick.addView(quickLink(R.drawable.ic_history, R.string.history, () -> LibraryActivity.open(this, 1)));
-        quick.addView(quickLink(R.drawable.ic_download, R.string.downloads, () -> LibraryActivity.open(this, 2)));
-        homeBox.addView(quick, new LinearLayout.LayoutParams(-1, -2));
-
         addTiles(R.string.home_favorites, favorites);
         Set<String> seen = new HashSet<>();
         List<String[]> shown = new ArrayList<>();
@@ -1485,19 +1485,16 @@ public class BrowserActivity extends Activity {
         addTiles(R.string.most_visited, shown);
     }
 
-    private View quickLink(int icon, int label, final Runnable action) {
+    private TextView quickLink(int section) {
         TextView t = new TextView(this);
-        t.setText(label);
-        t.setTextSize(12);
+        t.setTextSize(11.5f);
         t.setTextColor(getColor(R.color.text_primary));
         t.setGravity(Gravity.CENTER);
-        t.setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0);
-        t.setCompoundDrawableTintList(ColorStateList.valueOf(getColor(R.color.brand)));
-        t.setCompoundDrawablePadding(App.dp(5));
-        t.setPadding(0, App.dp(12), 0, App.dp(10));
+        t.setCompoundDrawables(null, LibrarySections.icon(this, section), null, null);
+        t.setCompoundDrawablePadding(App.dp(7));
+        t.setPadding(0, App.dp(10), 0, App.dp(8));
         t.setBackgroundResource(selectable());
-        t.setOnClickListener(v -> action.run());
-        t.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        t.setOnClickListener(v -> LibraryActivity.open(this, section));
         return t;
     }
 
@@ -1511,28 +1508,37 @@ public class BrowserActivity extends Activity {
         if (rows.isEmpty() && heading != R.string.home_favorites) return;
         TextView h = new TextView(this);
         h.setText(heading);
-        h.setTextSize(12.5f);
-        h.setTextColor(getColor(R.color.text_secondary));
-        h.setPadding(App.dp(6), App.dp(16), 0, App.dp(4));
+        h.setTextSize(16);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setTextColor(getColor(R.color.text_primary));
+        h.setPadding(App.dp(2), App.dp(12), 0, App.dp(6));
         homeBox.addView(h);
         if (rows.isEmpty()) {
             TextView hint = new TextView(this);
             hint.setText(R.string.home_favorites_empty);
             hint.setTextSize(13);
             hint.setTextColor(getColor(R.color.text_secondary));
-            hint.setPadding(App.dp(6), App.dp(4), 0, App.dp(8));
-            homeBox.addView(hint);
+            hint.setBackgroundResource(R.drawable.home_panel);
+            hint.setLineSpacing(App.dp(3), 1);
+            hint.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_star_border, 0, 0, 0);
+            hint.setCompoundDrawableTintList(ColorStateList.valueOf(getColor(R.color.brand)));
+            hint.setCompoundDrawablePadding(App.dp(12));
+            hint.setPadding(App.dp(16), App.dp(16), App.dp(16), App.dp(16));
+            homeBox.addView(hint, -1, -2);
             return;
         }
+        android.content.res.Configuration config = getResources().getConfiguration();
+        int width = Math.min(homeWidthLimitDp(), config.screenWidthDp - 32);
+        int columns = Math.max(2, Math.min(4, width / Math.max(54, Math.round(54 * config.fontScale))));
         LinearLayout row = null;
         for (int i = 0; i < rows.size(); i++) {
-            if (i % 4 == 0) {
+            if (i % columns == 0) {
                 row = new LinearLayout(this);
                 homeBox.addView(row, new LinearLayout.LayoutParams(-1, -2));
             }
             row.addView(tile(rows.get(i), heading));
         }
-        for (int i = rows.size(); i % 4 != 0; i++) {
+        for (int i = rows.size(); i % columns != 0; i++) {
             row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         }
     }
@@ -1543,7 +1549,7 @@ public class BrowserActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setPadding(App.dp(4), App.dp(10), App.dp(4), App.dp(8));
+        box.setPadding(App.dp(4), App.dp(7), App.dp(4), App.dp(6));
         box.setBackgroundResource(selectable());
 
         TextView letter = new TextView(this);
@@ -2053,7 +2059,8 @@ public class BrowserActivity extends Activity {
     private void matchSystemBars(int color, boolean dark) {
         Window window = getWindow();
         window.setStatusBarColor(color);
-        window.setNavigationBarColor(color);
+        // Before API 26 the navigation buttons are always white.
+        window.setNavigationBarColor(Build.VERSION.SDK_INT < 26 && !dark ? getColor(R.color.text_primary) : color);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = window.getInsetsController();
             int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS

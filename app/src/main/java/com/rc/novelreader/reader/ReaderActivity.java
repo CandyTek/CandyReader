@@ -15,12 +15,14 @@ import android.util.LruCache;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -236,6 +238,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         topBar = findViewById(R.id.topBar);
         bottomBar = findViewById(R.id.bottomBar);
         displayPanel = findViewById(R.id.displayPanel);
+        displayPanel.setClipToOutline(true);
         tocPanel = findViewById(R.id.tocPanel);
         bookTitle = findViewById(R.id.bookTitle);
         sourceUrl = findViewById(R.id.sourceUrl);
@@ -263,8 +266,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         drawer = findViewById(R.id.root);
         drawer.bind(this::prepareToc, this::tocOpened, this::hideMenus);
         drawer.setOnApplyWindowInsetsListener((v, insets) -> {
-            int top = insets.getStableInsetTop(), bottom = insets.getStableInsetBottom();
-            int left = insets.getStableInsetLeft(), right = insets.getStableInsetRight();
+            // Older decor views can consume the stable insets before dispatching to the drawer.
+            WindowInsets stable = Build.VERSION.SDK_INT < 30 ? v.getRootWindowInsets() : null;
+            if (stable == null) stable = insets;
+            int top = stable.getStableInsetTop(), bottom = stable.getStableInsetBottom();
+            int left = stable.getStableInsetLeft(), right = stable.getStableInsetRight();
             if (Build.VERSION.SDK_INT >= 30) {
                 // bar sizes even while the bars are hidden, so the menus never jump
                 android.graphics.Insets bars = insets.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars());
@@ -277,7 +283,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 drawer.setBackInset(insets.getSystemGestureInsets().left);
             }
             topBar.setPadding(left, top, right, 0);
-            bottomBar.setPadding(left, 0, right, bottom);
+            bottomBar.setPadding(left, App.dp(6), right, bottom);
             displayPanel.setPadding(left + App.dp(18), App.dp(14), right + App.dp(18), bottom + App.dp(10));
             speechPanel.setPadding(left + App.dp(14), App.dp(12), right + App.dp(14), bottom + App.dp(10));
             autoPanel.setPadding(left + App.dp(14), App.dp(12), right + App.dp(14), bottom + App.dp(10));
@@ -496,6 +502,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     };
 
     // ------------------------------------------------------------------ PageView.Host
+
+    @Override
+    public String bookTitle() {
+        return book.title;
+    }
 
     @Override
     public int chapterCount() {
@@ -1421,18 +1432,23 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             page.clearSelection();
             bindBook();
             bindNightButton();
-            topBar.setVisibility(View.VISIBLE);
-            bottomBar.setVisibility(View.VISIBLE);
+            showToolbars(true);
             bindChapterPages();
             page.setMenuOpen(true);
             showSystemUi(true);
         }
     }
 
+    private void showToolbars(boolean show) {
+        int visibility = show ? View.VISIBLE : View.GONE;
+        findViewById(R.id.menuShade).setVisibility(visibility);
+        topBar.setVisibility(visibility);
+        bottomBar.setVisibility(visibility);
+    }
+
     private void hideMenus() {
         drawer.hideContents();
-        topBar.setVisibility(View.GONE);
-        bottomBar.setVisibility(View.GONE);
+        showToolbars(false);
         displayPanel.setVisibility(View.GONE);
         tocPanel.setVisibility(View.GONE);
         speechPanel.setVisibility(View.GONE);
@@ -1449,10 +1465,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     @SuppressWarnings("deprecation")
     private void showSystemUi(boolean show) {
-        boolean status = show || keepStatusBar, nav = show || keepNavBar;
-        // The transparent status bar sits over the paper unless a dark panel covers the top.
-        boolean light = topBar.getVisibility() != View.VISIBLE && tocPanel.getVisibility() != View.VISIBLE
-                && !ReaderPrefs.isNight();
+        // Bottom-only panels leave the running header exposed. Only a persistent status bar
+        // has space reserved on the paper; temporary system icons need the top toolbar or drawer.
+        boolean covered = topBar.getVisibility() == View.VISIBLE || tocPanel.getVisibility() == View.VISIBLE;
+        boolean status = keepStatusBar || (show && covered), nav = show || keepNavBar;
+        boolean light = !covered && !ReaderPrefs.isNight();
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             android.view.WindowInsetsController c = getWindow().getInsetsController();
@@ -1556,6 +1573,17 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private void setupMenus() {
+        String addLabel = getString(R.string.reader_add_short);
+        float titleSpace = 4 * bookTitle.getTextSize() + btnShelf.getPaint().measureText(addLabel)
+                + btnShelf.getPaddingLeft() + btnShelf.getPaddingRight();
+        topBar.addOnLayoutChangeListener((bar, l, t, r, b, ol, ot, or, ob) -> {
+            if (btnShelf.getVisibility() != View.VISIBLE) return;
+            // Keep room for a short title when a large Add button would crowd it out.
+            boolean compact = bookTitle.getWidth() + btnShelf.getWidth() < titleSpace;
+            if (compact == (btnShelf.length() == 0)) return;
+            btnShelf.setText(compact ? null : addLabel);
+            btnShelf.setCompoundDrawablesRelativeWithIntrinsicBounds(compact ? R.drawable.ic_add : 0, 0, 0, 0);
+        });
         chapterPageNumber.setOnClickListener(v -> enterPageNumber());
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> bindChapterPages());
         chapterPageSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -1630,16 +1658,14 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         findViewById(R.id.btnToc).setOnClickListener(v -> drawer.showContents());
         btnNight.setOnClickListener(v -> switchNight());
         findViewById(R.id.btnDisplay).setOnClickListener(v -> {
-            topBar.setVisibility(View.GONE);
-            bottomBar.setVisibility(View.GONE);
+            showToolbars(false);
             bindDisplayPanel();
             displayPanel.setVisibility(View.VISIBLE);
             showSystemUi(true);
         });
         findViewById(R.id.btnSpeak).setOnClickListener(v -> {
             if (!speaker.active() && !startSpeech(page.currentOffset())) return;
-            topBar.setVisibility(View.GONE);
-            bottomBar.setVisibility(View.GONE);
+            showToolbars(false);
             bindSpeech();
             speechPanel.setVisibility(View.VISIBLE);
             showSystemUi(true);
@@ -1953,7 +1979,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         // read-aloud controls
         LinearLayout sp = new LinearLayout(this);
         sp.setOrientation(LinearLayout.VERTICAL);
-        sp.setBackgroundResource(R.color.reader_panel);
+        sp.setBackgroundResource(R.drawable.reader_sheet_bg);
         sp.setClickable(true);
         LinearLayout row = panelRow(sp);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, App.dp(36), 1);
@@ -1976,7 +2002,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         // controls of automatic reading; the text keeps moving under them so a new speed can be judged at once
         LinearLayout ap = new LinearLayout(this);
         ap.setOrientation(LinearLayout.VERTICAL);
-        ap.setBackgroundResource(R.color.reader_panel);
+        ap.setBackgroundResource(R.drawable.reader_sheet_bg);
         ap.setClickable(true);
         autoValue = stepRow(ap, R.string.rd_auto_speed, () -> autoFaster(false), () -> autoFaster(true));
         ((LinearLayout.LayoutParams) autoValue.getLayoutParams()).width = App.dp(92);
@@ -2222,7 +2248,26 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         else if (request == REQ_IMAGE) sheets.importImage(data.getData());
     }
 
+    private void fitDisplayRows() {
+        LinearLayout[] rows = {findViewById(R.id.brightRow), findViewById(R.id.sizeRow), findViewById(R.id.spacingRow)};
+        int width = App.dp(72);
+        for (LinearLayout row : rows) {
+            TextView label = (TextView) row.getChildAt(0);
+            width = Math.max(width, (int) Math.ceil(label.getPaint().measureText(label.getText().toString())) + App.dp(6));
+        }
+        for (LinearLayout row : rows) row.getChildAt(0).getLayoutParams().width = width;
+        // Move labels above their controls together before the brightness slider becomes too short.
+        TextView system = findViewById(R.id.brightSystem);
+        int minWidth = width + (int) Math.ceil(system.getPaint().measureText(system.getText().toString()))
+                + system.getPaddingLeft() + system.getPaddingRight() + App.dp(120);
+        displayPanel.addOnLayoutChangeListener((panel, l, t, r, b, ol, ot, or, ob) -> {
+            boolean stack = r - l - panel.getPaddingLeft() - panel.getPaddingRight() < minWidth;
+            for (LinearLayout row : rows) row.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        });
+    }
+
     private void setupDisplayPanel() {
+        fitDisplayRows();
         SeekBar bright = findViewById(R.id.brightSeek);
         bright.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -2270,7 +2315,9 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         row.removeAllViews();
         themeList = ReaderPrefs.themes();
         for (final ReaderPrefs.Theme t : themeList) {
-            View dot = new View(this);
+            ImageView dot = new ImageView(this);
+            dot.setScaleType(ImageView.ScaleType.CENTER);
+            dot.setContentDescription(t.name.isEmpty() ? getString(R.string.reader_theme_number, row.getChildCount() + 1) : t.name);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(App.dp(46), App.dp(34));
             lp.setMargins(App.dp(5), 0, App.dp(5), 0);
             row.addView(dot, lp);
@@ -2286,6 +2333,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         }
         TextView plus = new TextView(this);
         plus.setText(R.string.rd_plus);
+        plus.setContentDescription(getString(R.string.rd_new_theme));
         plus.setGravity(android.view.Gravity.CENTER);
         plus.setTextColor(0xFFE8ECE9);
         plus.setTextSize(18);
@@ -2319,9 +2367,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         for (int i = 0; i < themeList.size() && i < row.getChildCount(); i++) {
             ReaderPrefs.Theme t = themeList.get(i);
             boolean on = t.key.equals(ReaderPrefs.themeKey);
-            View dot = row.getChildAt(i);
+            ImageView dot = (ImageView) row.getChildAt(i);
             if (dot.getBackground() != null && dot.isSelected() == on) continue;
             dot.setSelected(on);
+            dot.setImageResource(on ? R.drawable.ic_theme_check : 0);
+            dot.setColorFilter(t.fg);
             GradientDrawable d = new GradientDrawable();
             d.setCornerRadius(App.dp(17));
             // a texture or picture shows as a shaded dot
@@ -2330,7 +2380,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 d.setColors(new int[]{t.bg, android.graphics.Color.rgb(android.graphics.Color.red(t.bg) * 5 / 6,
                         android.graphics.Color.green(t.bg) * 5 / 6, android.graphics.Color.blue(t.bg) * 4 / 5)});
             } else d.setColor(t.bg);
-            d.setStroke(App.dp(on ? 2 : 1), on ? 0xFF6FBFAE : 0x55FFFFFF);
+            d.setStroke(App.dp(on ? 2 : 1), on ? getColor(R.color.reader_accent) : 0x55FFFFFF);
             dot.setBackground(d);
         }
     }
@@ -2392,7 +2442,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 TextView t = (TextView) v;
                 if (t == null) {
                     t = new TextView(ReaderActivity.this);
-                    t.setPadding(App.dp(18), App.dp(13), App.dp(18), App.dp(13));
+                    t.setPadding(App.dp(22), App.dp(13), App.dp(18), App.dp(13));
                     t.setTextSize(14.5f);
                     t.setSingleLine(true);
                     t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -2401,7 +2451,9 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 t.setTag(c);
                 t.setText(tocChapterTitle(c));
                 boolean current = opened && c.idx == page.currentIdx();
-                t.setTextColor(current ? 0xFF6FBFAE : c.cached ? 0xFFE8ECE9 : 0xFF8C9792);
+                t.setBackgroundResource(current ? R.drawable.toc_current : 0);
+                t.setTextColor(getColor(current ? R.color.reader_accent
+                        : c.cached ? R.color.reader_panel_text : R.color.reader_panel_dim));
                 return t;
             }
         };
@@ -2435,8 +2487,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     private void prepareToc() {
-        topBar.setVisibility(View.GONE);
-        bottomBar.setVisibility(View.GONE);
+        showToolbars(false);
         page.setMenuOpen(true);
         ((TextView) findViewById(R.id.tocTitle)).setText(book.title);
         findViewById(R.id.tocRefresh).setVisibility(book.tocUrl.isEmpty() ? View.GONE : View.VISIBLE);

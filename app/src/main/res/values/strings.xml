@@ -35,7 +35,15 @@
     <string name="sh_unrated">Unrated</string>
     <string name="sh_stars">★ %d / 5</string>
     <string name="sh_rate_book">Rate this book</string>
-    <string name="sh_filtered_empty">No books match. Tap to clear filters.</string>
+    <string name="sh_filtered_empty">No matching books</string>
+    <string name="sh_status_short">Status</string>
+    <string name="sh_folders_short">Folders</string>
+    <string name="sh_stars_short">★ %d</string>
+    <string name="sh_pinned">Pinned</string>
+    <plurals name="shelf_book_count">
+        <item quantity="one">%d book</item>
+        <item quantity="other">%d books</item>
+    </plurals>
     <string name="sh_clear_filters">Clear filters</string>
     <string name="app_name">Candy Reader</string>
     <string name="settings">Settings</string>
@@ -43,8 +51,12 @@
     <string name="history">History</string>
 
     <!-- shelf -->
-    <string name="search_hint">Search novels or enter a URL</string>
-    <string name="shelf_empty">Your bookshelf is empty.\n\nSearch for a novel above, open any novel site, and tap the floating “Reading mode” button when it appears.</string>
+    <string name="search_hint">Book title or URL</string>
+    <string name="shelf_empty">Your shelf is empty</string>
+    <string name="shelf_empty_hint">Open a chapter online and tap “Reading mode” to add the book to your shelf.</string>
+    <string name="shelf_find_book">Search</string>
+    <string name="shelf_import">Import</string>
+    <string name="shelf_chapter">Ch. %1$d / %2$d</string>
     <string name="checking_updates">Checking for updates…</string>
     <string name="updates_found">%d new chapters found</string>
     <string name="no_updates">No new chapters</string>
@@ -55,7 +67,8 @@
     <string name="sort_update">Latest update</string>
     <string name="open_browser">Open browser</string>
     <string name="book_progress">%1$d/%2$d · %3$s</string>
-    <string name="unread">Unread</string>
+    <string name="shelf_unread">Unread · %s</string>
+    <string name="shelf_unread_stacked">Unread\n%s</string>
     <string name="new_badge">%d new</string>
     <string name="book_info">Book details</string>
     <string name="pin">Pin to top</string>
@@ -80,6 +93,7 @@
 
     <!-- browser -->
     <string name="url_hint">Search or enter URL</string>
+    <string name="url_hint_short">Search or URL</string>
     <string name="reading_mode">Reading mode</string>
     <string name="book_detected">Book found</string>
     <string name="refresh">Refresh</string>
@@ -114,7 +128,10 @@
     <string name="add_to_shelf">Add to bookshelf</string>
     <string name="in_shelf">In bookshelf</string>
     <string name="added_to_shelf">Added to bookshelf</string>
-    <string name="chapters_count">%d chapters</string>
+    <plurals name="chapters_count">
+        <item quantity="one">%d chapter</item>
+        <item quantity="other">%d chapters</item>
+    </plurals>
     <string name="chapters_loading">Loading chapter list…</string>
     <string name="author_label">Author: %s</string>
     <string name="unknown_author">Unknown author</string>
@@ -178,6 +195,16 @@
     <string name="system">System</string>
     <string name="keep_screen_on">Keep screen on</string>
     <string name="volume_keys">Volume keys turn pages</string>
+    <string name="reader_volume_short">Volume keys</string>
+    <string name="reader_add_short">Add book</string>
+    <string name="reader_listen">Listen</string>
+    <string name="reader_theme_number">Theme %d</string>
+    <string name="reader_font_minus">A−</string>
+    <string name="reader_font_plus">A+</string>
+    <string name="reader_smaller_text">Decrease font size</string>
+    <string name="reader_larger_text">Increase font size</string>
+    <string name="reader_less_spacing">Decrease line spacing</string>
+    <string name="reader_more_spacing">Increase line spacing</string>
     <string name="reverse_order">Reverse</string>
     <string name="toc_updating">Updating contents…</string>
     <string name="reload_chapter">Reload chapter</string>
@@ -194,7 +221,7 @@
     <string name="caching_started">Caching %d chapters in the background</string>
     <string name="nothing_to_cache">Everything here is already cached</string>
     <string name="chapter_of">%1$d/%2$d</string>
-    <string name="within_chapter">This chapter</string>
+    <string name="within_chapter">Page</string>
     <string name="go_to_chapter_page">Go to page in chapter</string>
     <string name="chapter_page_range">Enter a page from 1 to %1$d</string>
     <string name="book_opening_style">Book opening animation</string>
@@ -353,6 +380,7 @@
     <string name="bookmarks">Bookmarks</string>
     <string name="downloads">Downloads</string>
     <string name="offline_pages">Offline pages</string>
+    <string name="home_offline">Offline</string>
     <string name="bookmark_added">Bookmark added</string>
     <string name="bookmark_removed">Bookmark removed</string>
     <string name="opened_in_background">Opened in background</string>
@@ -360,7 +388,7 @@
     <string name="search_for">Search: %s</string>
     <string name="most_visited">Most visited</string>
     <string name="home_favorites">Home favorites</string>
-    <string name="home_favorites_empty">Long-press a link and choose “Add to home favorites” to keep it here.</string>
+    <string name="home_favorites_empty">Touch and hold a link, then choose “Add to home favorites” to keep it here.</string>
     <string name="add_home_favorite">Add to home favorites</string>
     <string name="home_favorite_added">Added to home favorites</string>
     <string name="open_new_tab">Open in new tab</string>

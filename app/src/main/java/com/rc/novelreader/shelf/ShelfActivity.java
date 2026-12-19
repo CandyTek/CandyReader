@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
@@ -19,12 +20,14 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.AbsListView;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -69,7 +72,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
     };
     private ShelfCategories categories;
     private boolean hasShelfBooks;
-    private TextView status, empty;
+    private TextView status;
     private EditText search;
     private boolean checking;
     private long exportBookId;
@@ -88,11 +91,19 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 && getIntent().hasCategory(Intent.CATEGORY_LAUNCHER), savedInstanceState != null);
         if (savedInstanceState == null) Updater.auto(this);
         status = findViewById(R.id.status);
-        empty = findViewById(R.id.empty);
         search = findViewById(R.id.search);
         grid = findViewById(R.id.grid);
         categories = new ShelfCategories(this, this::reload, savedInstanceState);
-        empty.setOnClickListener(v -> categories.clear());
+        fitShelf();
+        findViewById(R.id.emptyAction).setOnClickListener(v -> {
+            if (categories.active()) categories.clear();
+            else if (search.requestFocus()) {
+                InputMethodManager ime = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (ime != null) ime.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
+        findViewById(R.id.emptyImport).setOnClickListener(v -> importBooks());
+        findViewById(R.id.btnImport).setOnClickListener(v -> importBooks());
 
         adapter = new BaseAdapter() {
             @Override
@@ -119,24 +130,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
             public View getView(int position, View v, ViewGroup parent) {
                 if (v == null) v = getLayoutInflater().inflate(R.layout.item_book, parent, false);
                 Book b = books.get(position);
-                v.setTag(b);
-                ((TextView) v.findViewById(R.id.title)).setText((b.pinned ? "📌 " : "") + b.title);
-                String sub;
-                if (b.chapterCount == 0) sub = getString(R.string.chapters_loading);
-                else if (b.curIdx == 0 && b.curOffset == 0) {
-                    sub = getString(R.string.chapters_count, b.chapterCount);
-                    if (!b.finished) sub = getString(R.string.unread) + " · " + sub;
-                } else sub = getString(R.string.chapter_of, Math.min(b.curIdx + 1, b.chapterCount), b.chapterCount);
-                ((TextView) v.findViewById(R.id.sub)).setText(sub);
-                TextView category = v.findViewById(R.id.bookCategory);
-                String description = categories.description(b);
-                category.setText(description);
-                category.setVisibility(description.isEmpty() ? View.INVISIBLE : View.VISIBLE);
-                TextView badge = v.findViewById(R.id.badge);
-                badge.setVisibility(b.newCount > 0 ? View.VISIBLE : View.GONE);
-                badge.setText(getString(R.string.new_badge, b.newCount));
+                ((BookCell) v).bind(b, categories.description(b));
                 bindDownload(v, b.id);
-                Covers.load(v.findViewById(R.id.cover), b);
                 return v;
             }
         };
@@ -151,8 +146,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         // as many columns as the width holds, counted again whenever the width changes (rotation, split screen)
         grid.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l == or - ol) return;
-            final int n = columns(r - l - grid.getPaddingLeft() - grid.getPaddingRight(),
-                    getResources().getConfiguration().smallestScreenWidthDp);
+            final int n = columns(r - l - grid.getPaddingLeft() - grid.getPaddingRight());
             if (n != grid.getNumColumns()) grid.post(() -> grid.setNumColumns(n));
         });
         grid.setOnItemClickListener((p, v, pos, id) -> ReaderActivity.startFromShelf(this, id, v == null ? null : v.findViewById(R.id.cover)));
@@ -183,13 +177,63 @@ public class ShelfActivity extends Activity implements Events.Listener {
         if (savedInstanceState == null) showBrowserExit();
     }
 
-    /**
-     * Columns of the shelf for a width in pixels. A cover is about as wide as on a phone (three across) and a
-     * little wider on tablets, which are held further away; never fewer than three.
-     */
-    private static int columns(int width, int smallestDp) {
-        int cell = App.dp(smallestDp >= 840 ? 150 : smallestDp >= 600 ? 128 : 100), gap = App.dp(14);
-        return Math.max(3, (width + gap) / (cell + gap));
+    private void fitShelf() {
+        Configuration config = getResources().getConfiguration();
+        LinearLayout heading = findViewById(R.id.shelfHeading);
+        TextView title = findViewById(R.id.shelfTitle), count = findViewById(R.id.bookCount);
+        heading.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            float needed = title.getPaint().measureText(title.getText().toString()) + App.dp(10)
+                    + count.getPaint().measureText(count.getText().toString());
+            boolean stack = count.length() != 0 && needed > r - l;
+            if (stack == (heading.getOrientation() == LinearLayout.VERTICAL)) return;
+            heading.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            int inset = stack ? App.dp(5) : 0;
+            heading.setPadding(0, inset, 0, inset);
+            count.setPaddingRelative(stack ? 0 : App.dp(10), 0, 0, 0);
+        });
+        if (config.screenWidthDp < 300 * config.fontScale) {
+            TextView[] filters = {findViewById(R.id.filterFolder), findViewById(R.id.filterStatus), findViewById(R.id.filterRating)};
+            for (TextView filter : filters) {
+                filter.setPadding(App.dp(4), 0, App.dp(4), 0);
+                filter.setCompoundDrawablePadding(App.dp(3));
+            }
+            // Measure after the dropdown arrows have resolved. Selected folders can have long, scrollable names.
+            findViewById(R.id.filterScroll).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (categories.active() || r <= l) return;
+                int space = r - l - App.dp(14);
+                float needed = 0;
+                for (TextView filter : filters) {
+                    space -= filter.getCompoundPaddingLeft() + filter.getCompoundPaddingRight();
+                    needed += filter.getPaint().measureText(filter.getText().toString());
+                }
+                if (needed > space && needed > 0) {
+                    float size = Math.max(App.dp(13), (float) Math.floor(filters[0].getTextSize() * space / needed));
+                    for (TextView filter : filters) filter.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size);
+                }
+            });
+            TextView sort = findViewById(R.id.shelfSort);
+            sort.setText(null);
+            sort.setCompoundDrawablePadding(0);
+            sort.setPadding(App.dp(15), 0, App.dp(15), 0);
+        }
+        if (config.screenWidthDp >= 520 && config.screenHeightDp < 540) {
+            LinearLayout empty = findViewById(R.id.emptyContent);
+            empty.setOrientation(LinearLayout.HORIZONTAL);
+            empty.setPadding(App.dp(12), App.dp(8), App.dp(12), App.dp(8));
+            LinearLayout.LayoutParams art = new LinearLayout.LayoutParams(App.dp(180), App.dp(120));
+            art.setMarginEnd(App.dp(24));
+            findViewById(R.id.emptyArt).setLayoutParams(art);
+        }
+    }
+
+    /** Keep three columns on a typical phone, leaving room for progress at large font scales. */
+    private int columns(int width) {
+        Configuration config = getResources().getConfiguration();
+        int dp = config.smallestScreenWidthDp;
+        int cell = App.dp(dp >= 840 ? 150 : dp >= 600 ? 128 : 100), gap = App.dp(14);
+        int normal = Math.max(3, (width + gap) / (cell + gap));
+        int minWidth = App.dp(Math.round(72 * config.fontScale));
+        return Math.min(normal, Math.max(2, (width + gap) / (minWidth + gap)));
     }
 
     @Override
@@ -272,6 +316,10 @@ public class ShelfActivity extends Activity implements Events.Listener {
     void showImportProgress(String message) {
         status.setText(message);
         status.setVisibility(message == null ? View.GONE : View.VISIBLE);
+    }
+
+    private void importBooks() {
+        pick(REQ_IMPORT, "*/*");
     }
 
     private void pick(int request, String type) {
@@ -540,9 +588,19 @@ public class ShelfActivity extends Activity implements Events.Listener {
         books.addAll(categories.books(ORDERS[sort]));
         hasShelfBooks = !books.isEmpty() || (categories.active() && Db.count("SELECT EXISTS(SELECT 1 FROM books WHERE inShelf=1)") != 0);
         adapter.notifyDataSetChanged();
-        empty.setText(categories.active() ? R.string.sh_filtered_empty : R.string.shelf_empty);
-        empty.setClickable(categories.active());
-        empty.setVisibility(books.isEmpty() ? View.VISIBLE : View.GONE);
+        // Count only this result. The unfiltered shelf must not reveal private books.
+        int count = books.size();
+        ((TextView) findViewById(R.id.bookCount)).setText(count == 0 ? ""
+                : getResources().getQuantityString(R.plurals.shelf_book_count, count, count));
+        findViewById(R.id.btnImport).setVisibility(count == 0 && !categories.active() ? View.GONE : View.VISIBLE);
+        findViewById(R.id.emptyShelf).setVisibility(count == 0 ? View.VISIBLE : View.GONE);
+        if (count == 0) {
+            boolean filtered = categories.active();
+            ((TextView) findViewById(R.id.empty)).setText(filtered ? R.string.sh_filtered_empty : R.string.shelf_empty);
+            ((TextView) findViewById(R.id.emptyAction)).setText(filtered ? R.string.sh_clear_filters : R.string.shelf_find_book);
+            findViewById(R.id.emptyHint).setVisibility(filtered ? View.GONE : View.VISIBLE);
+            findViewById(R.id.emptyImport).setVisibility(filtered ? View.GONE : View.VISIBLE);
+        }
     }
 
     private void checkUpdates() {
@@ -586,7 +644,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
         menuItem(m, R.string.reading_history, R.drawable.ic_history, () -> startActivity(new Intent(this, ReadingHistoryActivity.class)));
         menuItem(m, R.string.reader_bookmarks, R.drawable.ic_book, () -> startActivity(new Intent(this, ReaderBookmarksActivity.class)));
         menuItem(m, R.string.cache_jobs, R.drawable.ic_download, () -> startActivity(new Intent(this, CacheJobsActivity.class)));
-        menuItem(m, R.string.sh_import, R.drawable.ic_add, () -> pick(REQ_IMPORT, "*/*"));
+        menuItem(m, R.string.sh_import, R.drawable.ic_add, this::importBooks);
         menuItem(m, R.string.rt_stats, R.drawable.ic_chart, this::showStats);
         menuItem(m, R.string.sh_backup, R.drawable.ic_save, this::backupMenu);
         menuItem(m, R.string.settings, R.drawable.ic_settings, () -> startActivity(new Intent(this, SettingsActivity.class)));

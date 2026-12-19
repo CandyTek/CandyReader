@@ -323,9 +323,12 @@ public class BrowserToolsTest {
                 Ui.main(() -> a.switchTo(first));
                 Tab child = Ui.get(() -> a.openTab(null, other, false, false));
                 EditText field = a.findViewById(R.id.url);
+                LibrarySections links = a.findViewById(R.id.homeQuick);
+                assertTrue(Ui.waitFor(3000, () -> links.getHeight() > 0 && links.getChildCount() == 4));
                 for (int button : new int[]{R.id.btnBack, R.id.btnHome, R.id.searchPanel}) {
+                    Ui.main(() -> a.findViewById(R.id.homeBanner).performClick());
+                    assertTrue(Ui.get(field::hasFocus));
                     Ui.main(() -> {
-                        field.requestFocus();
                         field.setText("unfinished");
                         a.findViewById(button).performClick();
                     });
@@ -363,12 +366,18 @@ public class BrowserToolsTest {
         try {
             ListView list = library.findViewById(android.R.id.list);
             Switch compact = library.findViewById(android.R.id.toggle);
+            LibrarySections tabs = library.findViewById(android.R.id.tabs);
             assertTrue(Ui.waitFor(3000, () -> list.getCount() == 4));
+            assertTrue(Ui.waitFor(3000, () -> tabs.getHeight() > 0 && tabs.getChildCount() == 4
+                    && tabs.getChildAt(1).isSelected() && tabs.getChildAt(3).getBottom() <= tabs.getHeight()));
             Ui.main(compact::performClick);
             assertTrue(Ui.waitFor(3000, () -> list.getCount() == 3));
             assertEquals(4, Db.history().size());
             Ui.main(compact::performClick);
             assertTrue(Ui.waitFor(3000, () -> list.getCount() == 4));
+            Ui.main(() -> tabs.getChildAt(3).performClick());
+            assertTrue(Ui.get(() -> tabs.getChildAt(3).isSelected() && !compact.isShown()));
+            assertEquals(library.getString(R.string.offline_pages), Ui.get(library::getTitle));
         } finally { Ui.finish(library); Db.clearHistory(); }
     }
 
@@ -403,7 +412,8 @@ public class BrowserToolsTest {
                 App.prefs().edit().putBoolean("page_colors", false).commit();
                 Ui.main(a::updateChromeColor);
                 assertEquals(a.getColor(R.color.surface), (int) Ui.get(() -> a.getWindow().getStatusBarColor()));
-                assertEquals(a.getColor(R.color.surface), (int) Ui.get(() -> a.getWindow().getNavigationBarColor()));
+                int nav = android.os.Build.VERSION.SDK_INT < 26 ? R.color.text_primary : R.color.surface;
+                assertEquals(a.getColor(nav), (int) Ui.get(() -> a.getWindow().getNavigationBarColor()));
                 App.prefs().edit().putString("image_mode", "all").commit();
                 Ui.main(tab::applyImages);
                 assertFalse(Ui.get(() -> tab.web.getSettings().getBlockNetworkImage()));

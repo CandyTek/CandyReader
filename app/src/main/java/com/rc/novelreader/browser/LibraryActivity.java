@@ -53,7 +53,7 @@ public class LibraryActivity extends Activity {
     }
 
     private final List<Row> rows = new ArrayList<>();
-    private final TextView[] tabViews = new TextView[4];
+    private final TextView[] tabViews = new TextView[LibrarySections.COUNT];
     private TextView empty;
     private android.widget.Switch compact;
     private int tab, loadSeq;
@@ -87,7 +87,7 @@ public class LibraryActivity extends Activity {
                 LinearLayout row = new LinearLayout(LibraryActivity.this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setMinimumHeight(App.dp(60));
-                row.setPadding(App.dp(16), 0, App.dp(16), 0);
+                row.setPadding(App.dp(16), App.dp(8), App.dp(16), App.dp(8));
                 ImageView icon = new ImageView(LibraryActivity.this);
                 icon.setId(android.R.id.icon);
                 LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(App.dp(24), App.dp(24));
@@ -131,22 +131,27 @@ public class LibraryActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout strip = new LinearLayout(this);
+        root.setBackgroundColor(getColor(R.color.page_bg));
+        LibrarySections strip = new LibrarySections(this, null);
+        strip.setId(android.R.id.tabs);
+        strip.setPadding(App.dp(8), 0, App.dp(8), 0);
         strip.setBackgroundColor(getColor(R.color.surface));
-        strip.setElevation(App.dp(2));
-        int[] names = {R.string.bookmarks, R.string.history, R.string.downloads, R.string.offline_pages};
-        for (int i = 0; i < 4; i++) {
+        strip.setElevation(App.dp(1));
+        for (int i = 0; i < tabViews.length; i++) {
             final int which = i;
             TextView t = new TextView(this);
-            t.setText(names[i]);
+            t.setBackgroundResource(R.drawable.filter_chip);
+            t.setTextColor(getColorStateList(R.color.filter_text));
             t.setGravity(Gravity.CENTER);
-            t.setTextSize(13.5f);
-            t.setSingleLine(true);
+            t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            t.setTextSize(13);
+            t.setMinHeight(App.dp(48));
+            t.setPadding(App.dp(2), App.dp(8), App.dp(2), App.dp(8));
             t.setOnClickListener(v -> select(which));
-            strip.addView(t, new LinearLayout.LayoutParams(0, App.dp(46), 1));
             tabViews[i] = t;
         }
-        root.addView(strip);
+        strip.bind(tabViews);
+        root.addView(strip, -1, -2);
         compact = new android.widget.Switch(this);
         compact.setId(android.R.id.toggle);
         compact.setText(R.string.history_compact);
@@ -159,13 +164,19 @@ public class LibraryActivity extends Activity {
         root.addView(compact);
         ListView list = new ListView(this);
         list.setId(android.R.id.list);
+        list.setBackgroundColor(getColor(R.color.surface));
+        LinearLayout placeholder = new LinearLayout(this);
+        placeholder.setGravity(Gravity.CENTER);
+        placeholder.setPadding(App.dp(16), 0, App.dp(16), App.dp(32));
+        placeholder.setVisibility(View.GONE);
         empty = new TextView(this);
         empty.setGravity(Gravity.CENTER);
+        empty.setCompoundDrawablePadding(App.dp(14));
         empty.setTextColor(getColor(R.color.text_secondary));
-        empty.setVisibility(View.GONE);
+        placeholder.addView(empty, -2, -2);
         root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
-        list.setEmptyView(empty);
+        root.addView(placeholder, new LinearLayout.LayoutParams(-1, 0, 1));
+        list.setEmptyView(placeholder);
         list.setAdapter(adapter);
         list.setOnItemClickListener((p, v, pos, id) -> click(rows.get(pos)));
         list.setOnItemLongClickListener((p, v, pos, id) -> {
@@ -174,7 +185,7 @@ public class LibraryActivity extends Activity {
         });
         setContentView(root);
         // the number comes from an intent: one that names no tab must not take the screen down
-        select(tab < 0 || tab > 3 ? 0 : tab);
+        select(tab < 0 || tab >= tabViews.length ? BOOKMARKS : tab);
     }
 
     @Override
@@ -209,14 +220,11 @@ public class LibraryActivity extends Activity {
     private void select(int which) {
         tab = which;
         compact.setVisibility(which == HISTORY ? View.VISIBLE : View.GONE);
-        for (int i = 0; i < 4; i++) {
-            tabViews[i].setTextColor(getColor(i == which ? R.color.brand : R.color.text_secondary));
-            tabViews[i].setTypeface(i == which ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        }
-        int[] titles = {R.string.bookmarks, R.string.history, R.string.downloads, R.string.offline_pages};
-        setTitle(titles[which]);
+        for (int i = 0; i < tabViews.length; i++) tabViews[i].setSelected(i == which);
+        setTitle(LibrarySections.title(which));
         int[] empties = {R.string.bookmarks_empty, R.string.history_empty, R.string.downloads_empty, R.string.offline_empty};
         empty.setText(empties[which]);
+        empty.setCompoundDrawables(null, LibrarySections.icon(this, which), null, null);
         invalidateOptionsMenu();
         rows.clear();
         adapter.notifyDataSetChanged();

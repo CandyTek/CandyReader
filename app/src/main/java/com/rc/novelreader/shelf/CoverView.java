@@ -11,7 +11,7 @@ import android.widget.ImageView;
 public class CoverView extends ImageView {
     public CoverView(Context c, AttributeSet a) {
         super(c, a);
-        final float r = 4 * getResources().getDisplayMetrics().density;
+        final float r = 6 * getResources().getDisplayMetrics().density;
         setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View v, Outline o) {

@@ -4,9 +4,11 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.text.Layout;
@@ -16,6 +18,7 @@ import android.util.LruCache;
 import android.widget.ImageView;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.R;
 import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Events;
 
@@ -149,40 +152,68 @@ public final class Covers {
         }
     }
 
-    /** A plain book cover drawn from the title. */
+    /** Each title keeps the same jacket across the grid, book sheet and opening animation. */
     static final class TitleCover extends Drawable {
-        private static final int[] COLORS = {0xFF2F6F62, 0xFF7A4E3A, 0xFF3F5B8C, 0xFF6B4C7E, 0xFF8A6A2B, 0xFF4E6E3F, 0xFF8C3F4D};
+        private static final int[] COLORS = {0xFF385B72, 0xFF354767, 0xFF73618A, 0xFF22665D,
+                0xFF30657C, 0xFF506445, 0xFF95503D, 0xFF82475B, 0xFF82602F};
+        private static final int[] ART = {R.drawable.cover_forest, R.drawable.cover_mountains, R.drawable.cover_lake};
         private final String title;
-        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Drawable landscape;
+        private final Paint shading = new Paint();
         private final Paint spine = new Paint();
+        private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private StaticLayout layout;
-        private int layoutWidth;
 
         TitleCover(String title) {
             this.title = title == null ? "" : title;
-            bg.setColor(COLORS[Math.abs(this.title.hashCode() % COLORS.length)]);
-            spine.setColor(0x33FFFFFF);
-            text.setColor(0xFFF4EFE4);
+            int hash = this.title.hashCode();
+            int key = (hash ^ (hash >>> 16)) & Integer.MAX_VALUE;
+            shading.setColor(COLORS[key % COLORS.length]);
+            landscape = App.I.getDrawable(ART[key / COLORS.length % ART.length]);
+            text.setColor(0xFFFFFAED);
             text.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        }
+
+        @Override
+        protected void onBoundsChange(Rect r) {
+            if (r.isEmpty()) return;
+            landscape.setBounds(r.left, r.top + Math.round(r.height() * 0.54f), r.right, r.bottom);
+            shading.setShader(new LinearGradient(0, r.top + r.height() * 0.35f, 0, r.bottom, shading.getColor(),
+                    0xFFDFCEAB, Shader.TileMode.CLAMP));
+            spine.setShader(new LinearGradient(r.left, 0, r.left + r.width() * 0.105f, 0,
+                    new int[]{0x38000000, 0x05FFFFFF, 0x49000000, 0x38FFFFFF, 0x00FFFFFF},
+                    new float[]{0, 0.44f, 0.63f, 0.74f, 1}, Shader.TileMode.CLAMP));
+            layout = null;
+        }
+
+        private StaticLayout typeset(int width) {
+            int area = Math.max(1, Math.round(width * 0.81f));
+            text.setTextSize(width * 0.155f);
+            // Keep a short title together when it would otherwise wrap by just one character.
+            float length = text.measureText(title);
+            if (area > 1 && length > area && length < area * 1.26f) {
+                // Round down, since an integral glyph advance can otherwise push the last letter over.
+                text.setTextSize(Math.max(1, (int) (text.getTextSize() * (area - 1) / length)));
+            } else if (length > area * 2.6f) text.setTextSize(width * 0.112f);
+            StaticLayout.Builder builder = StaticLayout.Builder.obtain(title, 0, title.length(), text, area)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER).setIncludePad(false).setMaxLines(3)
+                    .setEllipsize(android.text.TextUtils.TruncateAt.END);
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                builder.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_BALANCED);
+            }
+            return builder.build();
         }
 
         @Override
         public void draw(Canvas c) {
             Rect r = getBounds();
-            c.drawRect(r, bg);
-            c.drawRect(r.left + r.width() * 0.07f, r.top, r.left + r.width() * 0.09f, r.bottom, spine);
-            int w = (int) (r.width() * 0.72f);
-            if (w <= 0) return;
-            if (layout == null || layoutWidth != r.width()) {
-                layoutWidth = r.width();
-                text.setTextSize(layoutWidth * 0.15f);
-                layout = StaticLayout.Builder.obtain(title, 0, title.length(), text, w)
-                        .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(4)
-                        .setEllipsize(android.text.TextUtils.TruncateAt.END).build();
-            }
+            if (r.isEmpty()) return;
+            c.drawRect(r, shading);
+            landscape.draw(c);
+            c.drawRect(r, spine);
+            if (layout == null) layout = typeset(r.width());
             c.save();
-            c.translate(r.left + r.width() * 0.17f, r.top + Math.max(r.height() * 0.12f, (r.height() * 0.8f - layout.getHeight()) / 2f));
+            c.translate(r.left + r.width() * 0.125f, r.top + r.height() * 0.34f - layout.getHeight() / 2f);
             layout.draw(c);
             c.restore();
         }

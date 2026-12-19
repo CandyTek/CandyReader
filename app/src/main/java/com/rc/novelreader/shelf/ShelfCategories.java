@@ -61,19 +61,23 @@ final class ShelfCategories {
             folder = ALL;
             persist();
         }
-        String folderName = folder == ALL ? a.getString(R.string.sh_all_folders) : folderName(folder);
-        button(R.id.filterFolder, folderName, folder != ALL);
-        button(R.id.filterStatus, a.getString(status == ALL ? R.string.sh_read_status : statusLabel(status)), status != ALL);
-        button(R.id.filterRating, rating == ALL ? a.getString(R.string.sh_rating) : ratingLabel(rating), rating != ALL);
+        button(R.id.filterFolder, folder == ALL ? a.getString(R.string.sh_folders_short) : folderName(folder), folder != ALL)
+                .setContentDescription(folder == ALL ? a.getString(R.string.sh_all_folders) : null);
+        button(R.id.filterStatus, a.getString(status == ALL ? R.string.sh_status_short : statusLabel(status)), status != ALL)
+                .setContentDescription(status == ALL ? a.getString(R.string.sh_read_status) : null);
+        button(R.id.filterRating, rating <= 0 ? a.getString(rating == ALL ? R.string.sh_rating : R.string.sh_unrated)
+                : a.getString(R.string.sh_stars_short, rating), rating != ALL)
+                .setContentDescription(rating > 0 ? ratingLabel(rating) : null);
         View clear = a.findViewById(R.id.clearFilters);
         clear.setEnabled(active());
-        clear.setAlpha(clear.isEnabled() ? 1f : 0.32f);
+        clear.setVisibility(active() ? View.VISIBLE : View.GONE);
     }
 
-    private void button(int id, String text, boolean active) {
+    private TextView button(int id, String text, boolean active) {
         TextView button = a.findViewById(id);
         button.setText(text);
-        button.setTextColor(a.getColor(active ? R.color.brand_dark : R.color.text_secondary));
+        button.setSelected(active);
+        return button;
     }
 
     private String folderName(long id) {

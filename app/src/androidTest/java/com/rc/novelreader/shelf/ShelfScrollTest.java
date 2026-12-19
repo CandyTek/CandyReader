@@ -57,6 +57,19 @@ public class ShelfScrollTest {
         Db.get().delete("books", "urlKey LIKE 'local:scroll-test-%'", null);
     }
 
+    @Test public void titlesKeepProgressCloseWithoutChangingRowHeight() {
+        Ui.main(() -> {
+            View a = grid.getChildAt(0), b = grid.getChildAt(1);
+            assertEquals(a.getHeight(), b.getHeight(), 1);
+            for (View cell : new View[]{a, b}) {
+                android.widget.TextView title = cell.findViewById(R.id.title);
+                View progress = cell.findViewById(R.id.sub);
+                assertTrue(title.getHeight() < (title.getLineCount() + 1) * title.getLineHeight());
+                assertTrue(progress.getTop() - title.getBottom() <= App.dp(4));
+            }
+        });
+    }
+
     @Test public void longPressRatesAndClearsWithoutRemovingTheBook() throws Exception {
         long id = Ui.get(() -> {
             long first = grid.getItemIdAtPosition(0);

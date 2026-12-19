@@ -1,0 +1,15 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:top="2dp" android:bottom="2dp" android:left="8dp" android:right="8dp">
+        <shape>
+            <corners android:radius="10dp" />
+            <solid android:color="#226FBFAE" />
+        </shape>
+    </item>
+    <item android:width="3dp" android:gravity="start|fill_vertical"
+        android:top="14dp" android:bottom="14dp" android:left="8dp">
+        <shape>
+            <corners android:radius="2dp" />
+            <solid android:color="@color/reader_accent" />
+        </shape>
+    </item>
+</layer-list>

@@ -85,6 +85,7 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   has the page looked at now. **Detect novel** in the tools menu analyzes the visible page again and
   opens the chapter or book details on success, even when the reading buttons are hidden.
 - **Page controls** - match the browser controls, status bar and navigation bar to the page color.
+  On Android 6 and 7, light pages keep a dark navigation bar so the white buttons remain visible.
   You can also enable faster color matching. Turn pages with the volume keys, draggable up/down buttons
   or a tap. Under **Settings → Browser controls → Tap the top or bottom to turn pages**, choose the top
   and bottom halves, thirds or quarters, or turn it off. Tap text or blank space in the upper zone to
@@ -106,7 +107,8 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   Tools previews changes on the open page. Cancel restores the previous size.
 - **Mark as ad page** - block one address, the host at its current port, the host on every port, or URLs
   matching a custom regular expression. Manage saved rules in ad-blocking settings.
-- **Start page** - home favorites, bookmark tiles, most visited sites, and shortcuts to bookmarks, history and downloads.
+- **Start page** - tap the landscape to type a title or URL in the address bar. Shortcuts to bookmarks,
+  history, downloads and offline pages sit above home favorites, bookmark tiles and frequently visited sites.
   Long-press a link, start-page tile or address-bar result to open it in a new, incognito or background tab,
   copy its address or name, bookmark it, or add it to home favorites. On address-bar results you can also
   put the name into the address bar for editing. Long-press a home favorite to remove it.
@@ -264,7 +266,10 @@ The reader keeps the same chapter and character when the font changes, the scree
 multi-window session resizes the page. Reopening the book returns to the page containing that character.
 Switching themes, night mode or volume-key controls reuses the current layout, including in imported books.
 
-The five reader buttons pair icons with labels. Tap **More** to open a bottom sheet with book tools
+The header shows the book title while the chapter heading is visible, then the chapter title.
+A green stripe marks the current chapter in the contents drawer. Open **Display** to preview text size,
+line spacing and themes on the page. A check mark identifies the active theme.
+Tap **More** to open a bottom sheet with book tools
 and direct access to appearance, controls, text and voice options.
 
 **Settings > Reader** lets you keep the system status bar and navigation bar visible independently.
@@ -349,7 +354,8 @@ automatic additions. The existing exit preference still applies to unshelved boo
   endpoint): chapter summary, "the story so far", questions answered only from what you have read, explaining
   and translating a selection.
 
-Choose **Import local books** in the shelf menu to select one or more TXT (UTF-8, UTF-16, GBK), EPUB, DOCX or PDF files.
+Tap **Import** on an empty shelf or **+** when the shelf has books. You can also choose **Import local books**
+in the shelf menu. Select one or more TXT (UTF-8, UTF-16, GBK), EPUB, DOCX or PDF files.
 A single imported book opens immediately. A batch stays on the shelf and reports any skipped or failed files.
 The first PDF in a batch lets you choose the reading mode for the remaining PDFs.
 **Backup and restore** saves the shelf, progress, settings, notes, statistics and word list in one zip.
@@ -370,6 +376,10 @@ also offer page-colored controls that follow color changes while the page is vis
 bookmarked. Browser history can group consecutive visits to a site, with a tap to inspect the pages in that group.
 
 ### Module 4 - bookshelf (`shelf/`, `data/`)
+
+The shelf count reflects the current filters. For books without cover art, the app generates a landscape
+cover locally from the title. A pin marks the top left of a pinned cover. Reading progress appears just
+below the title.
 
 Long-press a book to open its action sheet. Tap a star to rate the book and tap the same star again to
 clear the rating. The icons below the stars include moving the book to a folder and marking it finished.

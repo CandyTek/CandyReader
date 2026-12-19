@@ -185,6 +185,16 @@ public class ReaderScreenTest {
                     reader.onCenterTap();
                     assertStatusIcons(!ReaderPrefs.isNight());
                 });
+                Ui.main(() -> {
+                    reader.onCenterTap();
+                    assertTrue(reader.findViewById(R.id.menuShade).isShown());
+                    reader.findViewById(R.id.btnDisplay).performClick();
+                });
+                assertTrue("display preview " + flags, Ui.waitFor(4000, () ->
+                        reader.findViewById(R.id.displayPanel).isShown()
+                        && !reader.findViewById(R.id.menuShade).isShown()
+                        && reader.page.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.statusBars()) == status));
+                Ui.main(reader::onBackPressed);
                 assertEquals(1400, (int) Ui.get(() -> reader.page.currentOffset()));
             }
         } finally {

@@ -20,6 +20,7 @@ import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
 import com.rc.novelreader.data.LocalBooks;
+import com.rc.novelreader.data.PrivateFolder;
 import com.rc.novelreader.reader.ReplaceActivity;
 import com.rc.novelreader.settings.RulesActivity;
 import com.rc.novelreader.settings.ScriptsActivity;
@@ -169,6 +170,34 @@ public class ScreensTest {
         }
     }
 
+    @Test public void emptyShelfOffersSearchAndImportWithoutRevealingPrivateBooks() throws Exception {
+        Book book = new Book();
+        book.inShelf = true;
+        book.urlKey = "local:private-book";
+        book.title = "Private book";
+        book.folderId = PrivateFolder.ID;
+        Db.insert(book);
+        ShelfActivity shelf = Ui.launch(ShelfActivity.class);
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        Instrumentation.ActivityMonitor picker = SuiteRunner.I.addMonitor(filter,
+                new Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true);
+        try {
+            android.widget.TextView count = shelf.findViewById(R.id.bookCount);
+            assertEquals("", Ui.get(() -> count.getText().toString()));
+            assertFalse(Ui.get(() -> shelf.findViewById(R.id.btnImport).isShown()));
+            assertTrue(Ui.get(() -> shelf.findViewById(R.id.emptyImport).isShown()));
+            Ui.main(() -> shelf.findViewById(R.id.emptyImport).performClick());
+            assertEquals(1, picker.getHits());
+            Ui.main(() -> shelf.findViewById(R.id.emptyAction).performClick());
+            assertTrue(Ui.get(() -> shelf.findViewById(R.id.search).hasFocus()));
+        } finally {
+            SuiteRunner.I.removeMonitor(picker);
+            Ui.finish(shelf);
+        }
+    }
+
     @Test(timeout = 300000)
     public void shelfCombinesFolderStatusAndRating() throws Exception {
         long folder = Db.saveFolder(0, "Mystery");
@@ -190,17 +219,21 @@ public class ScreensTest {
             shelf = Ui.launch(ShelfActivity.class);
             android.widget.GridView grid = shelf.findViewById(R.id.grid);
             assertEquals(1, (int) Ui.get(grid::getCount));
+            android.widget.TextView count = shelf.findViewById(R.id.bookCount);
+            assertEquals(shelf.getResources().getQuantityString(R.plurals.shelf_book_count, 1, 1),
+                    Ui.get(() -> count.getText().toString()));
             assertEquals(match, (long) Ui.get(() -> grid.getAdapter().getItemId(0)));
             Ui.finish(shelf);
             App.prefs().edit().putInt("shelf_rating", 1).commit();
             shelf = Ui.launch(ShelfActivity.class);
             android.widget.GridView emptyGrid = shelf.findViewById(R.id.grid);
             android.view.View clear = shelf.findViewById(R.id.clearFilters);
+            android.view.View rating = shelf.findViewById(R.id.filterRating);
             assertEquals(0, (int) Ui.get(emptyGrid::getCount));
-            assertTrue(Ui.get(clear::isEnabled));
+            assertTrue(Ui.get(() -> clear.isEnabled() && clear.isShown() && rating.isSelected()));
             Ui.main(clear::performClick);
             assertEquals(4, (int) Ui.get(emptyGrid::getCount));
-            assertFalse(Ui.get(clear::isEnabled));
+            assertFalse(Ui.get(() -> clear.isEnabled() || clear.isShown() || rating.isSelected()));
         } finally {
             Ui.finish(shelf);
             Db.deleteFolder(folder);

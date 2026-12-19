@@ -39,6 +39,8 @@ public class PageView extends View {
     public static final int COVER = 0, SLIDE = 1, NONE = 2, SCROLL = 3, CURL = 4;
 
     public interface Host {
+        String bookTitle();
+
         int chapterCount();
 
         String chapterTitle(int idx);
@@ -369,7 +371,7 @@ public class PageView extends View {
         handlePaint.setColor(0xFF3B8BEB);
         dropSelection();
         infoPaint.setTextSize(11.5f * density);
-        infoPaint.setColor((fg & 0x00FFFFFF) | 0x99000000);
+        infoPaint.setColor((fg & 0x00FFFFFF) | 0xAF000000);
         if (reflow) relayout(typeset);
         else {
             refreshBackground();
@@ -880,7 +882,8 @@ public class PageView extends View {
             drawMessage(c, s, contentTop, contentTop + (contentBottom - contentTop) * 0.36f);
         }
         float frac = s.state == READY ? (pageIdx + 1f) / pages(s) : 0;
-        drawChrome(c, s, s.state == READY ? (pageIdx + 1) + "/" + pages(s) : "", frac);
+        drawChrome(c, s, s.state == READY ? (pageIdx + 1) + "/" + pages(s) : "", frac,
+                s.state == READY ? pageIdx == 0 : !s.fromEnd);
         c.restore();
     }
 
@@ -1088,12 +1091,14 @@ public class PageView extends View {
 
     private static final float HANDLE_R = 10.5f;
 
-    /** Header (chapter title) and footer (battery, clock, page, progress). */
-    private void drawChrome(Canvas c, Slot s, String pageInfo, float chapterFraction) {
+    /** While the chapter heading is in view, use the running header for the book title. */
+    private void drawChrome(Canvas c, Slot s, String pageInfo, float chapterFraction, boolean headingVisible) {
         int w = getWidth(), h = getHeight();
         float headerY = safeTop + 21 * density, footerY = h - safeBottom - 10 * density;
         if (header) {
-            CharSequence title = TextUtils.ellipsize(s.title == null ? "" : s.title, infoPaint,
+            String label = headingVisible && host != null ? host.bookTitle() : s.title;
+            if (headingVisible && TextUtils.equals(label, s.title)) label = "";
+            CharSequence title = TextUtils.ellipsize(label == null ? "" : label, infoPaint,
                     Math.max(10, w - marginL - marginR), TextUtils.TruncateAt.END);
             c.drawText(title, 0, title.length(), marginL, headerY, infoPaint);
         }
@@ -1142,30 +1147,31 @@ public class PageView extends View {
         // only what is drawn in this frame can be tapped
         if (next != null) next.retryBox.setEmpty();
         if (next != null) next.webBox.setEmpty();
-        drawColumn(c, cur, y);
+        boolean headingVisible = drawColumn(c, cur, y);
         float ny = y + columnHeight(cur) + chapterGap();
         if (!translating() && next != null && ny < contentBottom) drawColumn(c, next, ny);
         c.restore();
         float frac = cur.state == READY ? Math.min(1f, (scrollY + (contentBottom - contentTop)) / Math.max(1f, columnHeight(cur))) : 0;
-        drawChrome(c, cur, "", frac);
+        drawChrome(c, cur, "", frac, headingVisible);
         drawHandles(c);
     }
 
-    private void drawColumn(Canvas c, Slot s, float y) {
+    private boolean drawColumn(Canvas c, Slot s, float y) {
         ensureLayout(s);
         if (s.state != READY || s.layout == null) {
             drawMessage(c, s, y, y + (contentBottom - contentTop) * 0.2f);
-            return;
+            return !s.fromEnd;
         }
         int from = s.layout.lineAt(contentTop - y);
         int to = s.layout.lineAt(contentBottom - y);
         to = Math.min(s.layout.lines.size(), to + 1);
-        if (to <= from) return;
+        if (to <= from) return false;
         c.save();
         c.translate(marginL, y);
         drawMarks(c, s, from, to);
         s.layout.draw(c, from, to, contentW);
         c.restore();
+        return s.layout.lines.get(from).paraStart < 0;
     }
 
     // ------------------------------------------------------------------ paged mode mechanics
