@@ -31,7 +31,7 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 
 **浏览器广告拦截**默认使用青春版（`adblock=false`），包含 Java 过滤器、小型离线域名表和元素隐藏工具。运行 `gradlew.bat -Padblock=true :app:assembleDebug` 或 `gradlew.bat -Padblock=true :app:assembleRelease` 可打包广告增强版，加入原生引擎、EasyList 快照和替代资源。各版本都能在**设置 → 广告拦截**中关闭过滤，也可以从工具菜单仅对当前网站关闭。
 
-**测试**分为三层：在 JVM 上运行引擎单元测试，通过 `sh tools/devtest.sh` 在设备上访问测试进程内搭建的小说站点，以及通过 `python tools/smoke.py` 在异常和高负载条件下运行冒烟测试并检测内存泄漏。调试版集成了 [LeakCanary](https://square.github.io/leakcanary/)。
+**测试**分为三层：在 JVM 上运行引擎单元测试，通过 `sh tools/devtest.sh` 在设备上访问测试进程内搭建的小说站点，以及通过 `python tools/smoke.py` 在异常和高负载条件下运行冒烟测试并检测内存泄漏。运行冒烟测试前，使用 `./gradlew :app:assembleDebug -PleakCanary=true` 构建并安装带 [LeakCanary](https://square.github.io/leakcanary/) 的调试版。普通构建默认关闭泄漏检测。
 
 ## 工作原理
 

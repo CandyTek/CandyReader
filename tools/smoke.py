@@ -3,7 +3,7 @@
     python tools/smoke.py [scenario ...]        no argument: all of them, in order
     python tools/smoke.py --list
 
-Needs the debug build installed (it carries LeakCanary) and the PC reachable from the device.
+Install the debug build made with :app:assembleDebug -PleakCanary=true. The device must reach the PC.
 Environment: DEVICE (default 192.168.0.123:5555), PC_HOST (default 192.168.0.200), SMOKE_OUT (folder for logs).
 
 It clears the app's data before and after, changes system settings while it runs (rotation, font scale, display

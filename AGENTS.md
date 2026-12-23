@@ -146,7 +146,8 @@ python tools/smoke.py                 # all scenarios, about 25 minutes; --list 
 python tools/smoke.py marathon churn  # some of them
 ```
 
-Needs the debug build installed. It generates the mock site, starts the three servers (plain 8765,
+Build with `./gradlew.bat :app:assembleDebug -PleakCanary=true` and install that debug APK on the
+test device first. LeakCanary is off in ordinary builds. The script generates the mock site, starts the three servers (plain 8765,
 `chaos_server.py` 8766, hijack 8767), clears the app, and for each scenario checks logcat for a crash or ANR of
 the app and that the expected screen is in front. Scenarios: plain read, rotation storm, font scale and
 display density extremes, "don't keep activities", death in front, kill in the background with tabs, 40

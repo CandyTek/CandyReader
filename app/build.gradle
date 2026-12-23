@@ -141,7 +141,9 @@ dependencies {
     implementation 'com.google.zxing:core:3.3.3'
     // Memory leaks (owner's request). Debug builds only: it brings Kotlin and AndroidX with it, and none of
     // that may reach a release. It reports to logcat (tag LeakCanary) and a notification; tools/smoke.py reads it.
-    //debugImplementation 'com.squareup.leakcanary:leakcanary-android:2.14'
+    if (providers.gradleProperty('leakCanary').map { it.toBoolean() }.getOrElse(false)) {
+        debugImplementation 'com.squareup.leakcanary:leakcanary-android:2.14'
+    }
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'junit:junit:4.13.2'
     // real org.json for JVM tests (android.jar only ships stubs)
