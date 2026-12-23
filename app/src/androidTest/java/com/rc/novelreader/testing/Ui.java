@@ -80,6 +80,17 @@ public final class Ui {
         throw new AssertionError("Missing editor");
     }
 
+    /** Wait for the requested dialog before targeting an editor (the browser also has a URL field). */
+    public static void waitForText(String label) {
+        long deadline = SystemClock.uptimeMillis() + 12000;
+        do {
+            AccessibilityNodeInfo root = SuiteRunner.I.getUiAutomation().getRootInActiveWindow();
+            if (root != null && !root.findAccessibilityNodeInfosByText(label).isEmpty()) return;
+            sleep(100);
+        } while (SystemClock.uptimeMillis() < deadline);
+        throw new AssertionError("Missing " + label);
+    }
+
     public static void tapText(String label) throws Exception {
         android.app.UiAutomation ui = SuiteRunner.I.getUiAutomation();
         ui.waitForIdle(400, 5000);

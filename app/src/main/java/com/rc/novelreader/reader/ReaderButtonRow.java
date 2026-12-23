@@ -25,6 +25,7 @@ public final class ReaderButtonRow extends LinearLayout {
             float needed = 0;
             for (int i = 0; i < getChildCount(); i++) {
                 TextView button = (TextView) getChildAt(i);
+                if (button.getVisibility() == GONE) continue;
                 LayoutParams lp = (LayoutParams) button.getLayoutParams();
                 int padding = button.getPaddingLeft() + button.getPaddingRight();
                 space -= lp.leftMargin + lp.rightMargin + Math.max(App.dp(10), padding + App.dp(2));

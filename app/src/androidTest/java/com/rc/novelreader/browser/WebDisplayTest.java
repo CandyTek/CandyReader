@@ -187,6 +187,30 @@ public class WebDisplayTest {
         }
     }
 
+    @Test public void rapidTapsAdvanceOneViewportEachEvenWithSmoothScrolling() throws Exception {
+        App.prefs().edit().putString("web_blank_turn", "4").apply();
+        try (MiniSite site = new MiniSite()) {
+            open(site);
+            js("document.documentElement.style.scrollBehavior='smooth';"
+                    + "document.body.style='height:1400vh;margin:0';document.body.innerHTML=''");
+            int step = Ui.get(() -> Math.round(tab.web.getHeight() * WebPaging.percent() / 100f));
+            Ui.sleep(200);
+            for (int i = 0; i < 6; i++) {
+                BrowserScreenTest.tapLink(tab, .85f);
+                Ui.sleep(95);
+            }
+            assertTrue("scroll Y " + Ui.get(() -> tab.web.getScrollY()) + " expected " + 6 * step,
+                    Ui.waitFor(1500, () -> Math.abs(tab.web.getScrollY() - 6 * step) < 20));
+            assertEquals("\"manipulation\"", js("document.documentElement.style.touchAction"));
+            Ui.main(() -> WebPaging.configureTaps(tab.web, 0));
+            assertEquals("\"\"", js("document.documentElement.style.touchAction"));
+            js("document.documentElement.style.touchAction='pan-y'");
+            Ui.main(() -> WebPaging.configureTaps(tab.web, 4));
+            assertEquals("\"pan-y\"", js("document.documentElement.style.touchAction"));
+            assertEquals(1, site.hits("/links/"));
+        }
+    }
+
     @Test public void tapZonesTurnOnBodyTextButRespectLinksAndSelection() throws Exception {
         App.prefs().edit().putString("web_blank_turn", "4").apply();
         try (MiniSite site = new MiniSite()) {

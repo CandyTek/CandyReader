@@ -105,8 +105,11 @@ public final class ContentCleaner {
             filled++;
             java.util.regex.Matcher m = TAIL_TOKEN.matcher(line);
             if (!m.find()) continue;
-            int n = seen.merge(m.group(1), 1, Integer::sum);
-            if (top == null || n > seen.get(top)) top = m.group(1);
+            String token = m.group(1);
+            Integer previous = seen.get(token);
+            int n = previous == null ? 1 : previous + 1;
+            seen.put(token, n);
+            if (top == null || n > seen.get(top)) top = token;
         }
         if (top == null || seen.get(top) < 4 || seen.get(top) * 5 < filled) return raw;
         Pattern cut = Pattern.compile("(?<=[^\\x00-\\x7f])" + Pattern.quote(top) + "\\s*$");

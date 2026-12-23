@@ -8,7 +8,12 @@
                         <solid android:color="@color/brand_soft" />
                     </shape>
                 </item>
-                <item android:drawable="@android:color/transparent" />
+                <item>
+                    <shape>
+                        <corners android:radius="17dp" />
+                        <solid android:color="@color/field_bg" />
+                    </shape>
+                </item>
             </selector>
         </inset>
     </item>

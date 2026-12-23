@@ -136,7 +136,7 @@ public final class Texts {
         int n = 0;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (Character.isWhitespace(c) || c == ' ' || c == '　') continue;
+            if (Character.isWhitespace(c) || c == '\u00A0' || c == '\u3000') continue;
             n += isCjk(c) ? 2 : 1;
         }
         return n;
@@ -163,8 +163,8 @@ public final class Texts {
     }
 
     public static boolean isSpace(char c) {
-        return c <= ' ' || c == ' ' || c == '　' || c == '​' || c == '﻿'
-                || c == ' ' || c == ' ' || Character.isWhitespace(c);
+        return c <= ' ' || c == '\u00A0' || c == '\u3000' || c == '\u200B' || c == '\uFEFF'
+                || c == '\u2003' || c == '\u2002' || Character.isWhitespace(c);
     }
 
     /** Comparison form: letters and digits only, lower-case. */

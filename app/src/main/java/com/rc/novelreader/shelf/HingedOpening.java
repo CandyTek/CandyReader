@@ -1,8 +1,5 @@
 package com.rc.novelreader.shelf;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
@@ -10,35 +7,29 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.util.TypedValue;
 import android.view.View;
-import android.view.ViewGroup;
-import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
 import com.rc.novelreader.data.Book;
 
 /** The live reader is the right-hand page. Its cover can swing outside the page on either side of the spine. */
-final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreDrawListener {
+final class HingedOpening extends FrameLayout {
     private final View page;
     private final ImageView jacket;
     private final int[] source;
     private final int[] location = new int[2];
     private final int openingDegrees;
-    private final Runnable restoreWindow;
     private final Matrix projection = new Matrix();
     private final float[] flat, corners = new float[8];
     private final Rect pageClip = new Rect();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final boolean needsPaper;
-    private final ValueAnimator turn = ValueAnimator.ofFloat(0f, 1f);
     private float angle, spine, top, height, edge;
-    private boolean finished;
 
-    HingedOpening(Context context, View page, Book book, int[] source, String style, Runnable restoreWindow) {
+    HingedOpening(Context context, View page, Book book, int[] source, String style) {
         super(context);
         this.page = page;
         this.source = source;
-        this.restoreWindow = restoreWindow;
         openingDegrees = "replica180".equals(style) ? 180 : 100;
         flat = new float[]{0, 0, source[2], 0, source[2], source[3], 0, source[3]};
         jacket = new ImageView(context);
@@ -53,31 +44,12 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
             context.getTheme().resolveAttribute(android.R.attr.colorBackground, color, true);
             page.setBackgroundColor(color.data);
         }
-        turn.setDuration(openingDegrees == 180 ? 760 : 660);
-        turn.addUpdateListener(a -> position((float) a.getAnimatedValue()));
-        turn.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                if (getParent() != null) ((ViewGroup) getParent()).removeView(HingedOpening.this);
-            }
-        });
-    }
-
-    @Override protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (!finished) getViewTreeObserver().addOnPreDrawListener(this);
-    }
-
-    @Override public boolean onPreDraw() {
-        getViewTreeObserver().removeOnPreDrawListener(this);
-        getLocationOnScreen(location);
-        position(0);
-        turn.start();
-        return true;
     }
 
     void position(float t) {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
+        getLocationOnScreen(location);
         float width = source[2] + (w - source[2]) * t;
         height = source[3] + (h - source[3]) * t;
         top = (source[1] - location[1]) * (1 - t);
@@ -107,7 +79,6 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
     }
 
     @Override protected void dispatchDraw(Canvas canvas) {
-        if (finished) return;
         if (Math.abs(edge - spine) <= 1) {
             paint.setColor(0xFF89775F);
             canvas.drawLine(spine, top, spine, top + height, paint);
@@ -131,17 +102,12 @@ final class HingedOpening extends FrameLayout implements ViewTreeObserver.OnPreD
     }
 
     @Override protected void onDetachedFromWindow() {
-        finished = true;
-        getViewTreeObserver().removeOnPreDrawListener(this);
-        turn.removeAllListeners();
-        turn.cancel();
         page.setClipBounds(null);
         page.setTranslationX(0);
         page.setTranslationY(0);
         page.setScaleX(1);
         page.setScaleY(1);
         if (needsPaper) page.setBackground(null);
-        restoreWindow.run();
         super.onDetachedFromWindow();
     }
 }

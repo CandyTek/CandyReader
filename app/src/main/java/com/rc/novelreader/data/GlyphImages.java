@@ -77,29 +77,75 @@ public final class GlyphImages {
                 if (existing.getName().endsWith("-" + hash + ".img")) return id;
                 continue;
             }
-            byte[] bytes = null;
-            if (pixels != null) {
-                try { bytes = android.util.Base64.decode(pixels, android.util.Base64.DEFAULT); }
-                catch (IllegalArgumentException ignored) {}
-            }
+            byte[] bytes = decodePixels(pixels);
             if (bytes == null) bytes = Http.getBytes(url, referer);
-            BitmapFactory.Options size = new BitmapFactory.Options();
-            size.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, size);
-            if (size.outWidth < 1 || size.outHeight < 1 || size.outWidth > 256 || size.outHeight > 256)
-                throw new IOException("Invalid character image");
-            File dir = Library.dir(book);
-            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IOException("Cannot store character image");
-            File file = new File(dir, "glyph-" + Integer.toHexString(id) + "-" + hash + ".img");
-            File tmp = File.createTempFile("glyph-", ".tmp", dir);
-            try {
-                try (FileOutputStream stream = new FileOutputStream(tmp)) { stream.write(bytes); }
-                if (!tmp.renameTo(file)) throw new IOException("Cannot save character image");
-            } finally { if (tmp.exists()) tmp.delete(); }
-            files.put(id, file);
+            validate(bytes);
+            files.put(id, write(book, id, hash, bytes));
             return id;
         }
         throw new IOException("Too many distinct character images in book");
+    }
+
+    private static byte[] decodePixels(String data) {
+        if (data != null) try { return android.util.Base64.decode(data, android.util.Base64.DEFAULT); }
+        catch (IllegalArgumentException ignored) {}
+        return null;
+    }
+
+    private static void validate(byte[] bytes) throws IOException {
+        BitmapFactory.Options size = new BitmapFactory.Options();
+        size.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, size);
+        if (size.outWidth < 1 || size.outHeight < 1 || size.outWidth > 256 || size.outHeight > 256)
+            throw new IOException("Invalid character image");
+    }
+
+    private static File write(long book, char id, String hash, byte[] bytes) throws IOException {
+        File dir = Library.dir(book);
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) throw new IOException("Cannot store character image");
+        File file = new File(dir, "glyph-" + Integer.toHexString(id) + "-" + hash + ".img");
+        File tmp = File.createTempFile("glyph-", ".tmp", dir);
+        try {
+            try (FileOutputStream stream = new FileOutputStream(tmp)) { stream.write(bytes); }
+            if (!tmp.renameTo(file)) throw new IOException("Cannot save character image");
+        } finally { if (tmp.exists()) tmp.delete(); }
+        return file;
+    }
+
+    /** An article has no book ID. Keep the DOM's character indices until the user saves the page. */
+    public static final class Snapshot {
+        private final Map<Character, Bitmap> images = new HashMap<>();
+        private final Map<Character, byte[]> originals = new HashMap<>();
+        private final Map<Character, String> hashes = new HashMap<>();
+
+        private Snapshot() {}
+
+        public Map<Character, Bitmap> images() { return Collections.unmodifiableMap(images); }
+
+        void store(long book) throws IOException {
+            for (char id : originals.keySet()) write(book, id, hashes.get(id), originals.get(id));
+        }
+    }
+
+    /** Decode only the pixels captured from the visible page. Never request a missing image here. */
+    public static Snapshot snapshot(ChapterContent page) throws IOException {
+        Snapshot result = new Snapshot();
+        for (int i = 0; i + 1 < page.text.length(); i++) {
+            if (page.text.charAt(i) != OBJECT) continue;
+            char id = page.text.charAt(++i);
+            int index = id - FIRST;
+            if (index < 0 || index >= page.glyphs.size() || result.images.containsKey(id)) continue;
+            String url = page.glyphs.get(index);
+            byte[] bytes = decodePixels(page.glyphPixels.get(url));
+            if (bytes == null) throw new IOException("Missing character image");
+            validate(bytes);
+            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (bitmap == null) throw new IOException("Invalid character image");
+            result.images.put(id, bitmap);
+            result.originals.put(id, bytes);
+            result.hashes.put(id, digest(url));
+        }
+        return result;
     }
 
     public static Map<Character, Bitmap> images(long book, String text) {

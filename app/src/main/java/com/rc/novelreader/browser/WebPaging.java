@@ -120,16 +120,26 @@ public final class WebPaging {
     // Treat plain text and the gaps between lines alike. Let page handlers and controls take priority.
     static void configureTaps(WebView web, int divisor) {
         // The caller keeps the installed state until scripting is available again.
-        String remove = "if(window.__novelBlankTap)window.removeEventListener('click',window.__novelBlankTap);";
-        String script = divisor > 0 ? "window.__novelBlankTap=function(e){var el=e.target;"
-                + "if(!e.isTrusted||e.defaultPrevented||e.detail!==1||!el.closest||el.isContentEditable"
+        // WebView otherwise waits for double-tap zoom. Preserve the site's own gesture restrictions
+        // and pinch zoom. Reinstalling or disabling the handler must undo only our style change.
+        String remove = "var old=window.__novelBlankTap;if(old){window.removeEventListener('click',old);"
+                + "if(old.restore)old.restore();delete window.__novelBlankTap;}";
+        String script = divisor > 0 ? "var root=document.documentElement;if(!root)return;"
+                + "var tap=window.__novelBlankTap=function(e){var el=e.target;"
+                + "if(!e.isTrusted||e.defaultPrevented||e.detail<1||!el.closest||el.isContentEditable"
                 + "||el.closest('a,button,input,textarea,select,label,summary,img,video,audio,canvas,svg,"
                 + "[role=button],[role=link],[role=checkbox],[role=switch],[role=tab],[onclick],[tabindex]')"
                 + "||getComputedStyle(el).cursor==='pointer'||!getSelection().isCollapsed)return;"
                 + "var v=window.visualViewport,h=v?v.height:innerHeight,y=e.clientY-(v?v.offsetTop:0);"
                 + "var zone=h/" + divisor + ",dir=y<zone?-1:y>=h-zone?1:0;if(!dir)return;"
-                + "window.scrollBy(0,dir*Math.round(h*" + percent() + "/100));};"
-                + "window.addEventListener('click',window.__novelBlankTap);" : "delete window.__novelBlankTap;";
+                // Smooth CSS scrolling restarts at the incomplete position on every subsequent tap.
+                + "var dy=dir*Math.round(h*" + percent() + "/100);"
+                + "if('scrollBehavior' in root.style)try{window.scrollBy({top:dy,behavior:'instant'});return;}catch(ignored){}"
+                + "window.scrollBy(0,dy);};"
+                + "if(getComputedStyle(root).touchAction==='auto'){var original=root.style.touchAction;"
+                + "root.style.touchAction='manipulation';tap.restore=function(){"
+                + "if(root.style.touchAction==='manipulation')root.style.touchAction=original;};}"
+                + "window.addEventListener('click',tap);" : "";
         web.evaluateJavascript("(function(){" + remove + script + "})()", null);
     }
 }

@@ -21,6 +21,7 @@ import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
 import com.rc.novelreader.data.Library;
 import com.rc.novelreader.data.LocalBooks;
+import com.rc.novelreader.data.ReadingPlaces;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.testing.MiniSite;
@@ -246,6 +247,49 @@ public class ReaderScreenTest {
             assertTrue(Ui.waitFor(2000, () -> panel.getVisibility() == View.GONE));
             assertEquals(1, (int) Ui.get(() -> reader.page.currentIdx()));
             assertEquals(0, (int) Ui.get(() -> reader.page.currentOffset()));
+        }
+        assertEquals(0, site.totalHits());
+    }
+
+    @Test public void reversedContentsClearEarlierChaptersAndPreserveTheLivePageAndBookmark() throws Exception {
+        site.longChapter = 5;
+        long id = book();
+        open(id, 4);
+        assertTrue(settled(15000));
+        long kept = Db.chapterAt(id, 4).id, first = Db.chapterAt(id, 2).id;
+        Ui.main(() -> reader.page.jumpToChapterPage(1));
+        assertTrue(Ui.waitFor(3000, () -> reader.page.currentOffset() > 0));
+        int offset = Ui.get(reader.page::currentOffset);
+        ReadingPlaces.add(Db.chapterAt(id, 4), offset, ReadingPlaces.MANUAL, "My page");
+        site.resetHits();
+        ListView list = reader.findViewById(R.id.tocList);
+        Ui.main(() -> {
+            reader.onAction(ReaderPrefs.A_CONTENTS);
+            reader.findViewById(R.id.tocReverse).performClick();
+        });
+        assertTrue(Ui.waitFor(3000, () -> list.isShown() && list.getCount() == site.chapters));
+        Runnable longPress = () -> {
+            int pos = list.getCount() - 1 - 2;
+            list.getOnItemLongClickListener().onItemLongClick(list, list.getChildAt(pos - list.getFirstVisiblePosition()), pos, pos);
+        };
+        Ui.main(longPress);
+        Ui.tapText(reader.getString(R.string.clear_preceding));
+        Ui.tapText(reader.getString(R.string.cancel));
+        assertEquals(site.chapters, Db.chapters(id).size());
+        Ui.main(longPress);
+        Ui.tapText(reader.getString(R.string.clear_preceding));
+        Ui.tapText(reader.getString(R.string.ok));
+        assertTrue(Ui.waitFor(5000, () -> reader.chapters.size() == site.chapters - 2
+                && reader.page.currentIdx() == 2 && !reader.page.isLoading()));
+        assertEquals(offset, (int) Ui.get(reader.page::currentOffset));
+        assertEquals(first, Db.chapterAt(id, 0).id);
+        assertEquals(kept, Db.chapterAt(id, 2).id);
+        assertEquals(2, Db.book(id).curIdx);
+        assertEquals(offset, Db.book(id).curOffset);
+        try (android.database.Cursor entries = ReadingPlaces.list(false, id, "My page", 0, 0)) {
+            assertTrue(entries.moveToFirst());
+            assertEquals(2, entries.getInt(entries.getColumnIndexOrThrow("idx")));
+            assertEquals(offset, entries.getInt(entries.getColumnIndexOrThrow("offset")));
         }
         assertEquals(0, site.totalHits());
     }

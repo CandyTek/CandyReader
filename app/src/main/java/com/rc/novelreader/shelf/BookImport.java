@@ -21,13 +21,15 @@ import java.util.UUID;
 /** Imports one file at a time and retains the queue and PDF choice across shelf rotations. */
 public final class BookImport extends Fragment {
     private static final String TAG = "bookImport";
+    // Scans can select thousands of files. Leave room for other windows and fragments in saved state.
+    private static final int MAX_SAVED_CHARS = 64000;
     private ArrayList<Uri> files;
     private final ArrayList<String> failures = new ArrayList<>();
     private int index, skipped;
     private PdfMode mode = PdfMode.ASK, batchPdfMode = PdfMode.ASK;
     private String batchId, name = "", error;
     private long result;
-    private boolean running;
+    private boolean running, interrupted;
     private AlertDialog dialog;
 
     static void start(ShelfActivity shelf, List<Uri> selected) {
@@ -39,23 +41,25 @@ public final class BookImport extends Fragment {
             return;
         }
         BookImport next = new BookImport();
-        Bundle args = new Bundle();
-        args.putParcelableArrayList("files", new ArrayList<>(selected));
-        args.putString("batch", UUID.randomUUID().toString());
-        next.setArguments(args);
+        next.files = new ArrayList<>(selected);
         manager.beginTransaction().add(next, TAG).commit();
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         setRetainInstance(true);
-        files = (state != null && state.containsKey("files") ? state : getArguments()).getParcelableArrayList("files");
         if (files == null) {
-            // A shelf restored after an upgrade may still have the previous single-file arguments.
-            files = new ArrayList<>();
-            files.add(getArguments().getParcelable("uri"));
-        } else files = new ArrayList<>(files);
-        batchId = getArguments().getString("batch");
+            // Process recreation, including upgrades from the old picker arguments.
+            Bundle src = state != null && state.containsKey("files") ? state : getArguments();
+            ArrayList<Uri> restored = src == null ? null : src.getParcelableArrayList("files");
+            files = restored == null ? new ArrayList<>() : new ArrayList<>(restored);
+            if (files.isEmpty() && src != null && src.containsKey("uri")) files.add(src.getParcelable("uri"));
+            if (files.isEmpty()) {
+                interrupted = true;
+                return;
+            }
+            if (getArguments() != null) batchId = getArguments().getString("batch");
+        }
         if (state != null) {
             batchId = state.getString("batch", batchId);
             index = state.getInt("index");
@@ -73,6 +77,11 @@ public final class BookImport extends Fragment {
 
     @Override public void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        // Rotation retains this instance. For very large queues, only a killed process interrupts the
+        // import. Never replay the whole queue or crash when Android parcels the activity state.
+        int budget = MAX_SAVED_CHARS;
+        for (Uri file : files) if ((budget -= file.toString().length() + 32) < 0) return;
+        for (String failure : failures) if ((budget -= failure.length() + 8) < 0) return;
         out.putParcelableArrayList("files", new ArrayList<>(files));
         out.putString("batch", batchId);
         out.putInt("index", index);
@@ -87,6 +96,11 @@ public final class BookImport extends Fragment {
 
     @Override public void onResume() {
         super.onResume();
+        if (interrupted) {
+            App.toast(getString(R.string.sh_import_interrupted));
+            finish();
+            return;
+        }
         update();
     }
 

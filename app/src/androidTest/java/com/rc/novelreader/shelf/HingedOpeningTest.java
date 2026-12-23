@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 
@@ -38,7 +39,11 @@ public class HingedOpeningTest {
                 assertEquals("replica100", BookOpening.style());
                 App.prefs().edit().putString(BookOpening.STYLE_KEY, "original").commit();
                 assertEquals("replica100", BookOpening.style());
-                for (String style : new String[]{"dissolve", "replica180", "replica100"}) {
+                String[] styles = {"dissolve", "replica180", "replica100"};
+                float scale = android.provider.Settings.Global.getFloat(shelf.getContentResolver(),
+                        android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+                for (int attempt = 0; attempt < 10; attempt++) {
+                    String style = styles[attempt % styles.length];
                     App.prefs().edit().putString(BookOpening.STYLE_KEY, style).commit();
                     assertEquals(style, BookOpening.style());
                     ActivityMonitor monitor = SuiteRunner.I.addMonitor(ReaderActivity.class.getName(), null, false);
@@ -49,6 +54,20 @@ public class HingedOpeningTest {
                         assertNotNull(style, reader);
                         FrameLayout root = reader.findViewById(android.R.id.content);
                         PageView page = reader.findViewById(R.id.page);
+                        // Opening used to finish before the window was visible, especially on busy launches.
+                        int[] movingFrames = {0};
+                        boolean[] busy = {attempt == 1 || attempt == 3};
+                        ViewTreeObserver.OnDrawListener check = () -> {
+                            if (!root.hasWindowFocus() || root.getChildCount() < 2) return;
+                            android.graphics.Rect clip = root.getClipBounds();
+                            float progress = clip == null ? root.getChildAt(0).getScaleX() : (float) clip.width() / root.getWidth();
+                            if (busy[0] && progress < .4f) {
+                                busy[0] = false;
+                                android.os.SystemClock.sleep(450); // Simulate a long chapter arriving during startup.
+                            }
+                            if (progress > .4f && progress < .98f) movingFrames[0]++;
+                        };
+                        Ui.main(() -> root.getViewTreeObserver().addOnDrawListener(check));
                         assertTrue(style, Ui.waitFor(10000, () -> {
                             View content = root.getChildAt(0);
                             return root.getChildCount() == 1 && root.getClipBounds() == null && page.isShown()
@@ -56,6 +75,8 @@ public class HingedOpeningTest {
                                     && content.getScaleX() == 1 && content.getScaleY() == 1 && content.getClipBounds() == null
                                     && content.getTranslationX() == 0 && content.getTranslationY() == 0;
                         }));
+                        Ui.main(() -> root.getViewTreeObserver().removeOnDrawListener(check));
+                        if (scale >= .5f) assertTrue(style + " attempt " + attempt, movingFrames[0] > 0);
                     } finally {
                         Ui.finish(reader);
                         SuiteRunner.I.removeMonitor(monitor);
@@ -75,7 +96,7 @@ public class HingedOpeningTest {
             for (String style : new String[]{"replica100", "replica180"}) {
                 View page = new View(App.I);
                 page.layout(0, 0, width, height);
-                HingedOpening cover = new HingedOpening(App.I, page, new Book(), new int[]{160, 200, 150, 200}, style, () -> {});
+                HingedOpening cover = new HingedOpening(App.I, page, new Book(), new int[]{160, 200, 150, 200}, style);
                 cover.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
                 cover.layout(0, 0, width, height);

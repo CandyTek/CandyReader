@@ -14,6 +14,18 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 public class BookParserTest {
+    @Test public void namedTextPreservesShortIntroAndTitleSuffix() {
+        BookParser.Parsed book = BookParser.fromText("  Hello.world  ", "序\n第一章 春\n花开了。\n第二章 夏\n蝉鸣。");
+        assertEquals("Hello.world", book.title);
+        assertEquals(3, book.sections.size());
+        assertEquals("序", book.sections.get(0).text);
+        assertEquals("第二章 夏", book.sections.get(2).title);
+        BookParser.Parsed note = BookParser.fromText("Note", "One line");
+        assertEquals("Note", note.sections.get(0).title);
+        assertEquals("One line", note.sections.get(0).text);
+        assertTrue(BookParser.fromText("Note", "  \n  ").sections.isEmpty());
+    }
+
     @Test
     public void textIsSplitAtHeadings() {
         String txt = "《灯下》\r\n作者 某人\r\n\r\n"

@@ -111,6 +111,50 @@ public class LibraryTest {
         } finally { com.rc.novelreader.testing.Ui.finish(queue); }
     }
 
+    @Test public void clearPrecedingKeepsTheAnchorAndMovesTheSavedChapterById() throws Exception {
+        Book book = open("/b/");
+        List<Chapter> old = Db.chapters(book.id);
+        for (int i = 0; i < 4; i++) Library.loadChapter(book, old.get(i), false);
+        Library.saveProgress(book.id, 3, 19);
+        site.resetHits();
+        Library.clearPreceding(old.get(2));
+        List<Chapter> kept = Db.chapters(book.id);
+        assertEquals(old.size() - 2, kept.size());
+        for (int i = 0; i < kept.size(); i++) {
+            assertEquals(i, kept.get(i).idx);
+            assertEquals(old.get(i + 2).id, kept.get(i).id);
+        }
+        Book result = Db.book(book.id);
+        assertEquals(kept.size(), result.chapterCount);
+        assertEquals(1, result.curIdx);
+        assertEquals(19, result.curOffset);
+        assertFalse(result.linked);
+        assertNull(Library.cachedText(old.get(0)));
+        assertNull(Library.cachedText(old.get(1)));
+        assertNotNull(Library.cachedText(kept.get(0)));
+        assertNotNull(Library.cachedText(kept.get(1)));
+        Library.clearPreceding(old.get(2)); // Stale index, same ID.
+        assertEquals(kept.size(), Db.chapters(book.id).size());
+        Library.clearPreceding(old.get(4));
+        assertEquals(old.get(4).id, Db.firstChapter(book.id).id);
+        assertEquals(0, Db.book(book.id).curIdx);
+        assertEquals(0, Db.book(book.id).curOffset);
+        assertEquals(0, site.totalHits());
+    }
+
+    @Test public void renamedBookKeepsItsLabelAndSourceAcrossRefreshes() throws Exception {
+        Book book = open("/b/");
+        Library.setShelf(book.id, true);
+        assertFalse(Library.renameBook(book.id, "   "));
+        assertTrue(Library.renameBook(book.id, "  My copy  "));
+        Library.refreshToc(Db.book(book.id));
+        Book edited = Db.book(book.id);
+        assertEquals("My copy", edited.title);
+        assertEquals(book.title, edited.sourceTitle);
+        assertEquals(book.id, Library.openFromDetail(PageFetcher.fetch(site.url("/b/"), null, false)));
+        assertEquals("My copy", Db.book(book.id).title);
+    }
+
     @Test public void cacheWalksPastAPreviouslyCachedTailAfterReset() throws Exception {
         Book book = open("/b/");
         List<Chapter> listed = Db.chapters(book.id);

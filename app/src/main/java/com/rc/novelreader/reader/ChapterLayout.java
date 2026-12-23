@@ -151,12 +151,13 @@ final class ChapterLayout {
 
     private static StaticLayout make(CharSequence s, TextPaint paint, int width, float mult, boolean justify) {
         StaticLayout.Builder b = StaticLayout.Builder.obtain(s, 0, s.length(), paint, Math.max(width, 10));
-        if (justify && Build.VERSION.SDK_INT >= 26) b.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
+        if (justify && Build.VERSION.SDK_INT >= 26)
+            b.setJustificationMode(android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD);
         return b
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(0, mult)
                 .setIncludePad(false)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                .setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .build();
     }

@@ -244,6 +244,10 @@ public final class MiniSite implements Closeable {
             if (first) page = page.replace("</body>", "<a href='/serial/rest'>下一页</a></body>");
             return html(page);
         }
+        if (path.equals("/rendered-entry")) return html(head("Harbor", "utf-8")
+                + "<main></main><script>setTimeout(function(){document.querySelector('main').innerHTML="
+                + "'<h1>第1章 归航</h1><article><p>'+new Array(18).join('" + paragraph(42)
+                + "')+'</p></article><a href=\"/rendered-entry-2\">下一章</a>'},200)</script></body></html>");
         if (path.equals("/profile/river")) return html("<meta property='og:novel:book_name' content='渡河记'>"
                 + "<meta property='og:image' content='/river-cover.jpg'><h1>渡河记</h1><p>作者:江客</p>"
                 + "<div class='intro'>" + paragraph(12) + "</div><a href='/b/'>全部章节</a><a href='/b/1.html'>开始阅读</a>");
@@ -295,6 +299,14 @@ public final class MiniSite implements Closeable {
                     + "if(startY-e.changedTouches[0].clientY>40 && root.scrollTop+innerHeight>=root.scrollHeight-2)"
                     + "history.replaceState(null,'','/pull/913.html');});</script></body>"));
         }
+        if (path.equals("/paper/a")) return html(head("First letter", "utf-8")
+                + "<article>A visitor on the shore.</article><button disabled>Previous page</button>"
+                + "<a rel='next' href='/paper/b'>Next page</a></body></html>");
+        if (path.equals("/paper/b")) return html(head("Second letter", "utf-8")
+                + "<article>A second visitor.</article><a href='/paper/a'>上一页</a>"
+                + "<button onclick=\"setTimeout(function(){document.title='Last letter';"
+                + "document.querySelector('article').textContent='A final visitor.';"
+                + "document.querySelector('button').disabled=true},400)\">下一页</button></body></html>");
         if (path.equals("/client-directory")) {
             return html(head("港口来信", "utf-8") + "<div id='app'><article></article><button>下一章</button></div><script>"
                     + "var rows=[{chapterId:37,title:'第一章 岸'},{chapterId:651,title:'第二章 船'},{chapterId:83,title:'第三章 帆'}];"

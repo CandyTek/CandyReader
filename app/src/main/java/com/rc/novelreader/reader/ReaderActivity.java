@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.graphics.drawable.GradientDrawable;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,7 +21,6 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -85,7 +83,6 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private long lastShake;
     private Speaker speaker;
     private final com.rc.novelreader.sniff.FillerFilter filler = new com.rc.novelreader.sniff.FillerFilter();
-    private List<ReaderPrefs.Theme> themeList = new ArrayList<>();
     private View eyeView, restView, selBar, speechPanel;
     private TextView restText, speakToggle, speakTimer, rateValue, pitchValue;
     /** The user moved to another place while the book is read aloud: the voice follows once the text is there. */
@@ -96,7 +93,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private long restUntil, tickAt;
     /** Reading time since the last break; kept across reader sessions of one app run. */
     private static long readMs, lastSeen;
-    private View topBar, bottomBar, displayPanel, tocPanel;
+    private View topBar, bottomBar, tocPanel;
+    private ReaderDisplayPanel displayPanel;
     private boolean keepStatusBar, keepNavBar;
     private int appliedOrientation = -1;
     private TocDrawerLayout drawer;
@@ -238,7 +236,6 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         topBar = findViewById(R.id.topBar);
         bottomBar = findViewById(R.id.bottomBar);
         displayPanel = findViewById(R.id.displayPanel);
-        displayPanel.setClipToOutline(true);
         tocPanel = findViewById(R.id.tocPanel);
         bookTitle = findViewById(R.id.bookTitle);
         sourceUrl = findViewById(R.id.sourceUrl);
@@ -259,7 +256,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         tools = new ReaderTools(this, sheets);
         sheets.tools = tools;
         notes = new Notes(bookId);
-        speaker = new Speaker(this, speechHost);
+        speaker = new Speaker(this, speechHost, true);
         restUntil = App.prefs().getLong("r_rest_until", 0);
         buildOverlays();
 
@@ -302,7 +299,11 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         });
 
         setupMenus();
-        setupDisplayPanel();
+        displayPanel.setup(this::changed, this::applyWindowPrefs);
+        displayPanel.enableEditing(sheets::fonts, () -> {
+            hideMenus();
+            sheets.layout();
+        }, sheets::editTheme);
         setupToc();
         applyWindowPrefs();
         chapters = Db.chapters(bookId, tocCached);
@@ -1036,7 +1037,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         page.applyPrefs();
         showSystemUi(menuVisible());
         bindNightButton();
-        if (displayPanel.getVisibility() == View.VISIBLE) bindDisplayPanel();
+        if (displayPanel.getVisibility() == View.VISIBLE) displayPanel.bindValues();
     }
 
     private void bindNightButton() {
@@ -1219,6 +1220,20 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         }
         boolean grewOnly = list.size() >= chapters.size();
         for (int i = 0; grewOnly && i < chapters.size(); i++) grewOnly = list.get(i).id == chapters.get(i).id;
+        // A paused voice can be on a different chapter than the visible page.
+        if (!grewOnly && speaker.active()) {
+            int spoken = speaker.chapterIndex(), moved = -1;
+            if (spoken >= 0 && spoken < was) {
+                long id = chapters.get(spoken).id;
+                for (Chapter c : list) if (c.id == id) { moved = c.idx; break; }
+            }
+            speaker.reindex(moved);
+            page.reindexHighlight(spoken, moved);
+        }
+        if (was > list.size() && !list.isEmpty() && chapters.get(was - list.size()).id == list.get(0).id) {
+            // After trimming the beginning, another chapter with the same name is not the one removed.
+            curTitle = "";
+        }
         book = fresh;
         chapters = list;
         cacheFlagsChanged = false;
@@ -1659,7 +1674,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         btnNight.setOnClickListener(v -> switchNight());
         findViewById(R.id.btnDisplay).setOnClickListener(v -> {
             showToolbars(false);
-            bindDisplayPanel();
+            displayPanel.bindValues();
             displayPanel.setVisibility(View.VISIBLE);
             showSystemUi(true);
         });
@@ -1716,7 +1731,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         page.applyPrefs();
         if (night != page.night()) showSystemUi(menuVisible());
         applyWindowPrefs();
-        if (displayPanel.getVisibility() == View.VISIBLE) bindDisplayPanel();
+        if (displayPanel.getVisibility() == View.VISIBLE) displayPanel.bindValues();
         listenForShake(ReaderPrefs.shake);
     }
 
@@ -1758,7 +1773,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     void themesChanged() {
-        rebuildThemes();
+        displayPanel.rebuildThemes();
         changed();
     }
 
@@ -2248,143 +2263,6 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         else if (request == REQ_IMAGE) sheets.importImage(data.getData());
     }
 
-    private void fitDisplayRows() {
-        LinearLayout[] rows = {findViewById(R.id.brightRow), findViewById(R.id.sizeRow), findViewById(R.id.spacingRow)};
-        int width = App.dp(72);
-        for (LinearLayout row : rows) {
-            TextView label = (TextView) row.getChildAt(0);
-            width = Math.max(width, (int) Math.ceil(label.getPaint().measureText(label.getText().toString())) + App.dp(6));
-        }
-        for (LinearLayout row : rows) row.getChildAt(0).getLayoutParams().width = width;
-        // Move labels above their controls together before the brightness slider becomes too short.
-        TextView system = findViewById(R.id.brightSystem);
-        int minWidth = width + (int) Math.ceil(system.getPaint().measureText(system.getText().toString()))
-                + system.getPaddingLeft() + system.getPaddingRight() + App.dp(120);
-        displayPanel.addOnLayoutChangeListener((panel, l, t, r, b, ol, ot, or, ob) -> {
-            boolean stack = r - l - panel.getPaddingLeft() - panel.getPaddingRight() < minWidth;
-            for (LinearLayout row : rows) row.setOrientation(stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-        });
-    }
-
-    private void setupDisplayPanel() {
-        fitDisplayRows();
-        SeekBar bright = findViewById(R.id.brightSeek);
-        bright.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
-                if (!fromUser) return;
-                ReaderPrefs.brightness = Math.max(1, progress);
-                applyWindowPrefs();
-                findViewById(R.id.brightSystem).setSelected(false);
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar s) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar s) {
-                ReaderPrefs.save();
-            }
-        });
-        findViewById(R.id.brightSystem).setOnClickListener(v -> {
-            ReaderPrefs.brightness = ReaderPrefs.brightness < 0 ? 50 : -1;
-            changed();
-        });
-        click(R.id.fontMinus, () -> ReaderPrefs.textSp = Math.max(12, ReaderPrefs.textSp - 1));
-        click(R.id.fontPlus, () -> ReaderPrefs.textSp = Math.min(40, ReaderPrefs.textSp + 1));
-        click(R.id.lineMinus, () -> ReaderPrefs.linePct = Math.max(110, ReaderPrefs.linePct - 10));
-        click(R.id.linePlus, () -> ReaderPrefs.linePct = Math.min(250, ReaderPrefs.linePct + 10));
-        click(R.id.modeCover, () -> ReaderPrefs.mode = PageView.COVER);
-        click(R.id.modeSlide, () -> ReaderPrefs.mode = PageView.SLIDE);
-        click(R.id.modeNone, () -> ReaderPrefs.mode = PageView.NONE);
-        click(R.id.modeScroll, () -> ReaderPrefs.mode = PageView.SCROLL);
-        click(R.id.modeCurl, () -> ReaderPrefs.mode = PageView.CURL);
-        click(R.id.optVolume, () -> ReaderPrefs.volumeKeys = !ReaderPrefs.volumeKeys);
-        findViewById(R.id.optFont).setOnClickListener(v -> sheets.fonts());
-        findViewById(R.id.optLayout).setOnClickListener(v -> {
-            hideMenus();
-            sheets.layout();
-        });
-        App.IO.execute(Backgrounds::papers);
-    }
-
-    /** One dot per theme; the user's own can be edited with a long press, "+" makes a new one. */
-    private void rebuildThemes() {
-        LinearLayout row = findViewById(R.id.themeRow);
-        row.removeAllViews();
-        themeList = ReaderPrefs.themes();
-        for (final ReaderPrefs.Theme t : themeList) {
-            ImageView dot = new ImageView(this);
-            dot.setScaleType(ImageView.ScaleType.CENTER);
-            dot.setContentDescription(t.name.isEmpty() ? getString(R.string.reader_theme_number, row.getChildCount() + 1) : t.name);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(App.dp(46), App.dp(34));
-            lp.setMargins(App.dp(5), 0, App.dp(5), 0);
-            row.addView(dot, lp);
-            dot.setOnClickListener(v -> {
-                ReaderPrefs.select(t);
-                changed();
-            });
-            dot.setOnLongClickListener(v -> {
-                if (!t.custom()) return false;
-                sheets.editTheme(t);
-                return true;
-            });
-        }
-        TextView plus = new TextView(this);
-        plus.setText(R.string.rd_plus);
-        plus.setContentDescription(getString(R.string.rd_new_theme));
-        plus.setGravity(android.view.Gravity.CENTER);
-        plus.setTextColor(0xFFE8ECE9);
-        plus.setTextSize(18);
-        plus.setBackgroundResource(R.drawable.chip_bg);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(App.dp(46), App.dp(34));
-        lp.setMargins(App.dp(5), 0, App.dp(5), 0);
-        row.addView(plus, lp);
-        plus.setOnClickListener(v -> sheets.editTheme(null));
-    }
-
-    private void click(int id, final Runnable change) {
-        findViewById(id).setOnClickListener(v -> {
-            change.run();
-            changed();
-        });
-    }
-
-    private void bindDisplayPanel() {
-        if (themeList.isEmpty()) rebuildThemes();
-        ((TextView) findViewById(R.id.fontValue)).setText(String.valueOf(ReaderPrefs.textSp));
-        ((TextView) findViewById(R.id.lineValue)).setText(String.format(java.util.Locale.US, "%.1f", ReaderPrefs.linePct / 100f));
-        findViewById(R.id.modeCover).setSelected(ReaderPrefs.mode == PageView.COVER);
-        findViewById(R.id.modeSlide).setSelected(ReaderPrefs.mode == PageView.SLIDE);
-        findViewById(R.id.modeNone).setSelected(ReaderPrefs.mode == PageView.NONE);
-        findViewById(R.id.modeScroll).setSelected(ReaderPrefs.mode == PageView.SCROLL);
-        findViewById(R.id.modeCurl).setSelected(ReaderPrefs.mode == PageView.CURL);
-        findViewById(R.id.optVolume).setSelected(ReaderPrefs.volumeKeys);
-        findViewById(R.id.brightSystem).setSelected(ReaderPrefs.brightness < 0);
-        ((SeekBar) findViewById(R.id.brightSeek)).setProgress(ReaderPrefs.brightness < 0 ? 50 : ReaderPrefs.brightness);
-        LinearLayout row = findViewById(R.id.themeRow);
-        for (int i = 0; i < themeList.size() && i < row.getChildCount(); i++) {
-            ReaderPrefs.Theme t = themeList.get(i);
-            boolean on = t.key.equals(ReaderPrefs.themeKey);
-            ImageView dot = (ImageView) row.getChildAt(i);
-            if (dot.getBackground() != null && dot.isSelected() == on) continue;
-            dot.setSelected(on);
-            dot.setImageResource(on ? R.drawable.ic_theme_check : 0);
-            dot.setColorFilter(t.fg);
-            GradientDrawable d = new GradientDrawable();
-            d.setCornerRadius(App.dp(17));
-            // a texture or picture shows as a shaded dot
-            if (!t.paper.isEmpty() || !t.image.isEmpty()) {
-                d.setOrientation(GradientDrawable.Orientation.TL_BR);
-                d.setColors(new int[]{t.bg, android.graphics.Color.rgb(android.graphics.Color.red(t.bg) * 5 / 6,
-                        android.graphics.Color.green(t.bg) * 5 / 6, android.graphics.Color.blue(t.bg) * 4 / 5)});
-            } else d.setColor(t.bg);
-            d.setStroke(App.dp(on ? 2 : 1), on ? getColor(R.color.reader_accent) : 0x55FFFFFF);
-            dot.setBackground(d);
-        }
-    }
-
     // ------------------------------------------------------------------ contents
 
     private int tocPos(int idx) {
@@ -2465,15 +2343,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         tocList.setOnItemLongClickListener((parent, row, pos, id) -> {
             if (book.local()) return false;
             Chapter anchor = chapters.get(tocPos(pos));
+            String[] actions = anchor.idx == 0 ? new String[]{getString(R.string.clear_following)}
+                    : new String[]{getString(R.string.clear_following), getString(R.string.clear_preceding)};
             new AlertDialog.Builder(this).setTitle(anchor.displayTitle())
-                    .setItems(new String[]{getString(R.string.clear_following)}, (menu, which) ->
-                            new AlertDialog.Builder(this).setMessage(getString(R.string.clear_following_confirm, anchor.displayTitle()))
-                                    .setNegativeButton(R.string.cancel, null)
-                                    .setPositiveButton(R.string.ok, (dialog, button) -> {
-                                        endKnown = seekAfter = -1;
-                                        DownloadService.cancel(anchor.bookId);
-                                        App.IO.execute(() -> Library.clearFollowing(anchor));
-                                    }).show()).show();
+                    .setItems(actions, (menu, which) -> confirmTrim(anchor, which == 1)).show();
             return true;
         });
         findViewById(R.id.tocScrim).setOnClickListener(v -> hideMenus());
@@ -2484,6 +2357,21 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             tocAdapter.notifyDataSetChanged();
             tocList.setSelection(Math.max(0, tocPos(page.currentIdx()) - 3));
         });
+    }
+
+    private void confirmTrim(Chapter anchor, boolean before) {
+        String message = before ? getString(R.string.clear_preceding_confirm, anchor.displayTitle(), anchor.idx)
+                : getString(R.string.clear_following_confirm, anchor.displayTitle());
+        new AlertDialog.Builder(this).setMessage(message)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, (dialog, button) -> {
+                    endKnown = seekAfter = -1;
+                    DownloadService.cancel(anchor.bookId);
+                    App.IO.execute(() -> {
+                        if (before) Library.clearPreceding(anchor);
+                        else Library.clearFollowing(anchor);
+                    });
+                }).show();
     }
 
     private void prepareToc() {

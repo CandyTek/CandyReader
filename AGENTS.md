@@ -84,7 +84,7 @@ The noise to filter from build output is the `source value 8` / deprecation warn
 Test results: `app/build/test-results/testDebugUnitTest/*.xml`. The portable tests run alongside
 `VerifiedSitesTest`, whose case count depends on the local, Git-ignored captures.
 
-Two more layers run on a device (section 4): `sh tools/devtest.sh` (54 tests inside the app) and
+Two more layers run on a device (section 4): `sh tools/devtest.sh` (instrumentation tests inside the app) and
 `python tools/smoke.py` (the app driven from the PC under hard conditions, with the leak report).
 
 ## 4. Test device
@@ -111,7 +111,7 @@ Two more layers run on a device (section 4): `sh tools/devtest.sh` (54 tests ins
 ### On-device tests (`app/src/androidTest`, `tools/devtest.sh`)
 
 ```sh
-sh tools/devtest.sh                                         # all 51, about five minutes
+sh tools/devtest.sh                                         # full suite, about twelve minutes on the test device
 sh tools/devtest.sh com.rc.novelreader.data.LibraryTest     # some classes, comma separated
 ```
 
@@ -135,6 +135,9 @@ sh tools/devtest.sh com.rc.novelreader.data.LibraryTest     # some classes, comm
   end of book, saved place, a huge paragraph), the browser on screen (sniffing, 14 + 20 tabs with at most six
   WebViews, incognito, pages that are not pages), every other activity empty and full (120 books, 1500
   history rows) and opened with nonsense extras.
+- `ArticleReaderTest` covers page controls, in-place navigation, display preferences and saving inline
+  character images without another request. `ShelfImportTest` covers the four entry points, rotation,
+  cancellation, repeated links and renames. The actual storage permission flow needs a manual check.
 
 ### Smoke test under hard conditions (`tools/smoke.py`)
 
@@ -370,6 +373,12 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   navigates paragraphs, while sentence-sized utterances keep pause/resume useful without word timing.
   The page uses DOM ranges for following and CSS highlights on supporting WebViews. Both the marks and the
   system speech engine are released when the document changes, the user closes the toolbar or the browser pauses.
+- `ReadingView` owns a temporary `ArticleReader` dialog. It shares `PageView`, `ReaderDisplayPanel`
+  and `ReaderPrefs` with the reader. Do not create a book, a reading place or a chapter request here.
+  `reading-page.js` discovers page controls without activating them. Only a user action navigates or
+  clicks one. Keep stale sniffer results out of the next document, including in-place text changes.
+  The separate save action imports just the displayed text and inline character images through
+  `ShelfImport` and `LocalBooks`. `GlyphImages.snapshot` uses only pixels already captured in the tab.
 - `FontFiles` holds imported files in the backed-up fonts directory. The browser stores an imported file
   name, a `family/` key or a `system/` file name in `web_font`, independently of `r_font`. System files resolve
   only in read-only font directories. `WebFont` uses fixed CSS families or a per-tab, single-use virtual
@@ -796,7 +805,15 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
   The unlock lives in memory for this session. Never show its books in All folders, or reopen private
   readers, bookmarks or history while locked. Private book files and backup ZIPs remain unencrypted.
   `BookActions` is the long-press sheet. Tapping the current star again clears the rating.
+  A shelf rename sets `pickedTitle`. Match later chapters against the original `sourceTitle`.
   `BookOpening` positions the shelf snapshot and cover in screen coordinates across cutout insets.
+  Its frame clock advances on focused pre-draws. Startup stalls must leave intermediate frames visible.
+- `ShelfImport` handles pasted text and confirmed web addresses (including QR results). Use the same
+  off-screen `WebFetcher` for all web imports. Persist the one rendered document without fetching
+  a catalogue or neighboring chapters. `BookScan` asks for shared-storage access only on explicit
+  manual scans. It lists metadata on a worker and sends only selected files to `BookImport`.
+- Directory trimming is online-only. Earlier and later refer to chapter indices even in a reversed list.
+  Retain the selected chapter. When removing earlier rows, preserve surviving IDs and reading offsets.
   A schema change needs a version bump and an `onUpgrade` step; `onCreate` must build the same result.
 - Chapter text lives in files, not the database. Books without a contents page are "linked" books chained
   through next links (`Library.appendLinked`); they must not adopt an arbitrary list as contents.

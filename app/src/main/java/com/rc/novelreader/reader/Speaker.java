@@ -39,6 +39,7 @@ final class Speaker {
     static Speaker current;
 
     private final Context ctx;
+    private final boolean bookSession;
     private Host host;
     private TextToSpeech tts;
     private boolean ready, active, paused, waiting;
@@ -49,13 +50,22 @@ final class Speaker {
     private final Runnable sleep = this::stop;
     private long sleepAt;
 
-    Speaker(Context c, Host h) {
+    Speaker(Context c, Host h, boolean bookSession) {
         ctx = c.getApplicationContext();
         host = h;
+        this.bookSession = bookSession;
     }
 
     boolean active() {
         return active;
+    }
+
+    int chapterIndex() { return idx; }
+
+    /** Renumber the current utterance without interrupting the engine or restarting a passage. */
+    void reindex(int newIdx) {
+        if (newIdx < 0) stop();
+        else idx = newIdx;
     }
 
     boolean paused() {
@@ -83,8 +93,11 @@ final class Speaker {
         if (!active) {
             active = true;
             paused = false;
-            current = this;
-            SpeakService.start(ctx);
+            if (current != null && current != this) current.stop();
+            if (bookSession) {
+                current = this;
+                SpeakService.start(ctx);
+            }
         }
         host.onSpeakState();
         if (online()) {
@@ -107,8 +120,9 @@ final class Speaker {
 
     private android.media.MediaPlayer player;
 
-    private static boolean online() {
-        return ReaderPrefs.ttsOnline && !ReaderPrefs.ttsUrl.trim().isEmpty();
+    private boolean online() {
+        // Temporary web pages use only the system voice, just like the browser speech toolbar.
+        return bookSession && ReaderPrefs.ttsOnline && !ReaderPrefs.ttsUrl.trim().isEmpty();
     }
 
     private static String fill(String template, String say, boolean encode) throws java.io.IOException {
@@ -386,8 +400,10 @@ final class Speaker {
         seq++;
         releasePlayer();
         if (tts != null) tts.stop();
-        if (current == this) current = null;
-        SpeakService.stop(ctx);
+        if (current == this) {
+            current = null;
+            SpeakService.stop(ctx);
+        }
         host.onSpeakState();
     }
 

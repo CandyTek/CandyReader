@@ -193,6 +193,20 @@ public final class Urls {
         return stem.matches("\\d{4,18}") && Pattern.compile("(?<!\\d)" + stem + "(?!\\d)").matcher(file).find();
     }
 
+    /** Shelf links and QR codes must identify a web page. Never send arbitrary text to a search engine. */
+    public static String bookAddress(String input) {
+        String address = input == null ? null : fromInput(Texts.trim(input));
+        if (address == null) return null;
+        try {
+            URL url = new URL(address);
+            if (url.getHost().isEmpty() || url.getUserInfo() != null || url.getPort() > 65535
+                    || address.indexOf('\\') >= 0 || !url.getProtocol().matches("https?")) return null;
+            return url.toString();
+        } catch (Exception invalid) {
+            return null;
+        }
+    }
+
     /** Turns user input into a URL, or null when it should be treated as a search query. */
     public static String fromInput(String s) {
         s = s.trim();

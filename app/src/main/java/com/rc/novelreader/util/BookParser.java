@@ -67,8 +67,20 @@ public final class BookParser {
 
     /** Splits at chapter headings; a text without any is cut into pieces of readable size at paragraph ends. */
     public static Parsed splitTxt(String name, String all) {
+        return splitText(name == null ? "" : name.replaceAll("\\.[A-Za-z0-9]{2,5}$", "").trim(), all, false);
+    }
+
+    /** Pasted and rendered text has no file extension or disposable file header. */
+    public static Parsed fromText(String title, String all) {
+        Parsed book = splitText(title.trim(), all, true);
+        if (book.sections.size() == 1 && book.sections.get(0).title.isEmpty())
+            book.sections.get(0).title = book.title;
+        return book;
+    }
+
+    private static Parsed splitText(String title, String all, boolean keepIntro) {
         Parsed p = new Parsed();
-        p.title = name == null ? "" : name.replaceAll("\\.[A-Za-z0-9]{2,5}$", "").trim();
+        p.title = title;
         String[] lines = all.replace("\r\n", "\n").replace('\r', '\n').split("\n");
         int headings = 0;
         for (String l : lines) if (heading(Texts.trim(l))) headings++;
@@ -79,7 +91,7 @@ public final class BookParser {
             if (l.isEmpty()) continue;
             boolean cut = headings >= 2 ? heading(l) : sb.length() >= CHUNK;
             if (cut) {
-                close(p, cur, sb);
+                close(p, cur, sb, keepIntro);
                 cur = new Section();
                 sb.setLength(0);
                 if (headings >= 2) {
@@ -91,16 +103,16 @@ public final class BookParser {
             if (sb.length() > 0) sb.append('\n');
             sb.append(l);
         }
-        close(p, cur, sb);
+        close(p, cur, sb, keepIntro);
         if (p.sections.isEmpty() && cur != null && !cur.text.isEmpty()) p.sections.add(cur);
         return p;
     }
 
-    private static void close(Parsed p, Section s, StringBuilder text) {
+    private static void close(Parsed p, Section s, StringBuilder text, boolean keepIntro) {
         if (s == null) return;
         s.text = text.toString();
         // text before the first heading (blurb, copyright) is kept when it is more than a line or two
-        if (s.title.isEmpty() && p.sections.isEmpty() && Texts.wlen(s.text) < 40 && text.indexOf("\n") < 0) return;
+        if (!keepIntro && s.title.isEmpty() && p.sections.isEmpty() && Texts.wlen(s.text) < 40 && text.indexOf("\n") < 0) return;
         if (s.text.isEmpty() && s.title.isEmpty()) return;
         p.sections.add(s);
     }

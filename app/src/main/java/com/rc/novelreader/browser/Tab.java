@@ -440,15 +440,15 @@ final class Tab {
      * random, so the address the reader actually asked for is requested again instead.
      * @return the address to load in place of u, or null when u is not such a hijack.
      */
-    private String hijackedFrom(WebView view, WebResourceRequest request, String u, String cur) {
-        if (request.isRedirect()) {
+    private String hijackedFrom(WebView view, String u, String cur, boolean gesture, boolean redirect) {
+        if (redirect) {
             if (navUrl == null || Urls.sameSite(u, navUrl) || !AdBlocker.isStrict(Urls.host(navUrl))) return null;
             // the same redirect every time is the site's own doing (login, a moved domain): let it through
             return navRetries++ < NAV_RETRIES ? navUrl : null;
         }
         navUrl = u;
         navRetries = 0;
-        if (cur == null || !request.hasGesture() || Urls.sameSite(u, cur) || !AdBlocker.isStrict(Urls.host(cur))) return null;
+        if (cur == null || !gesture || Urls.sameSite(u, cur) || !AdBlocker.isStrict(Urls.host(cur))) return null;
         WebView.HitTestResult hit = view.getHitTestResult();
         String href = hit != null && hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE ? hit.getExtra() : null;
         if (href == null || !href.startsWith("http") || !Urls.sameSite(href, cur)) return null;
@@ -531,6 +531,7 @@ final class Tab {
 
     void stop() {
         if (web == null) return;
+        readingDestination = null;
         web.stopLoading();
         starting = false;
         a.onTabChanged(this);
@@ -597,10 +598,26 @@ final class Tab {
     }
 
     private String readingDestination;
+    // A scheduled sniff of the old document must not satisfy a pending button click.
+    private int readingSource = -1;
 
     void loadReadingPage(String next) {
+        readingSource = pageSeq;
         load(next);
         readingDestination = next;
+    }
+
+    void awaitReadingClick() {
+        readingSource = pageSeq;
+        readingDestination = address();
+    }
+    void cancelReadingClick() { readingDestination = null; }
+
+    void readChangedText() {
+        if (readingDestination == null || pageSeq != readingSource) return;
+        readingSource = -1;
+        sniffed = null;
+        scheduleSniff(100, 2);
     }
 
     private boolean tapsInstalled;
@@ -718,9 +735,11 @@ final class Tab {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             final String u = request.getUrl().toString();
-            boolean gesture = request.hasGesture();
+            boolean userGesture = request.hasGesture();
+            boolean gesture = userGesture;
+            boolean redirect = android.os.Build.VERSION.SDK_INT >= 24 && request.isRedirect();
             if (request.isForMainFrame()) {
-                if (request.isRedirect()) {
+                if (redirect) {
                     if (blockClick(clickSite, u) || (strictNavigation() && clickSite == null)) return true;
                 } else {
                     String from = view.getUrl();
@@ -743,14 +762,14 @@ final class Tab {
             }
             if (!request.isForMainFrame()) return false;
             String cur = view.getUrl();
-            final String real = hijackedFrom(view, request, u, cur);
+            final String real = hijackedFrom(view, u, cur, userGesture, redirect);
             if (real != null) {
                 if (!App.prefs().getBoolean("mute_ad_toasts", false)) App.toast(a.getString(R.string.blocked_hijack, Urls.host(u)));
                 blocked++;
                 a.onTabChanged(Tab.this);
                 view.post(() -> {
                     if (web != view) return;
-                    if (request.hasGesture() && !request.isRedirect()) {
+                    if (userGesture && !redirect) {
                         if (openLinkInNewTab(real, cur)) return;
                         allowLinkLoad(real, cur);
                     }
@@ -759,17 +778,17 @@ final class Tab {
                 });
                 return true;
             }
-            if (cur != null && AdBlocker.shouldBlockNavigation(u, cur, gesture, request.isRedirect())) {
+            if (cur != null && AdBlocker.shouldBlockNavigation(u, cur, gesture, redirect)) {
                 blockedRedirect(u);
                 return true;
             }
-            if (cur != null && !gesture && !request.isRedirect() && guardNovelRedirect(cur, u)) return true;
-            if (gesture && !request.isRedirect() && "GET".equals(request.getMethod())
+            if (cur != null && !gesture && !redirect && guardNovelRedirect(cur, u)) return true;
+            if (gesture && !redirect && "GET".equals(request.getMethod())
                     && a.current() == Tab.this && a.offerScript(u)) return true;
-            if (gesture && !request.isRedirect() && "GET".equals(request.getMethod())
+            if (gesture && !redirect && "GET".equals(request.getMethod())
                     && openLinkInNewTab(u, cur)) return true;
             heldNavigation = null;
-            if (gesture && !request.isRedirect()) allowLinkLoad(u, cur);
+            if (gesture && !redirect) allowLinkLoad(u, cur);
             applySite(u);
             return false;
         }
@@ -1240,15 +1259,15 @@ final class Tab {
                 inject(); // re-run in strict mode now that the site is known
             }
             a.onTabChanged(this);
-            if (readingDestination != null) {
+            if (readingDestination != null && readingSource != pageSeq) {
                 readingDestination = null;
-                if (a.current() == this && a.hasWindowFocus()) ReadingView.open(a, this);
+                if (a.current() == this && a.hasWindowFocus()) a.reading.open(this);
             } else if (read) a.readFrom(this);
             return;
         }
-        if (readingDestination != null && attempt >= 2) {
+        if (readingDestination != null && readingSource != pageSeq && (attempt >= 2 || !loading && attempt >= 1)) {
             readingDestination = null;
-            if (a.current() == this && a.hasWindowFocus()) ReadingView.open(a, this);
+            if (a.current() == this && a.hasWindowFocus()) a.reading.open(this);
         }
         if (manual) {
             if (read) {

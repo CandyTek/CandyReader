@@ -115,6 +115,7 @@ public class BrowserActivity extends Activity {
     private FrameLayout webHolder, customBox;
     private WebPaging webPaging;
     private final WebSpeech webSpeech = new WebSpeech(this);
+    final ReadingView reading = new ReadingView(this);
     private Tab previewTab;
     private PageElementPicker picker;
     private final com.rc.novelreader.data.Events.Listener shelfChanges = (type, id) -> {
@@ -382,6 +383,7 @@ public class BrowserActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        reading.close();
         setIntent(intent);
         handleIntent(intent);
     }
@@ -492,6 +494,7 @@ public class BrowserActivity extends Activity {
         browserEntry.finish();
         copyingShelfCard = null;
         webSpeech.stop();
+        if (reading.reader != null) reading.reader.pauseSpeech();
         App.MAIN.removeCallbacks(pageColorCheck);
         unregisterReceiver(networkChanged);
         com.rc.novelreader.data.Events.remove(shelfChanges);
@@ -512,6 +515,7 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        reading.close();
         if (live.get() == this) live.clear();
         for (Tab t : tabs) t.destroyWeb();
         if (isFinishing() && App.prefs().getBoolean("clear_on_exit", false)) {
@@ -519,6 +523,8 @@ public class BrowserActivity extends Activity {
         }
         super.onDestroy();
     }
+
+    void stopWebSpeech() { webSpeech.stop(); }
 
     Tab current() {
         return cur;
@@ -563,6 +569,10 @@ public class BrowserActivity extends Activity {
     private long visitOrder;
 
     void switchTo(Tab t) {
+        if (cur != t) {
+            if (cur != null) cur.cancelReadingClick();
+            reading.close();
+        }
         if (cur != t) cancelPageSwipe();
         if (cur != null && cur != t) snapshot();
         if (cur != null && cur != t && cur.web != null) cur.web.onPause();
@@ -854,6 +864,7 @@ public class BrowserActivity extends Activity {
 
     void onTabChanged(Tab t) {
         if (t == cur && !isDestroyed()) {
+            reading.checkDocument();
             if (swipeTab == t && t.pageSeq != swipeDocument) cancelPageSwipe();
             refreshUi();
         }
@@ -2043,7 +2054,7 @@ public class BrowserActivity extends Activity {
         bottomBar.setBackgroundColor(color);
         boolean dark = android.graphics.Color.red(color) * 299 + android.graphics.Color.green(color) * 587
                 + android.graphics.Color.blue(color) * 114 < 145000;
-        matchSystemBars(color, dark);
+        App.matchSystemBars(getWindow(), color, dark);
         int ink = dark ? android.graphics.Color.WHITE : getColor(R.color.text_primary);
         ColorStateList tint = ColorStateList.valueOf(ink);
         for (int id : new int[]{R.id.btnShelf, R.id.btnReload, R.id.btnBack, R.id.btnForward, R.id.btnHome, R.id.btnMenu}) {
@@ -2055,25 +2066,6 @@ public class BrowserActivity extends Activity {
     }
 
     private int chromeColor;
-
-    private void matchSystemBars(int color, boolean dark) {
-        Window window = getWindow();
-        window.setStatusBarColor(color);
-        // Before API 26 the navigation buttons are always white.
-        window.setNavigationBarColor(Build.VERSION.SDK_INT < 26 && !dark ? getColor(R.color.text_primary) : color);
-        if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController controller = window.getInsetsController();
-            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : light, light);
-        } else {
-            View decor = window.getDecorView();
-            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (Build.VERSION.SDK_INT >= 26) light |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            int flags = decor.getSystemUiVisibility();
-            decor.setSystemUiVisibility(dark ? flags & ~light : flags | light);
-        }
-    }
 
     private void showMenu() {
         closeFind();
@@ -2104,7 +2096,8 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_read_aloud, speaking ? R.string.web_speak_stop : R.string.web_speak,
                 speaking, speaking || (any && cur.web != null), () -> webSpeech.toggle(cur), R.string.web_speak));
         items.add(new Item(R.drawable.ic_qr, R.string.scan_qr, false, true, this::scan));
-        items.add(new Item(R.drawable.ic_book, R.string.reading_view, false, any, () -> ReadingView.open(this, cur)));
+        items.add(new Item(R.drawable.ic_book, R.string.reading_view, false, any, () -> reading.open(cur)));
+        items.add(new Item(R.drawable.ic_book_checked, R.string.page_to_book, false, any, () -> reading.save(cur)));
         items.add(new Item(R.drawable.ic_incognito, R.string.incognito_tab, false, true, () -> openTab(null, null, true, false)));
         items.add(new Item(R.drawable.ic_undo, R.string.reopen_closed, false, !closed.isEmpty(), () -> {
             if (!closed.isEmpty()) openTab(closed.pop(), null, false, false);

@@ -56,6 +56,13 @@ public final class WebFetcher {
         return fetch(url, referer, timeoutMs, null);
     }
 
+    /** A manual shelf import always renders the requested page, without probing or following chapters. */
+    public interface Progress { void update(int percent); }
+
+    public static String[] renderBook(String url, Progress progress) throws IOException {
+        return fetch(url, null, 25000, null, progress);
+    }
+
     /**
      * @return {final url, html, address of the next chapter found by scrolling (or null), status} or null.
      * Status is the HTTP status of the page when it is an error (400 and up), else null. When the address could
@@ -63,15 +70,31 @@ public final class WebFetcher {
      * Must not be called on the main thread.
      */
     public static String[] fetch(final String url, final String referer, final long timeoutMs, NextProbe probe) throws IOException {
+        return fetch(url, referer, timeoutMs, probe, null);
+    }
+
+    private static String[] fetch(final String url, final String referer, final long timeoutMs,
+                                  NextProbe probe, Progress progress) throws IOException {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("main thread");
         synchronized (LOCK) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
             final String[] out = new String[4];
             final Nav nav = new Nav();
             final CountDownLatch done = new CountDownLatch(1);
             final long deadline = SystemClock.uptimeMillis() + timeoutMs;
             final Runnable[] grab = new Runnable[1];
+            // A WebChromeClient enables favicon retrieval. A hidden import needs only progress.
+            final Runnable report = progress == null ? null : new Runnable() {
+                @Override public void run() {
+                    if (done.getCount() == 0 || web == null) return;
+                    int value = web.getProgress();
+                    progress.update(value);
+                    if (value < 100) App.MAIN.postDelayed(this, 150);
+                }
+            };
             App.MAIN.post(() -> {
                 try {
+                    if (done.getCount() == 0) return;
                     ensureWebView();
                     grab[0] = () -> web.evaluateJavascript(GRAB_JS, v -> {
                         if (done.getCount() == 0) return;
@@ -152,6 +175,8 @@ public final class WebFetcher {
 
                         @Override
                         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                            if (!request.isForMainFrame() && "/favicon.ico".equals(request.getUrl().getPath()))
+                                return AdBlocker.emptyResponse();
                             return AdBlocker.intercept(request, documentUrl);
                         }
 
@@ -165,6 +190,7 @@ public final class WebFetcher {
                     Map<String, String> headers = new HashMap<>();
                     if (referer != null && !referer.isEmpty()) headers.put("Referer", referer);
                     web.loadUrl(url, headers);
+                    if (report != null) App.MAIN.postDelayed(report, 100);
                 } catch (Throwable t) {
                     done.countDown();
                 }
@@ -178,6 +204,7 @@ public final class WebFetcher {
                     done.await(3, TimeUnit.SECONDS);
                 }
             } catch (InterruptedException e) {
+                done.countDown();
                 Thread.currentThread().interrupt();
             }
             try {
@@ -187,8 +214,9 @@ public final class WebFetcher {
             } finally {
                 App.MAIN.post(() -> {
                     if (web == null) return;
-                    App.MAIN.removeCallbacks(grab[0]);
+                    if (grab[0] != null) App.MAIN.removeCallbacks(grab[0]);
                     web.stopLoading();
+                    if (report != null) App.MAIN.removeCallbacks(report);
                     web.setWebViewClient(new WebViewClient());
                     web.loadUrl("about:blank");
                 });
@@ -337,6 +365,8 @@ public final class WebFetcher {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
         s.setUserAgentString(App.UA);
         s.setBlockNetworkImage(true);
         s.setLoadsImagesAutomatically(false);

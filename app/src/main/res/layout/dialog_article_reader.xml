@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.rc.novelreader.reader.PageView
+        android:id="@+id/page"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <View
+        android:id="@+id/menuShade"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#46101B18"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/reader_panel"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:paddingStart="0dp"
+        android:paddingEnd="14dp">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="48dp"
+            android:layout_height="52dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/back"
+            android:src="@drawable/ic_back"
+            android:tint="@color/reader_panel_text" />
+
+        <TextView
+            android:id="@+id/bookTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:textColor="@color/reader_panel_text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnShelf"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/btn_primary"
+            android:gravity="center"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/page_to_book"
+            android:textColor="@color/surface"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/bottomBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/reader_sheet_bg"
+        android:clickable="true"
+        android:focusable="true"
+        android:orientation="vertical"
+        android:paddingBottom="6dp">
+
+        <LinearLayout
+            android:id="@+id/chapterPageRow"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="18dp">
+
+            <SeekBar
+                android:id="@+id/chapterPageSeek"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:contentDescription="@string/go_to_chapter_page" />
+
+            <TextView
+                android:id="@+id/chapterPageNumber"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:minWidth="50dp"
+                android:textColor="@color/reader_accent"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <com.rc.novelreader.reader.ReaderButtonRow
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnPrev"
+                style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_back"
+                android:text="@string/article_previous" />
+            <TextView
+                android:id="@+id/btnNight"
+                style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_night"
+                android:text="@string/night" />
+            <TextView
+                android:id="@+id/btnDisplay"
+                style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_tune"
+                android:text="@string/display" />
+            <TextView
+                android:id="@+id/btnSpeak"
+                style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_read_aloud"
+                android:text="@string/reader_listen" />
+            <TextView
+                android:id="@+id/btnNext"
+                style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_forward"
+                android:text="@string/article_next" />
+        </com.rc.novelreader.reader.ReaderButtonRow>
+    </LinearLayout>
+
+    <include layout="@layout/reader_display_panel" />
+</FrameLayout>

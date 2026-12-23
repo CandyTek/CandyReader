@@ -17,6 +17,8 @@ import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ImageSpan;
 import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -36,6 +38,7 @@ import com.rc.novelreader.App;
 import com.rc.updater.Updater;
 import com.rc.novelreader.R;
 import com.rc.novelreader.browser.BrowserActivity;
+import com.rc.novelreader.browser.ScanActivity;
 import com.rc.novelreader.data.Book;
 import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Events;
@@ -57,11 +60,12 @@ import java.util.List;
 public class ShelfActivity extends Activity implements Events.Listener {
     private final BrowserSlide browserExit = new BrowserSlide();
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_BACKUP = 13, REQ_RESTORE = 14;
+    private static final int REQ_QR = 15;
     private boolean backupWithText;
     private static final long AUTO_CHECK_INTERVAL = 2 * 3600 * 1000L;
     private static final String[] ORDERS = {
             "pinned DESC, lastReadAt DESC", "pinned DESC, addedAt DESC",
-            "pinned DESC, title COLLATE LOCALIZED", "pinned DESC, updatedAt DESC, lastReadAt DESC"};
+            "pinned DESC, COALESCE(pickedTitle,title) COLLATE LOCALIZED", "pinned DESC, updatedAt DESC, lastReadAt DESC"};
 
     private final List<Book> books = new ArrayList<>();
     private BaseAdapter adapter;
@@ -102,8 +106,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
                 if (ime != null) ime.showSoftInput(search, InputMethodManager.SHOW_IMPLICIT);
             }
         });
-        findViewById(R.id.emptyImport).setOnClickListener(v -> importBooks());
-        findViewById(R.id.btnImport).setOnClickListener(v -> importBooks());
+        findViewById(R.id.emptyImport).setOnClickListener(this::importBooks);
+        findViewById(R.id.btnImport).setOnClickListener(this::importBooks);
 
         adapter = new BaseAdapter() {
             @Override
@@ -200,9 +204,12 @@ public class ShelfActivity extends Activity implements Events.Listener {
             // Measure after the dropdown arrows have resolved. Selected folders can have long, scrollable names.
             findViewById(R.id.filterScroll).addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 if (categories.active() || r <= l) return;
-                int space = r - l - App.dp(14);
+                View strip = (View) filters[0].getParent();
+                int space = r - l - strip.getPaddingLeft() - strip.getPaddingRight();
                 float needed = 0;
                 for (TextView filter : filters) {
+                    ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) filter.getLayoutParams();
+                    space -= margins.leftMargin + margins.rightMargin;
                     space -= filter.getCompoundPaddingLeft() + filter.getCompoundPaddingRight();
                     needed += filter.getPaint().measureText(filter.getText().toString());
                 }
@@ -318,7 +325,22 @@ public class ShelfActivity extends Activity implements Events.Listener {
         status.setVisibility(message == null ? View.GONE : View.VISIBLE);
     }
 
-    private void importBooks() {
+    private void importBooks(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        if (Build.VERSION.SDK_INT >= 29) menu.setForceShowIcon(true);
+        importItems(menu.getMenu());
+        menu.show();
+    }
+
+    private void importItems(Menu menu) {
+        menuItem(menu, R.string.sh_import_clipboard, R.drawable.ic_copy, () -> ShelfImport.clipboard(this));
+        menuItem(menu, R.string.sh_import_file, R.drawable.ic_folder, this::pickBooks);
+        menuItem(menu, R.string.sh_import_link, R.drawable.ic_globe, () -> ShelfImport.link(this, ""));
+        menuItem(menu, R.string.sh_import_qr, R.drawable.ic_qr,
+                () -> startActivityForResult(new Intent(this, ScanActivity.class), REQ_QR));
+    }
+
+    void pickBooks() {
         pick(REQ_IMPORT, "*/*");
     }
 
@@ -641,32 +663,40 @@ public class ShelfActivity extends Activity implements Events.Listener {
     private void showMenu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
         if (Build.VERSION.SDK_INT >= 29) m.setForceShowIcon(true);
-        menuItem(m, R.string.reading_history, R.drawable.ic_history, () -> startActivity(new Intent(this, ReadingHistoryActivity.class)));
-        menuItem(m, R.string.reader_bookmarks, R.drawable.ic_book, () -> startActivity(new Intent(this, ReaderBookmarksActivity.class)));
-        menuItem(m, R.string.cache_jobs, R.drawable.ic_download, () -> startActivity(new Intent(this, CacheJobsActivity.class)));
-        menuItem(m, R.string.sh_import, R.drawable.ic_add, this::importBooks);
-        menuItem(m, R.string.rt_stats, R.drawable.ic_chart, this::showStats);
-        menuItem(m, R.string.sh_backup, R.drawable.ic_save, this::backupMenu);
-        menuItem(m, R.string.settings, R.drawable.ic_settings, () -> startActivity(new Intent(this, SettingsActivity.class)));
+        Menu menu = m.getMenu();
+        menuItem(menu, R.string.reading_history, R.drawable.ic_history, () -> startActivity(new Intent(this, ReadingHistoryActivity.class)));
+        menuItem(menu, R.string.reader_bookmarks, R.drawable.ic_book, () -> startActivity(new Intent(this, ReaderBookmarksActivity.class)));
+        menuItem(menu, R.string.cache_jobs, R.drawable.ic_download, () -> startActivity(new Intent(this, CacheJobsActivity.class)));
+        android.view.SubMenu imports = menu.addSubMenu(R.string.sh_import);
+        menuIcon(imports.getItem(), R.drawable.ic_add);
+        importItems(imports);
+        menuItem(menu, R.string.sh_scan_books, R.drawable.ic_search, () -> BookScan.start(this));
+        menuItem(menu, R.string.rt_stats, R.drawable.ic_chart, this::showStats);
+        menuItem(menu, R.string.sh_backup, R.drawable.ic_save, this::backupMenu);
+        menuItem(menu, R.string.settings, R.drawable.ic_settings, () -> startActivity(new Intent(this, SettingsActivity.class)));
         m.show();
     }
 
-    private void menuItem(PopupMenu menu, int label, int icon, Runnable action) {
-        Drawable image = getDrawable(icon).mutate();
-        image.setTint(getColor(R.color.brand));
-        android.view.MenuItem item = menu.getMenu().add(label);
-        if (Build.VERSION.SDK_INT >= 29) item.setIcon(image);
-        else {
-            // Earlier framework menus have no public switch to display the icon column.
-            image.setBounds(0, 0, App.dp(24), App.dp(24));
-            SpannableString title = new SpannableString("   " + getString(label));
-            title.setSpan(new ImageSpan(image), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            item.setTitle(title);
-        }
+    private void menuItem(Menu menu, int label, int icon, Runnable action) {
+        MenuItem item = menu.add(label);
+        menuIcon(item, icon);
         item.setOnMenuItemClickListener(v -> {
             action.run();
             return true;
         });
+    }
+
+    private void menuIcon(MenuItem item, int icon) {
+        Drawable image = getDrawable(icon).mutate();
+        image.setTint(getColor(R.color.brand));
+        if (Build.VERSION.SDK_INT >= 29) item.setIcon(image);
+        else {
+            // Earlier framework menus have no public switch to display the icon column.
+            image.setBounds(0, 0, App.dp(24), App.dp(24));
+            SpannableString title = new SpannableString("   " + item.getTitle());
+            title.setSpan(new ImageSpan(image), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            item.setTitle(title);
+        }
     }
 
     private void showBookMenu(final Book b) {
@@ -767,6 +797,11 @@ public class ShelfActivity extends Activity implements Events.Listener {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == REQ_QR) {
+            String value = data.getStringExtra(ScanActivity.EXTRA_TEXT);
+            if (value != null) ShelfImport.link(this, value.trim());
+            return;
+        }
         if (requestCode == REQ_IMPORT) {
             LinkedHashSet<Uri> files = new LinkedHashSet<>();
             ClipData clip = data.getClipData();

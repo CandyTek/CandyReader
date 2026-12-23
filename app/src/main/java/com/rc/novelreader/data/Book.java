@@ -5,6 +5,8 @@ public final class Book {
     /** Identity: normalised contents-page URL, or "chap:<url>" for books known only by a chapter. */
     public String urlKey = "";
     public String title = "";
+    /** A user label must not change how a chapter is matched to its source. */
+    String sourceTitle = "";
     public String author = "";
     public String cover = "";
     public String intro = "";

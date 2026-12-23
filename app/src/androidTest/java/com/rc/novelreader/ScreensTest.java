@@ -98,6 +98,7 @@ public class ScreensTest {
         try {
             Ui.main(() -> shelf.findViewById(R.id.btnMenu).performClick());
             Ui.tapText(shelf.getString(R.string.sh_import));
+            Ui.tapText(shelf.getString(R.string.sh_import_file));
             assertTrue(Ui.waitFor(5000, () -> Db.count("SELECT COUNT(*) FROM books WHERE inShelf=1") == 2));
             Ui.tapText(shelf.getString(R.string.ok));
             assertTrue(Ui.waitFor(3000, shelf::hasWindowFocus));
@@ -189,7 +190,8 @@ public class ScreensTest {
             assertFalse(Ui.get(() -> shelf.findViewById(R.id.btnImport).isShown()));
             assertTrue(Ui.get(() -> shelf.findViewById(R.id.emptyImport).isShown()));
             Ui.main(() -> shelf.findViewById(R.id.emptyImport).performClick());
-            assertEquals(1, picker.getHits());
+            Ui.tapText(shelf.getString(R.string.sh_import_file));
+            assertTrue(Ui.waitFor(3000, () -> picker.getHits() == 1 && shelf.hasWindowFocus()));
             Ui.main(() -> shelf.findViewById(R.id.emptyAction).performClick());
             assertTrue(Ui.get(() -> shelf.findViewById(R.id.search).hasFocus()));
         } finally {

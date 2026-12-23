@@ -20,13 +20,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 
-/** Books imported from a file the user picked. */
+/** Books imported from a file, clipboard or the text of a displayed web page. */
 public final class LocalBooks {
     private LocalBooks() {}
 
-    private static final long MAX_BYTES = 200L * 1024 * 1024;
     public enum PdfMode { ASK, ORIGINAL, TEXT }
     public static final long CHOOSE_PDF_MODE = -2;
+
+    public static long importText(String title, String text, GlyphImages.Snapshot glyphs) throws IOException {
+        BookParser.Parsed book = BookParser.fromText(title, text);
+        if (book.sections.isEmpty()) throw new IOException(App.I.getString(R.string.no_readable_text));
+        return store(book, null, java.util.UUID.randomUUID().toString(), glyphs);
+    }
 
     /** Blocks. @return the id of the new shelf book */
     public static long importFile(Context ctx, Uri uri) throws IOException {
@@ -78,7 +83,8 @@ public final class LocalBooks {
                 byte[] buf = new byte[65536];
                 for (int n; (n = in.read(buf)) > 0; ) {
                     out.write(buf, 0, n);
-                    if ((size += n) > MAX_BYTES) throw new IOException(ctx.getString(R.string.sh_file_too_large));
+                    if ((size += n) > com.rc.novelreader.util.BookFiles.MAX_BYTES)
+                        throw new IOException(ctx.getString(R.string.sh_file_too_large));
                 }
             }
             BookParser.Parsed p;
@@ -112,7 +118,7 @@ public final class LocalBooks {
             }
             if (p.sections.isEmpty()) throw new IOException(ctx.getString(R.string.sh_no_readable_text));
             if (p.title.isEmpty()) p.title = name.replaceAll("\\.[A-Za-z0-9]{2,5}$", "");
-            return store(p, pdf && mode != PdfMode.TEXT ? tmp : null, importId);
+            return store(p, pdf && mode != PdfMode.TEXT ? tmp : null, importId, null);
         } finally {
             tmp.delete();
         }
@@ -126,7 +132,7 @@ public final class LocalBooks {
 
     public static File pdfFile(long id) { return new File(Library.dir(id), "original.pdf"); }
 
-    private static long store(BookParser.Parsed p, File pdf, String importId) throws IOException {
+    private static long store(BookParser.Parsed p, File pdf, String importId, GlyphImages.Snapshot glyphs) throws IOException {
         long now = System.currentTimeMillis();
         Book b = new Book();
         b.urlKey = (pdf == null ? "local:" : "local:pdf:") + importId;
@@ -143,6 +149,7 @@ public final class LocalBooks {
         boolean stored = false;
         try {
             Db.insert(b);
+            if (glyphs != null) glyphs.store(b.id);
             if (pdf != null) {
                 File dir = Library.dir(b.id);
                 if ((!dir.isDirectory() && !dir.mkdirs()) || !pdf.renameTo(pdfFile(b.id)))

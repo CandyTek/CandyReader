@@ -2,9 +2,13 @@ package com.rc.novelreader;
 
 import android.app.Application;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.preference.PreferenceManager;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsetsController;
 import android.webkit.WebSettings;
 import android.widget.Toast;
 
@@ -53,6 +57,24 @@ public class App extends Application {
 
     public static void toast(final String s) {
         MAIN.post(() -> Toast.makeText(I, s, Toast.LENGTH_SHORT).show());
+    }
+
+    public static void matchSystemBars(Window window, int color, boolean dark) {
+        window.setStatusBarColor(color);
+        // Before API 26 the navigation buttons are always white.
+        window.setNavigationBarColor(Build.VERSION.SDK_INT < 26 && !dark ? window.getContext().getColor(R.color.text_primary) : color);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : light, light);
+        } else {
+            View decor = window.getDecorView();
+            int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) light |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            int flags = decor.getSystemUiVisibility();
+            decor.setSystemUiVisibility(dark ? flags & ~light : flags | light);
+        }
     }
 
     public static int dp(float v) {

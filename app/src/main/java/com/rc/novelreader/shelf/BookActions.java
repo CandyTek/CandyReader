@@ -17,6 +17,7 @@ import android.widget.TextView;
 import com.rc.novelreader.BottomSheet;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.Book;
+import com.rc.novelreader.data.Library;
 
 import static com.rc.novelreader.App.dp;
 
@@ -31,11 +32,15 @@ final class BookActions {
     private LinearLayout row;
 
     BookActions(Activity a, Book book, Rating rating) {
-        this(a, book.title, book.local() ? 3 : 4);
+        this(a, book.title, book.local() ? 3 : 4, book);
         addRating(a, book, rating);
     }
 
     BookActions(Activity a, String bookTitle, int columns) {
+        this(a, bookTitle, columns, null);
+    }
+
+    private BookActions(Activity a, String bookTitle, int columns, Book book) {
         activity = a;
         this.columns = columns;
         TypedValue value = new TypedValue();
@@ -52,7 +57,23 @@ final class BookActions {
         title.setSingleLine();
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setGravity(Gravity.CENTER);
-        panel.addView(title);
+        LinearLayout heading = new LinearLayout(a);
+        heading.setGravity(Gravity.CENTER);
+        heading.addView(title, new LinearLayout.LayoutParams(-2, -2, 1));
+        if (book != null) {
+            ImageButton edit = new ImageButton(a);
+            edit.setImageResource(R.drawable.ic_note);
+            edit.setColorFilter(a.getColor(R.color.brand));
+            edit.setBackgroundResource(ripple);
+            edit.setPadding(dp(11), dp(11), dp(11), dp(11));
+            edit.setContentDescription(a.getString(R.string.sh_rename_book));
+            edit.setOnClickListener(v -> run(() -> BookTitleDialog.show(a, R.string.sh_rename_book,
+                    book.title, (host, name) -> Library.renameBook(book.id, name))));
+            heading.addView(edit, dp(42), dp(42));
+        }
+        LinearLayout.LayoutParams header = new LinearLayout.LayoutParams(-2, -2);
+        header.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(heading, header);
         ScrollView scroll = new ScrollView(a);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
         grid = new LinearLayout(a);

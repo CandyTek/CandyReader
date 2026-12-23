@@ -1,7 +1,5 @@
 package com.rc.novelreader.shelf;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.ActivityOptions;
@@ -10,7 +8,13 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.provider.Settings;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.AnimationUtils;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
@@ -46,55 +50,107 @@ public final class BookOpening {
         int[] source = activity.getIntent().getIntArrayExtra("coverBounds");
         activity.getIntent().removeExtra("coverBounds");
         if (source == null || source.length != 4 || source[2] <= 0 || source[3] <= 0) return;
+        float scale = Settings.Global.getFloat(activity.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+        if (scale <= 0 || (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) {
+            liftedCover = sourceShelf = null;
+            return;
+        }
         FrameLayout root = activity.findViewById(android.R.id.content);
         String style = style();
         View decor = activity.getWindow().getDecorView();
         Drawable originalBackground = decor.getBackground();
         BitmapDrawable shelf = shelfBackground(activity);
         if (shelf != null) activity.getWindow().setBackgroundDrawable(shelf);
+        Runnable restore = () -> {
+            if (shelf != null) activity.getWindow().setBackgroundDrawable(originalBackground);
+        };
         if (hinged(style)) {
-            HingedOpening opening = new HingedOpening(activity, root.getChildAt(0), book, source, style, () -> {
-                if (shelf != null) activity.getWindow().setBackgroundDrawable(originalBackground);
-            });
+            HingedOpening opening = new HingedOpening(activity, root.getChildAt(0), book, source, style);
             root.addView(opening, new FrameLayout.LayoutParams(-1, -1));
+            new Frames(opening, scale * ("replica180".equals(style) ? 760 : 660), opening::position, restore);
             return;
         }
         ImageView cover = new ImageView(activity);
         cover.setScaleType(ImageView.ScaleType.FIT_XY);
         Covers.load(cover, book);
         root.addView(cover, new FrameLayout.LayoutParams(source[2], source[3]));
-        root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
-            @Override public boolean onPreDraw() {
-                root.getViewTreeObserver().removeOnPreDrawListener(this);
-                int[] location = new int[2];
-                root.getLocationOnScreen(location);
-                int left = source[0] - location[0], top = source[1] - location[1];
-                int w = root.getWidth(), h = root.getHeight();
-                cover.setPivotX(0);
-                cover.setPivotY(0);
-                ValueAnimator turn = ValueAnimator.ofFloat(0f, 1f);
-                turn.setDuration(340);
-                Rect clip = new Rect();
-                turn.addUpdateListener(a -> {
-                    float t = (float) a.getAnimatedValue();
-                    int x = Math.round(left * (1 - t)), y = Math.round(top * (1 - t));
-                    int width = Math.round(source[2] + (w - source[2]) * t);
-                    int height = Math.round(source[3] + (h - source[3]) * t);
-                    clip.set(x, y, x + width, y + height);
-                    root.setClipBounds(clip);
-                    drawDissolve(cover, t, clip);
-                });
-                turn.addListener(new AnimatorListenerAdapter() {
-                    @Override public void onAnimationEnd(Animator a) {
-                        root.setClipBounds(null);
-                        root.removeView(cover);
-                        if (shelf != null) activity.getWindow().setBackgroundDrawable(originalBackground);
-                    }
-                });
-                turn.start();
-                return true;
-            }
+        cover.setPivotX(0);
+        cover.setPivotY(0);
+        int[] location = new int[2];
+        Rect clip = new Rect();
+        new Frames(cover, scale * 340, t -> {
+            root.getLocationOnScreen(location);
+            int x = Math.round((source[0] - location[0]) * (1 - t));
+            int y = Math.round((source[1] - location[1]) * (1 - t));
+            int width = Math.round(source[2] + (root.getWidth() - source[2]) * t);
+            int height = Math.round(source[3] + (root.getHeight() - source[3]) * t);
+            clip.set(x, y, x + width, y + height);
+            root.setClipBounds(clip);
+            drawDissolve(cover, t, clip);
+        }, () -> {
+            root.setClipBounds(null);
+            restore.run();
         });
+    }
+
+    private interface Frame { void draw(float progress); }
+
+    /** Window startup and the first chapter layout can take longer than the entire animation.
+     * Count visible frames only and bound the jump after a slow draw. */
+    private static final class Frames implements ViewTreeObserver.OnPreDrawListener,
+            ViewTreeObserver.OnWindowFocusChangeListener, View.OnAttachStateChangeListener {
+        private final View cover;
+        private final float duration;
+        private final Frame frame;
+        private final Runnable restore;
+        private final AccelerateDecelerateInterpolator curve = new AccelerateDecelerateInterpolator();
+        private long previous;
+        private float elapsed;
+
+        Frames(View cover, float duration, Frame frame, Runnable restore) {
+            this.cover = cover;
+            this.duration = duration;
+            this.frame = frame;
+            this.restore = restore;
+            cover.addOnAttachStateChangeListener(this);
+            if (cover.isAttachedToWindow()) onViewAttachedToWindow(cover);
+        }
+
+        @Override public void onViewAttachedToWindow(View v) {
+            v.getViewTreeObserver().addOnPreDrawListener(this);
+            v.getViewTreeObserver().addOnWindowFocusChangeListener(this);
+        }
+
+        @Override public void onWindowFocusChanged(boolean focused) {
+            previous = 0;
+            if (focused) cover.postInvalidateOnAnimation();
+        }
+
+        @Override public boolean onPreDraw() {
+            if (cover.getWidth() <= 0 || cover.getHeight() <= 0) return true;
+            if (cover.hasWindowFocus()) {
+                long now = AnimationUtils.currentAnimationTimeMillis();
+                if (previous != 0) elapsed += Math.min(40, Math.max(0, now - previous));
+                previous = now;
+                if (elapsed >= duration) {
+                    ((ViewGroup) cover.getParent()).removeView(cover);
+                    return true;
+                }
+                cover.postInvalidateOnAnimation();
+            }
+            frame.draw(curve.getInterpolation(elapsed / duration));
+            return true;
+        }
+
+        @Override public void onViewDetachedFromWindow(View v) {
+            v.removeOnAttachStateChangeListener(this);
+            ViewTreeObserver observer = v.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.removeOnPreDrawListener(this);
+                observer.removeOnWindowFocusChangeListener(this);
+            }
+            restore.run();
+        }
     }
 
     private static BitmapDrawable shelfBackground(Activity activity) {

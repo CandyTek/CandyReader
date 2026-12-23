@@ -82,6 +82,41 @@ public final class Library {
         return openDetailContents(b, r);
     }
 
+    /** Uses just the supplied document. A shelf import must not start a catalogue crawl or a chapter load. */
+    public static Book importRenderedBook(PageResult page) throws IOException {
+        Book book;
+        if (page.type == PageResult.Type.CHAPTER && page.chapter != null && !page.chapter.errorPage
+                && !Texts.empty(page.chapter.text)) {
+            Chapter known = Db.chapterByKey(Urls.normalize(page.url));
+            if (known != null && PrivateFolder.locked(Db.book(known.bookId))) throw new IOException(App.I.getString(R.string.sh_private));
+            book = Db.book(openFromChapter(page)[0]);
+        } else if (page.type == PageResult.Type.DETAIL && (!page.bookEntryUrls.isEmpty()
+                || !page.toc.isEmpty() && !page.tocPreview)) {
+            synchronized (Library.class) {
+                book = ShelfDetails.match(page);
+                if (book == null) book = Db.bookByKey(Urls.normalize(page.url));
+                if (PrivateFolder.locked(book)) throw new IOException(App.I.getString(R.string.sh_private));
+                if (book == null || Db.firstChapter(book.id) == null) {
+                    if (!page.bookEntryUrls.isEmpty()) {
+                        ProfileLinks.save(page);
+                        book = Db.book(openFromReadingEntry(page));
+                    } else {
+                        book = findOrCreateDetail(page);
+                        // An incomplete list must never replace the user's existing, longer chain.
+                        if (Db.firstChapter(book.id) == null) {
+                            if (!partialContents(page)) book.lastCheckAt = System.currentTimeMillis();
+                            mergeChapters(book, page.toc, false);
+                        }
+                    }
+                }
+            }
+        } else throw new IOException(App.I.getString(R.string.sh_not_novel));
+        if (book == null || Db.firstChapter(book.id) == null) throw new IOException(App.I.getString(R.string.sh_not_novel));
+        if (PrivateFolder.locked(book)) throw new IOException(App.I.getString(R.string.sh_private));
+        if (!book.inShelf) setShelf(book.id, true);
+        return book;
+    }
+
     public static synchronized long openFromReadingEntry(PageResult page) {
         String entry = page.bookEntryUrls.get(0);
         android.database.sqlite.SQLiteDatabase db = Db.get();
@@ -136,7 +171,7 @@ public final class Library {
             for (ChapterRef ref : r.toc) urls.add(Urls.normalize(ref.url));
             for (Book candidate : Db.books("linked=1", "inShelf DESC, lastReadAt DESC")) {
                 if (!Urls.sameSite(candidate.detailUrl, r.url)
-                        || !Texts.bare(candidate.title).equals(Texts.bare(r.book.title))) continue;
+                        || !Texts.bare(candidate.sourceTitle).equals(Texts.bare(r.book.title))) continue;
                 Chapter first = Db.firstChapter(candidate.id);
                 if (first != null && urls.contains(first.urlKey)) {
                     b = candidate;
@@ -248,7 +283,7 @@ public final class Library {
         String tocUrl = cc.tocUrl;
         boolean useTocKey = tocUrl != null && !cc.tocGuessed;
         Book b = useTocKey ? Db.bookByKey(Urls.normalize(tocUrl)) : null;
-        if (b != null && !cc.bookTitle.isEmpty() && !Texts.bare(b.title).equals(Texts.bare(cc.bookTitle))
+        if (b != null && !cc.bookTitle.isEmpty() && !Texts.bare(b.sourceTitle).equals(Texts.bare(cc.bookTitle))
                 && Urls.dirOf(r.url).equals(Urls.host(tocUrl) + Urls.path(tocUrl))) {
             // Some pages explicitly link to the same folder for every book.
             b = null;
@@ -261,7 +296,7 @@ public final class Library {
             if (prev != null) {
                 Book owner = Db.book(prev.bookId);
                 if (owner != null && owner.linked && prev.idx == owner.chapterCount - 1
-                        && !cc.bookTitle.isEmpty() && Texts.bare(owner.title).equals(Texts.bare(cc.bookTitle))) {
+                        && !cc.bookTitle.isEmpty() && Texts.bare(owner.sourceTitle).equals(Texts.bare(cc.bookTitle))) {
                     b = owner;
                 }
             }
@@ -372,7 +407,8 @@ public final class Library {
         if (b.author.isEmpty()) b.author = info.author;
         if (b.cover.isEmpty()) b.cover = info.cover;
         if (b.intro.isEmpty()) b.intro = info.intro;
-        if ((b.title.isEmpty() || b.title.equals(Urls.host(b.detailUrl)) || b.linked) && !info.title.isEmpty()) b.title = info.title;
+        if (!b.pickedTitle && (b.title.isEmpty() || b.title.equals(Urls.host(b.detailUrl)) || b.linked)
+                && !info.title.isEmpty()) b.title = info.title;
     }
 
     private static void registerNext(Book book, long sourceId, ChapterContent page, boolean verifyTail) {
@@ -848,6 +884,16 @@ public final class Library {
         return 21000;
     }
 
+    public static boolean renameBook(long bookId, String name) {
+        name = name.trim();
+        if (name.isEmpty()) return false;
+        ContentValues v = new ContentValues();
+        v.put("pickedTitle", name);
+        if (Db.updateBook(bookId, v) == 0) return false;
+        Events.post(Events.BOOK, bookId);
+        return true;
+    }
+
     public static void setShelf(long bookId, boolean in) {
         ContentValues v = new ContentValues();
         v.put("inShelf", in ? 1 : 0);
@@ -951,6 +997,15 @@ public final class Library {
 
     /** Keep the selected chapter as the new end of the known chain. No network access. */
     public static void clearFollowing(Chapter selected) {
+        trimChapters(selected, false);
+    }
+
+    /** Drop the earlier part of the book, retaining the identity and cached text of every survivor. */
+    public static void clearPreceding(Chapter selected) {
+        trimChapters(selected, true);
+    }
+
+    private static void trimChapters(Chapter selected, boolean before) {
         List<Chapter> removed;
         synchronized (lock(TOC_LOCKS, selected.bookId)) {
             synchronized (lock(TEXT_LOCKS, selected.id)) {
@@ -960,18 +1015,30 @@ public final class Library {
                     try {
                         Book b = Db.book(selected.bookId);
                         Chapter anchor = Db.chapter(selected.id);
-                        if (b == null || b.local() || anchor == null) return;
-                        removed = Db.chapters(b.id);
-                        removed = removed.subList(anchor.idx + 1, removed.size());
-                        db.delete("chapters", "bookId=? AND idx>?", new String[]{String.valueOf(b.id), String.valueOf(anchor.idx)});
+                        if (b == null || b.local() || anchor == null || anchor.bookId != b.id) return;
+                        List<Chapter> chapters = Db.chapters(b.id);
+                        if (before && anchor.idx == 0) return;
+                        removed = before ? chapters.subList(0, anchor.idx) : chapters.subList(anchor.idx + 1, chapters.size());
+                        db.delete("chapters", before ? "bookId=? AND idx<?" : "bookId=? AND idx>?",
+                                new String[]{String.valueOf(b.id), String.valueOf(anchor.idx)});
                         ContentValues v = new ContentValues();
-                        v.put("linked", 1);
-                        v.put("chapterCount", anchor.idx + 1);
-                        v.put("lastChapter", anchor.title);
-                        v.put("newCount", 0);
-                        if (b.curIdx > anchor.idx) {
-                            v.put("curIdx", anchor.idx);
-                            v.put("curOffset", 0);
+                        int count = chapters.size() - removed.size();
+                        v.put("chapterCount", count);
+                        if (before) {
+                            db.execSQL("UPDATE chapters SET idx=idx-? WHERE bookId=?", new Object[]{anchor.idx, b.id});
+                            // A split-page continuation may now be the first page in its own right.
+                            db.execSQL("UPDATE chapters SET continuationOf=0 WHERE id=?", new Object[]{anchor.id});
+                            v.put("curIdx", Math.max(0, b.curIdx - anchor.idx));
+                            if (b.curIdx < anchor.idx) v.put("curOffset", 0);
+                            v.put("newCount", Math.min(count, b.newCount));
+                        } else {
+                            v.put("linked", 1);
+                            v.put("lastChapter", anchor.title);
+                            v.put("newCount", 0);
+                            if (b.curIdx > anchor.idx) {
+                                v.put("curIdx", anchor.idx);
+                                v.put("curOffset", 0);
+                            }
                         }
                         Db.updateBook(b.id, v);
                         db.setTransactionSuccessful();
@@ -979,7 +1046,7 @@ public final class Library {
                         db.endTransaction();
                     }
                     TOC_DONE.remove(selected.bookId);
-                    PageFetcher.forget(selected.url);
+                    if (!before) PageFetcher.forget(selected.url);
                 }
             }
         }

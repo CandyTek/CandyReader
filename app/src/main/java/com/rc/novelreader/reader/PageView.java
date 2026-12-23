@@ -2304,6 +2304,10 @@ public class PageView extends View {
         return new RectF(0, top, getWidth(), bottom);
     }
 
+    void reindexHighlight(int oldIdx, int newIdx) {
+        if (hlIdx == oldIdx) setHighlight(newIdx, hlA, hlB);
+    }
+
     /** Marks the passage being read aloud; idx -1 removes the mark. */
     public void setHighlight(int idx, int a, int b) {
         hlIdx = idx;

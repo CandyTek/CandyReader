@@ -121,7 +121,7 @@ public final class Db extends SQLiteOpenHelper {
         Book b = new Book();
         b.id = c.getLong(c.getColumnIndexOrThrow("id"));
         b.urlKey = str(c, "urlKey");
-        b.title = str(c, "title");
+        b.title = b.sourceTitle = str(c, "title");
         b.author = str(c, "author");
         b.cover = str(c, "cover");
         b.intro = str(c, "intro");
@@ -164,7 +164,7 @@ public final class Db extends SQLiteOpenHelper {
         // Refreshes can hold an older Book. Only explicit shelf edits write finished, rating and folderId.
         ContentValues v = new ContentValues();
         v.put("urlKey", b.urlKey);
-        v.put("title", b.title);
+        if (!b.pickedTitle) v.put("title", b.title);
         v.put("author", b.author);
         v.put("cover", b.cover);
         v.put("intro", b.intro);

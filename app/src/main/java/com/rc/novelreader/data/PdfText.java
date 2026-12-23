@@ -91,6 +91,9 @@ public final class PdfText {
     }
 
     private static void appendBlocks(Context ctx, StringBuilder text, List<PdfPageTextContent> blocks) throws IOException {
+        if (Build.VERSION.SDK_INT < 35 && (Build.VERSION.SDK_INT < 31
+                || SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) < 13))
+            throw new IOException(ctx.getString(R.string.pdf_text_unavailable));
         for (PdfPageTextContent block : blocks) append(ctx, text, block.getText());
     }
 
