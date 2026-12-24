@@ -299,6 +299,24 @@ public final class MiniSite implements Closeable {
                     + "if(startY-e.changedTouches[0].clientY>40 && root.scrollTop+innerHeight>=root.scrollHeight-2)"
                     + "history.replaceState(null,'','/pull/913.html');});</script></body>"));
         }
+        if (path.equals("/paper/split")) return html(head("Split letter", "utf-8")
+                + "<article>A chapter split into pages.</article>"
+                + "<a href='/paper/unwanted' hidden>上一页</a><a href='/paper/a'>上 一 頁 (1/3)</a>"
+                + "<a href='/paper/unwanted' aria-disabled='true'>下一章</a>"
+                + "<span onclick=\"document.title='New page';document.querySelector('article').textContent='More.'\">下一页</span>"
+                + "<button aria-label='Previous chapter' onclick=\"document.title='Previous chapter';"
+                + "document.querySelector('article').textContent='Before.'\">&lt;</button>"
+                + "<button title='继续阅读下一章\uFF1A海边' onclick=\"document.title='New chapter';"
+                + "document.querySelector('article').textContent='After.'\">&gt;</button></body></html>");
+        if (path.equals("/paper/refresh")) {
+            int revision = hits(path);
+            StringBuilder body = new StringBuilder(head("Revision " + revision, "utf-8")).append("<article>");
+            for (int i = 0; i < 60; i++) body.append("<p>").append(paragraph(i)).append("</p>");
+            a = html(body.append("</article><a href='/paper/b'>Next page</a></body></html>").toString());
+            if (revision == 2) a.code = 503;
+            if (revision > 1) a.delay = 350;
+            return a;
+        }
         if (path.equals("/paper/a")) return html(head("First letter", "utf-8")
                 + "<article>A visitor on the shore.</article><button disabled>Previous page</button>"
                 + "<a rel='next' href='/paper/b'>Next page</a></body></html>");

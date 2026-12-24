@@ -10,8 +10,7 @@ import com.rc.novelreader.shelf.ShelfImport;
 import com.rc.novelreader.sniff.PageResult;
 import com.rc.novelreader.util.Urls;
 
-import org.json.JSONArray;
-import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.IOException;
 
@@ -22,7 +21,10 @@ final class ReadingView {
     ArticleReader reader;
     private Runnable poll;
     private Tab source;
-    private int document;
+    private String address;
+    private int document, generation;
+    private boolean updating, refreshing;
+    private final Runnable timeout = () -> failed(source);
 
     ReadingView(BrowserActivity activity) { this.activity = activity; }
 
@@ -80,7 +82,9 @@ final class ReadingView {
                 });
             } catch (IOException | OutOfMemoryError e) {
                 App.MAIN.post(() -> {
-                    if (valid(tab, seq)) App.toast(activity.getString(R.string.article_glyphs_missing));
+                    if (!valid(tab, seq)) return;
+                    App.toast(activity.getString(R.string.article_glyphs_missing));
+                    ready.accept("", "", null);
                 });
             }
         });
@@ -93,65 +97,125 @@ final class ReadingView {
     }
 
     void open(Tab tab) {
-        if (reader != null || tab == null || tab.web == null || tab != activity.current()) return;
-        int seq = tab.pageSeq;
+        if (reader == null && tab != null && tab.web != null && tab == activity.current()) extract(tab);
+    }
+
+    /** The old dialog stays on screen while WebView loads and the new document is analysed. */
+    void updated(Tab tab) {
+        if (updating && tab == source && reader != null && reader.isShowing()) extract(tab);
+    }
+
+    private void extract(Tab tab) {
+        int seq = tab.pageSeq, request = ++generation;
         readPage(tab, (title, text, glyphs) -> {
-            if (text.isEmpty() || !valid(tab, seq)) return;
+            if (request != generation || !valid(tab, seq)) return;
+            if (text.isEmpty()) {
+                failed(tab);
+                return;
+            }
             String heading = title == null || title.trim().isEmpty() ? Urls.host(tab.address()) : title;
             if (!tab.web.getSettings().getJavaScriptEnabled()) show(tab, seq, heading, text, glyphs, null);
-            else tab.web.evaluateJavascript(js("links"), raw -> show(tab, seq, heading, text, glyphs, raw));
+            else tab.web.evaluateJavascript(js("links"), raw -> {
+                if (request == generation) show(tab, seq, heading, text, glyphs, raw);
+            });
         });
     }
 
     private void show(Tab tab, int seq, String title, String text, GlyphImages.Snapshot glyphs, String raw) {
-        if (!valid(tab, seq) || reader != null) return;
-        JSONArray links = null;
-        if (raw != null) try { links = new JSONArray(raw); } catch (JSONException ignored) {}
+        if (!valid(tab, seq) || reader != null && !reader.isShowing()) return;
+        JSONObject links = ReadingLinks.parse(raw);
         PageResult r = tab.sniffed;
         PageResult.ChapterContent chapter = r != null && r.type == PageResult.Type.CHAPTER ? r.chapter : null;
+        ArticleReader old = reader;
+        int offset = refreshing && old != null ? old.currentOffset() : 0;
+        stopWaiting();
         source = tab;
         document = seq;
+        address = tab.address();
         activity.stopWebSpeech();
         ArticleReader dialog = new ArticleReader(activity, title, text,
                 glyphs == null ? java.util.Collections.emptyMap() : glyphs.images(),
-                link(tab, seq, false, chapter, links), link(tab, seq, true, chapter, links),
+                navigation(tab, seq, false, chapter, links), navigation(tab, seq, true, chapter, links),
+                offset, () -> refresh(tab),
                 () -> ShelfImport.text(activity, R.string.page_to_book, title, text, glyphs));
         reader = dialog;
         dialog.setOnDismissListener(d -> {
-            if (reader == dialog) reader = null;
+            if (reader == dialog) close();
         });
         dialog.show();
+        if (old != null) old.dismiss();
     }
 
-    private ArticleReader.Navigation link(Tab tab, int seq, boolean next, PageResult.ChapterContent chapter,
-                                          JSONArray links) {
-        JSONArray found = links == null ? null : links.optJSONArray(next ? 1 : 0);
-        String url = chapter == null ? null : next ? chapter.nextUrl : chapter.prevUrl;
-        boolean chapterLink = url != null && !(next && chapter.nextInChapter);
-        if (url == null && found != null) {
-            url = found.optString(0);
-            chapterLink = found.optBoolean(1);
-        }
-        if (url == null) return null;
-        String target = url.isEmpty() ? "" : Urls.resolve(tab.address(), url);
-        if (target == null || !target.isEmpty() && !Urls.sameSite(tab.address(), target)) return null;
-        // At a book boundary, many templates reuse the contents link for the missing neighbor.
-        if (chapter != null && !target.isEmpty() && chapter.tocUrl != null
-                && Urls.normalize(target).equals(Urls.normalize(chapter.tocUrl))) return null;
-        int label = chapterLink ? (next ? R.string.next_chapter : R.string.prev_chapter)
-                : (next ? R.string.article_next : R.string.article_previous);
-        return new ArticleReader.Navigation(label, () -> {
-            if (!valid(tab, seq)) return;
-            if (target.isEmpty()) click(tab, seq, next);
+    private ArticleReader.Navigation navigation(Tab tab, int seq, boolean next, PageResult.ChapterContent chapter,
+                                                 JSONObject links) {
+        ReadingLinks pair = new ReadingLinks(tab.address(), chapter, links, next);
+        String prefix = next ? "next" : "prev";
+        return new ArticleReader.Navigation(link(tab, seq, prefix + "Chapter", pair.chapter),
+                link(tab, seq, prefix + "Page", pair.page));
+    }
+
+    private Runnable link(Tab tab, int seq, String action, String target) {
+        if (target == null) return null;
+        return () -> {
+            if (updating || source != tab || !valid(tab, document)) return;
+            // A failed refresh leaves us with the original text and its links, but a different DOM.
+            if (target.isEmpty() && seq != document) {
+                App.toast(activity.getString(R.string.article_unchanged));
+                return;
+            }
+            startWaiting(false);
+            if (target.isEmpty()) click(tab, seq, action);
             else tab.loadReadingPage(target);
-        });
+        };
+    }
+
+    private void refresh(Tab tab) {
+        if (updating || tab != source || !valid(tab, document)) return;
+        startWaiting(true);
+        tab.awaitReadingClick();
+        tab.reload();
+    }
+
+    private void startWaiting(boolean refresh) {
+        updating = true;
+        refreshing = refresh;
+        reader.setLoading(true);
+        App.MAIN.postDelayed(timeout, 30000);
+    }
+
+    private void stopWaiting() {
+        generation++;
+        if (source != null) source.cancelReadingClick();
+        App.MAIN.removeCallbacks(timeout);
+        if (poll != null) App.MAIN.removeCallbacks(poll);
+        poll = null;
+        updating = refreshing = false;
+    }
+
+    void failed(Tab tab) {
+        if (!updating || tab != source) return;
+        boolean reload = refreshing;
+        stopWaiting();
+        if (!reload && tab.pageSeq != document) {
+            close();
+            return;
+        }
+        document = tab.pageSeq;
+        reader.setLoading(false);
+        App.toast(reload ? activity.getString(R.string.reload_failed, "").trim()
+                : activity.getString(R.string.article_unchanged));
     }
 
     /** An in-place control can change the text without a URL change or a WebView load callback. */
-    private void click(Tab tab, int seq, boolean next) {
+    private void click(Tab tab, int seq, String action) {
         tab.awaitReadingClick();
-        tab.web.evaluateJavascript(js(next ? "next" : "prev"), before -> {
-            if (!valid(tab, seq)) return;
+        int request = generation;
+        tab.web.evaluateJavascript(js(action), before -> {
+            if (request != generation || !valid(tab, seq)) return;
+            if ("false".equals(before)) {
+                failed(tab); // The button disappeared while the original reader was open.
+                return;
+            }
             poll = new Runnable() {
                 int attempts;
                 String previous;
@@ -167,9 +231,7 @@ final class ReadingView {
                             previous = after;
                             App.MAIN.postDelayed(this, 250);
                         } else {
-                            poll = null;
-                            tab.cancelReadingClick();
-                            App.toast(activity.getString(R.string.article_unchanged));
+                            failed(tab);
                         }
                     });
                 }
@@ -184,13 +246,14 @@ final class ReadingView {
     }
 
     void checkDocument() {
+        if (updating && source == activity.current() && source.web != null
+                && (address.equals(source.address()) || Urls.sameSite(address, source.address()))) return;
         if (source != null && !valid(source, document)) close();
     }
 
     void close() {
-        if (poll != null) App.MAIN.removeCallbacks(poll);
-        poll = null;
-        if (reader != null) reader.dismiss();
+        stopWaiting();
+        if (reader != null && reader.isShowing()) reader.dismiss();
         reader = null;
         source = null;
     }

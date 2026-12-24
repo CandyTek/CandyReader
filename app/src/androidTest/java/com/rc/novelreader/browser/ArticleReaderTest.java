@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import android.content.Intent;
 import android.view.View;
+import android.widget.TextView;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
@@ -97,6 +98,92 @@ public class ArticleReaderTest {
             assertTrue(Ui.waitFor(3000, () -> browser.reading.reader == null && browser.hasWindowFocus()));
             assertTrue(Db.books(null, null).isEmpty());
             assertSame(tab, Ui.get(browser::current));
+        }
+    }
+
+    @Test public void splitArticleKeepsPageAndChapterControlsSeparateEvenForScriptButtons() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            App.prefs().edit().putBoolean("auto_sniff", false).apply();
+            open(site, "/paper/split");
+            Ui.main(() -> browser.reading.open(tab));
+            ArticleReader first = shown(null);
+            Ui.main(first::onCenterTap);
+            int[] ids = {R.id.btnPrev, R.id.btnNext, R.id.btnPrevPage, R.id.btnNextPage};
+            int[] labels = {R.string.rt_act_prev_chapter, R.string.rt_act_next_chapter,
+                    R.string.article_previous, R.string.article_next};
+            for (int i = 0; i < ids.length; i++) {
+                TextView v = first.findViewById(ids[i]);
+                assertTrue(Ui.get(v::isShown));
+                assertEquals(browser.getString(labels[i]), Ui.get(() -> v.getText().toString()));
+            }
+            assertEquals(0, site.hits("/paper/a"));
+            tap(first, R.id.btnNextPage);
+            ArticleReader second = shown(first);
+            assertEquals("New page", second.bookTitle());
+            tap(second, R.id.btnNext);
+            ArticleReader third = shown(second);
+            assertEquals("New chapter", third.bookTitle());
+            tap(third, R.id.btnPrev);
+            ArticleReader fourth = shown(third);
+            assertEquals("Previous chapter", fourth.bookTitle());
+            tap(fourth, R.id.btnPrevPage);
+            assertEquals("First letter", shown(fourth).bookTitle());
+            assertEquals(1, site.hits("/paper/split"));
+            assertEquals(1, site.hits("/paper/a"));
+            assertEquals(0, site.hits("/paper/unwanted"));
+            assertTrue(Db.books(null, null).isEmpty());
+        }
+    }
+
+    @Test public void aRemovedWebButtonDoesNotReopenTheSameTextAsANewPage() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            App.prefs().edit().putBoolean("auto_sniff", false).apply();
+            open(site, "/paper/split");
+            Ui.main(() -> browser.reading.open(tab));
+            ArticleReader original = shown(null);
+            Ui.main(() -> tab.web.evaluateJavascript("document.querySelector('span[onclick]').remove()", null));
+            tap(original, R.id.btnNextPage);
+            assertTrue(Ui.waitFor(3000, () -> original.findViewById(R.id.btnReload).isShown()));
+            assertSame(original, Ui.get(() -> browser.reading.reader));
+            assertEquals(1, site.hits("/paper/split"));
+            assertEquals(0, site.hits("/paper/unwanted"));
+        }
+    }
+
+    @Test public void readerRefreshKeepsItsPlaceAndFailedReloadCanBeRetried() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            App.prefs().edit().putBoolean("auto_sniff", false).putInt("r_mode", PageView.NONE).apply();
+            open(site, "/paper/refresh");
+            Ui.main(() -> browser.reading.open(tab));
+            ArticleReader original = shown(null);
+            assertEquals("Revision 1", original.bookTitle());
+            Ui.main(() -> ((PageView) original.findViewById(R.id.page)).turn(true));
+            assertTrue(Ui.waitFor(3000, () -> original.currentOffset() > 0));
+            int offset = Ui.get(original::currentOffset);
+            tap(original, R.id.btnReload);
+            Ui.main(() -> {
+                assertTrue(original.isShowing() && original.findViewById(R.id.articleLoading).isShown());
+                original.findViewById(R.id.btnReload).performClick();
+            });
+            boolean retained = Ui.waitFor(6500, () -> site.hits("/paper/refresh") == 2 && !tab.busy()
+                    && original.findViewById(R.id.btnReload).isShown());
+            assertTrue(Ui.get(() -> "hits=" + site.hits("/paper/refresh") + " busy=" + tab.busy()
+                    + " title=" + tab.title + " visible=" + original.isShowing() + " current="
+                    + (browser.reading.reader == null ? "none" : browser.reading.reader.bookTitle())), retained);
+            assertEquals("Revision 1", original.bookTitle());
+            assertEquals(offset, (int) Ui.get(original::currentOffset));
+            tap(original, R.id.btnReload);
+            ArticleReader fresh = shown(original);
+            assertEquals("Revision 3", fresh.bookTitle());
+            assertEquals(offset, (int) Ui.get(fresh::currentOffset));
+            assertEquals(3, site.hits("/paper/refresh"));
+            assertEquals(0, site.hits("/paper/b"));
+            assertTrue(Db.books(null, null).isEmpty());
+            tap(fresh, R.id.btnReload);
+            Ui.main(fresh::onBackPressed);
+            assertTrue(Ui.waitFor(5000, () -> !tab.busy() && site.hits("/paper/refresh") == 4));
+            Ui.sleep(2000);
+            assertNull(Ui.get(() -> browser.reading.reader));
         }
     }
 

@@ -25,13 +25,14 @@ import java.util.Map;
 /** The displayed web document, with no book identity, database, chapter loader or reading history. */
 public final class ArticleReader extends Dialog implements PageView.Host, Speaker.Host {
     public static final class Navigation {
-        final int label;
-        final Runnable open;
+        final Runnable chapter, page;
 
-        public Navigation(int label, Runnable open) {
-            this.label = label;
-            this.open = open;
+        public Navigation(Runnable chapter, Runnable page) {
+            this.chapter = chapter;
+            this.page = page;
         }
+
+        Runnable primary() { return chapter != null ? chapter : page; }
     }
 
     private final Activity activity;
@@ -44,11 +45,11 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     private final TextView number, speak;
     private final Speaker speaker;
     private ActionMode selection;
-    private boolean seeking;
+    private boolean seeking, loading;
     private float brightnessDelta;
 
     public ArticleReader(Activity activity, String title, String text, Map<Character, Bitmap> images,
-                         Navigation previous, Navigation next, Runnable save) {
+                         Navigation previous, Navigation next, int offset, Runnable refresh, Runnable save) {
         super(activity, R.style.ReaderTheme);
         this.activity = activity;
         this.title = title;
@@ -65,6 +66,7 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
         brightness();
         ((TextView) findViewById(R.id.bookTitle)).setText(title);
         findViewById(R.id.btnBack).setOnClickListener(v -> dismiss());
+        findViewById(R.id.btnReload).setOnClickListener(v -> follow(refresh));
         findViewById(R.id.btnShelf).setOnClickListener(v -> save.run());
         findViewById(R.id.btnNight).setOnClickListener(v -> night());
         findViewById(R.id.btnDisplay).setOnClickListener(v -> {
@@ -76,8 +78,15 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
         speaker = new Speaker(activity, this, false);
         speak = findViewById(R.id.btnSpeak);
         speak.setOnClickListener(v -> toggleSpeech());
-        bindLink(R.id.btnPrev, previous);
-        bindLink(R.id.btnNext, next);
+        boolean chapters = previous.chapter != null || next.chapter != null;
+        boolean pages = previous.page != null || next.page != null;
+        bindLink(R.id.btnPrev, chapters ? R.string.rt_act_prev_chapter : R.string.article_previous,
+                chapters ? previous.chapter : previous.page);
+        bindLink(R.id.btnNext, chapters ? R.string.rt_act_next_chapter : R.string.article_next,
+                chapters ? next.chapter : next.page);
+        findViewById(R.id.articlePages).setVisibility(chapters && pages ? View.VISIBLE : View.GONE);
+        bindLink(R.id.btnPrevPage, R.string.article_previous, previous.page);
+        bindLink(R.id.btnNextPage, R.string.article_next, next.page);
         number = findViewById(R.id.chapterPageNumber);
         seek = findViewById(R.id.chapterPageSeek);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -93,22 +102,38 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
         });
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateSeek());
         menu(false);
-        page.open(0, 0);
+        page.open(0, Math.min(offset, text.length()));
     }
 
-    private void bindLink(int id, Navigation link) {
+    public int currentOffset() { return page.currentOffset(); }
+
+    public void setLoading(boolean busy) {
+        loading = busy;
+        if (busy) {
+            pauseSpeech();
+            menu(true);
+        }
+        findViewById(R.id.articleLoading).setVisibility(busy ? View.VISIBLE : View.GONE);
+        findViewById(R.id.btnReload).setVisibility(busy ? View.INVISIBLE : View.VISIBLE);
+        findViewById(R.id.btnShelf).setEnabled(!busy);
+        for (int id : new int[]{R.id.btnPrev, R.id.btnNext, R.id.btnPrevPage, R.id.btnNextPage}) {
+            View button = findViewById(id);
+            button.setEnabled(!busy);
+            button.setAlpha(busy ? .45f : 1);
+        }
+    }
+
+    private void bindLink(int id, int label, Runnable link) {
         TextView button = findViewById(id);
         if (link == null) button.setVisibility(View.GONE);
         else {
-            button.setText(link.label);
+            button.setText(label);
             button.setOnClickListener(v -> follow(link));
         }
     }
 
-    private void follow(Navigation link) {
-        if (link == null) return;
-        dismiss();
-        link.open.run();
+    private void follow(Runnable link) {
+        if (link != null && !loading) link.run();
     }
 
     private void brightness() {
@@ -175,7 +200,8 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     }
 
     @Override public void onBackPressed() {
-        if (page.hasSelection()) page.clearSelection();
+        if (loading) dismiss();
+        else if (page.hasSelection()) page.clearSelection();
         else if (hasMenu()) menu(false);
         else dismiss();
     }
@@ -197,7 +223,7 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     @Override public void onPosition(int idx, int pg, int pages, int offset) { updateSeek(); }
     @Override public void onEdge(boolean end) {
         // Scrolling to the boundary must never request the adjacent web page by itself.
-        if ((end ? next : previous) != null) menu(true);
+        if ((end ? next : previous).primary() != null) menu(true);
         else App.toast(activity.getString(end ? R.string.article_end : R.string.article_start));
     }
     @Override public void onAction(int action) {
@@ -205,8 +231,8 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
             case ReaderPrefs.A_NIGHT: night(); break;
             case ReaderPrefs.A_BACK: onBackPressed(); break;
             case ReaderPrefs.A_SPEAK: toggleSpeech(); break;
-            case ReaderPrefs.A_PREV_CHAPTER: follow(previous); break;
-            case ReaderPrefs.A_NEXT_CHAPTER: follow(next); break;
+            case ReaderPrefs.A_PREV_CHAPTER: follow(previous.primary()); break;
+            case ReaderPrefs.A_NEXT_CHAPTER: follow(next.primary()); break;
             default: onCenterTap();
         }
     }

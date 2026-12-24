@@ -416,7 +416,7 @@ final class Tab {
         forwardUrl = null;
         forwardHistory = null;
         clickSite = null;
-        readingDestination = null;
+        cancelReadingClick();
         boolean cachedRestore = restoreFromCache && u.equals(pendingUrl);
         deferred = false;
         pendingUrl = null;
@@ -531,7 +531,7 @@ final class Tab {
 
     void stop() {
         if (web == null) return;
-        readingDestination = null;
+        cancelReadingClick();
         web.stopLoading();
         starting = false;
         a.onTabChanged(this);
@@ -550,7 +550,7 @@ final class Tab {
         committedPage = null;
         documentVisible = false;
         desktopScale = bypassCache = cacheOnly = false;
-        readingDestination = null;
+        cancelReadingClick();
         sniffSeq++;
         scripts.reset();
         pageSeq++;
@@ -598,6 +598,8 @@ final class Tab {
     }
 
     private String readingDestination;
+    // WebView can report a main-frame HTTP error before onPageStarted for that same request.
+    private boolean readingError;
     // A scheduled sniff of the old document must not satisfy a pending button click.
     private int readingSource = -1;
 
@@ -610,8 +612,13 @@ final class Tab {
     void awaitReadingClick() {
         readingSource = pageSeq;
         readingDestination = address();
+        readingError = false;
     }
-    void cancelReadingClick() { readingDestination = null; }
+
+    void cancelReadingClick() {
+        readingDestination = null;
+        readingError = false;
+    }
 
     void readChangedText() {
         if (readingDestination == null || pageSeq != readingSource) return;
@@ -794,7 +801,13 @@ final class Tab {
         }
 
         @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+            if (view == web && request.isForMainFrame() && readingDestination != null) readingError = true;
+        }
+
+        @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (view == web && request.isForMainFrame() && readingDestination != null) readingError = true;
             if (web != view || !cacheOnly || !request.isForMainFrame()
                     || !error.getDescription().toString().contains("ERR_CACHE_MISS")) return;
             // Discard the error document before it can replace the saved preview or enter history.
@@ -835,7 +848,8 @@ final class Tab {
             scripts.reset();
             pageSeq++;
             readAfterSniff = false;
-            if (readingDestination != null && !Urls.sameSite(url, readingDestination)) readingDestination = null;
+            if (readingDestination != null && !readingDestination.equals(url)
+                    && !Urls.sameSite(url, readingDestination)) cancelReadingClick();
             sniffPending = false;
             heldNavigation = null;
             a.onTabChanged(Tab.this);
@@ -871,8 +885,11 @@ final class Tab {
             String t = view.getTitle();
             title = t == null || t.equals(u) || t.startsWith("http") ? "" : t;
             a.onTabChanged(Tab.this);
+            if (readingError && readingDestination != null) a.reading.failed(Tab.this);
             if (!u.startsWith("http")) {
                 if (isOfflinePage(u)) inject();
+                if (readingDestination != null && readingDestination.equals(url) && readingSource != pageSeq)
+                    a.reading.updated(Tab.this);
                 return;
             }
             inject();
@@ -1192,6 +1209,8 @@ final class Tab {
                 if (manual) App.toast(a.getString(R.string.sniff_none, 0, 0));
                 if (seq == sniffSeq) {
                     readAfterSniff = false;
+                    if (readingDestination != null && readingSource != pageSeq && !loading)
+                        a.reading.failed(this);
                     settleHeldNavigation(false);
                 }
                 return;
@@ -1259,15 +1278,15 @@ final class Tab {
                 inject(); // re-run in strict mode now that the site is known
             }
             a.onTabChanged(this);
-            if (readingDestination != null && readingSource != pageSeq) {
+            if (readingDestination != null && !readingError && readingSource != pageSeq) {
                 readingDestination = null;
-                if (a.current() == this && a.hasWindowFocus()) a.reading.open(this);
+                a.reading.updated(this);
             } else if (read) a.readFrom(this);
             return;
         }
-        if (readingDestination != null && readingSource != pageSeq && (attempt >= 2 || !loading && attempt >= 1)) {
+        if (readingDestination != null && !readingError && readingSource != pageSeq && (attempt >= 2 || !loading && attempt >= 1)) {
             readingDestination = null;
-            if (a.current() == this && a.hasWindowFocus()) a.reading.open(this);
+            a.reading.updated(this);
         }
         if (manual) {
             if (read) {
