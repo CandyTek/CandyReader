@@ -776,14 +776,47 @@
     <string name="rt_ai_note">填写密钥后才会启用。不会自动发送任何内容。每次你请求摘要、提问或解释时、相关文字 (章节正文或选中的文字) 会发送到这个服务、费用由你的账户承担。密钥只保存在本机、不会写入备份。</string>
     <string name="sh_import">导入书籍</string>
     <string name="sh_scan_books">扫描全盘书籍</string>
-    <string name="sh_scan_permission">在系统设置中开启“管理所有文件”&#xFF0C;即可在共享存储和 SD 卡中查找 TXT、EPUB、DOCX 和 PDF 书籍。扫描时只读取文件名和大小&#xFF0C;勾选后才会导入。也可以不授权&#xFF0C;直接选择文件导入。</string>
+    <string name="sh_scan_permission">在系统设置中开启“管理所有文件”&#xFF0C;即可在共享存储和 SD 卡中查找 TXT、EPUB、DOCX 和 PDF 书籍。扫描只读取文件名、路径、大小和修改日期&#xFF0C;勾选后才会导入。也可以不授权&#xFF0C;直接选择文件导入。</string>
     <string name="sh_scan_permission_legacy">允许读取存储空间后&#xFF0C;即可查找 TXT、EPUB、DOCX 和 PDF 书籍。勾选后才会导入。也可以不授权&#xFF0C;直接选择文件导入。</string>
     <string name="sh_scan_allow">去授权</string>
     <string name="sh_scan_denied">未获得存储权限&#xFF0C;仍可手动选择文件导入。</string>
     <string name="sh_scan_progress">正在扫描… 已找到 %1$d 本书</string>
     <string name="sh_scan_empty">没有找到可读取的 TXT、EPUB、DOCX 或 PDF 书籍&#xFF08;单本最大 200 MB&#xFF09;。</string>
-    <string name="sh_scan_count">找到 %1$d 本 · 已选 %2$d 本</string>
-    <string name="sh_scan_filter">按书名或文件夹筛选</string>
+    <string name="sh_scan_count">显示 %1$d / %2$d 本</string>
+    <string name="sh_scan_hidden">已选项中有 %1$d 本未显示</string>
+    <string name="sh_scan_filter">搜索文件名或文件夹</string>
+    <string name="sh_scan_clear_search">清空搜索</string>
+    <string name="sh_scan_no_matches">没有符合条件的书籍</string>
+    <string name="sh_scan_type">文件类型</string>
+    <string name="sh_scan_types">%1$d 种类型</string>
+    <string name="sh_scan_minimum">大小下限</string>
+    <string name="sh_scan_size_prompt">过滤小于以下大小的文件</string>
+    <string name="sh_scan_size_hint">文件大小</string>
+    <string name="sh_scan_size_invalid">请输入 0 到 200 MB 之间的大小&#xFF0C;最多 3 位小数。</string>
+    <string name="sh_scan_no_limit">不限</string>
+    <string name="sh_scan_filter_size">≥ %1$s %2$s</string>
+    <string name="sh_scan_import">导入&#xFF08;%1$d&#xFF09;</string>
+    <string name="sh_scan_filtering">正在筛选…</string>
+    <string name="sh_scan_all_visible">全选当前结果</string>
+    <string name="sh_scan_none_visible">取消全选当前结果</string>
+    <string name="sh_scan_unknown_date">日期未知</string>
+    <string name="sh_scan_kb">KB</string>
+    <string name="sh_scan_mb">MB</string>
+    <string name="sh_scan_bytes">%1$d 字节</string>
+    <string name="sh_scan_size_date">%1$s · %2$s</string>
+    <string-array name="scan_formats">
+        <item>TXT</item><item>EPUB</item><item>DOCX</item><item>PDF</item>
+    </string-array>
+    <string-array name="scan_order">
+        <item>文件名 · 升序</item><item>文件名 · 降序</item>
+        <item>大小 · 从大到小</item><item>大小 · 从小到大</item>
+        <item>修改日期 · 从新到旧</item><item>修改日期 · 从旧到新</item>
+    </string-array>
+    <string-array name="scan_order_short">
+        <item>名称 ↑</item><item>名称 ↓</item>
+        <item>大小 ↓</item><item>大小 ↑</item>
+        <item>日期 ↓</item><item>日期 ↑</item>
+    </string-array>
     <string name="sh_scan_all">全选</string>
     <string name="sh_scan_none">取消全选</string>
     <string name="sh_import_clipboard">从剪贴板导入</string>

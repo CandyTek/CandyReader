@@ -57,10 +57,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 
 /** Home screen: the bookshelf, with a search box that leads into the browser. */
-public class ShelfActivity extends Activity implements Events.Listener {
+public class ShelfActivity extends Activity implements Events.Listener, BookImport.Host {
     private final BrowserSlide browserExit = new BrowserSlide();
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_BACKUP = 13, REQ_RESTORE = 14;
-    private static final int REQ_QR = 15;
+    private static final int REQ_QR = 15, REQ_SCAN = 16;
     private boolean backupWithText;
     private static final long AUTO_CHECK_INTERVAL = 2 * 3600 * 1000L;
     private static final String[] ORDERS = {
@@ -319,7 +319,7 @@ public class ShelfActivity extends Activity implements Events.Listener {
             BookImport.start(this, Collections.singletonList(intent.getData()));
     }
 
-    void showImportProgress(String message) {
+    @Override public void showImportProgress(String message) {
         status.setText(message);
         status.setVisibility(message == null ? View.GONE : View.VISIBLE);
     }
@@ -668,7 +668,8 @@ public class ShelfActivity extends Activity implements Events.Listener {
         android.view.SubMenu imports = menu.addSubMenu(R.string.sh_import);
         menuIcon(imports.getItem(), R.drawable.ic_add);
         importItems(imports);
-        menuItem(menu, R.string.sh_scan_books, R.drawable.ic_search, () -> BookScan.start(this));
+        menuItem(menu, R.string.sh_scan_books, R.drawable.ic_search,
+                () -> startActivityForResult(new Intent(this, BookScanActivity.class), REQ_SCAN));
         menuItem(menu, R.string.rt_stats, R.drawable.ic_chart, this::showStats);
         menuItem(menu, R.string.sh_backup, R.drawable.ic_save, this::backupMenu);
         menuItem(menu, R.string.settings, R.drawable.ic_settings, () -> startActivity(new Intent(this, SettingsActivity.class)));
@@ -794,6 +795,10 @@ public class ShelfActivity extends Activity implements Events.Listener {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SCAN) {
+            if (resultCode == RESULT_OK) pickBooks();
+            return;
+        }
         if (resultCode != RESULT_OK || data == null) return;
         if (requestCode == REQ_QR) {
             String value = data.getStringExtra(ScanActivity.EXTRA_TEXT);

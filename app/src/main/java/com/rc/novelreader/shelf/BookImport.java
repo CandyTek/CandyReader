@@ -1,5 +1,6 @@
 package com.rc.novelreader.shelf;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Fragment;
 import android.app.FragmentManager;
@@ -18,8 +19,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Imports one file at a time and retains the queue and PDF choice across shelf rotations. */
+/** Imports one file at a time. Keep even large scan queues inside their host, out of Intent extras. */
 public final class BookImport extends Fragment {
+    interface Host {
+        void showImportProgress(String message);
+        default void importFinished() {}
+    }
+
     private static final String TAG = "bookImport";
     // Scans can select thousands of files. Leave room for other windows and fragments in saved state.
     private static final int MAX_SAVED_CHARS = 64000;
@@ -32,8 +38,8 @@ public final class BookImport extends Fragment {
     private boolean running, interrupted;
     private AlertDialog dialog;
 
-    static void start(ShelfActivity shelf, List<Uri> selected) {
-        FragmentManager manager = shelf.getFragmentManager();
+    static <T extends Activity & Host> void start(T activity, List<Uri> selected) {
+        FragmentManager manager = activity.getFragmentManager();
         manager.executePendingTransactions();
         BookImport task = (BookImport) manager.findFragmentByTag(TAG);
         if (task != null && task.index < task.files.size()) {
@@ -140,7 +146,7 @@ public final class BookImport extends Fragment {
         String text = files.size() > 1 ? getString(R.string.sh_import_progress, index + 1, files.size())
                 : getString(R.string.sh_importing);
         if (!name.isEmpty()) text += " · " + name;
-        ((ShelfActivity) getActivity()).showImportProgress(page == null ? text : text + "\n" + page);
+        ((Host) getActivity()).showImportProgress(page == null ? text : text + "\n" + page);
     }
 
     private void complete(long id, String message) {
@@ -155,31 +161,31 @@ public final class BookImport extends Fragment {
             progress(null);
             return;
         }
-        ShelfActivity shelf = (ShelfActivity) getActivity();
-        shelf.showImportProgress(null);
+        Activity activity = getActivity();
+        ((Host) activity).showImportProgress(null);
         if (index == files.size()) {
             String summary = getString(R.string.sh_import_summary, index - skipped - failures.size(), failures.size(), skipped);
             if (failures.isEmpty()) {
                 App.toast(summary);
                 finish();
             } else {
-                dialog = new AlertDialog.Builder(shelf).setTitle(summary).setMessage(TextUtils.join("\n\n", failures))
+                dialog = new AlertDialog.Builder(activity).setTitle(summary).setMessage(TextUtils.join("\n\n", failures))
                         .setPositiveButton(R.string.ok, (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
             }
         } else if (result == LocalBooks.CHOOSE_PDF_MODE && batchPdfMode != PdfMode.ASK) {
             load(batchPdfMode);
         } else if (result == LocalBooks.CHOOSE_PDF_MODE || (error != null && mode == PdfMode.TEXT)) {
-            choosePdfMode(shelf);
+            choosePdfMode(activity);
         } else if (files.size() == 1) {
-            finish();
-            if (error == null) ReaderActivity.start(shelf, result, -1);
+            if (error == null) ReaderActivity.start(activity, result, -1);
             else App.toast(getString(R.string.sh_import_failed, error));
+            finish();
         } else advance();
     }
 
-    private void choosePdfMode(ShelfActivity shelf) {
+    private void choosePdfMode(Activity activity) {
         boolean batch = files.size() > 1;
-        AlertDialog.Builder choice = new AlertDialog.Builder(shelf)
+        AlertDialog.Builder choice = new AlertDialog.Builder(activity)
                 .setTitle(error == null && batch ? R.string.sh_batch_pdf_mode : R.string.pdf_import_mode)
                 .setNegativeButton(batch ? R.string.sh_skip_file : R.string.cancel, (d, w) -> skip())
                 .setOnCancelListener(d -> skip());
@@ -217,5 +223,6 @@ public final class BookImport extends Fragment {
 
     private void finish() {
         getFragmentManager().beginTransaction().remove(this).commit();
+        ((Host) getActivity()).importFinished();
     }
 }

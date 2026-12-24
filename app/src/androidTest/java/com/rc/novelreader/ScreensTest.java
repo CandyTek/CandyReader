@@ -187,7 +187,7 @@ public class ScreensTest {
         try {
             android.widget.TextView count = shelf.findViewById(R.id.bookCount);
             assertEquals("", Ui.get(() -> count.getText().toString()));
-            assertFalse(Ui.get(() -> shelf.findViewById(R.id.btnImport).isShown()));
+            assertEquals(0, (int) Ui.get(() -> ((android.widget.GridView) shelf.findViewById(R.id.grid)).getCount()));
             assertTrue(Ui.get(() -> shelf.findViewById(R.id.emptyImport).isShown()));
             Ui.main(() -> shelf.findViewById(R.id.emptyImport).performClick());
             Ui.tapText(shelf.getString(R.string.sh_import_file));

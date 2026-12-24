@@ -783,14 +783,47 @@
     <string name="rt_ai_note">Off until a key is entered. Nothing is sent by itself: each summary, question or explanation you ask for sends the text involved (chapter text, your selection) to this service, at your cost. The key is stored on this device only and is not put in backups.</string>
     <string name="sh_import">Import books</string>
     <string name="sh_scan_books">Scan storage for books</string>
-    <string name="sh_scan_permission">To find TXT, EPUB, DOCX and PDF books on shared storage and SD cards, allow all files access in Settings. Scanning only reads file names and sizes. You choose which books to import. You can also pick individual files without this permission.</string>
+    <string name="sh_scan_permission">To find TXT, EPUB, DOCX and PDF books on shared storage and SD cards, allow all files access in Settings. Scanning reads only names, paths, sizes and modification dates. You choose which books to import. You can also pick individual files without this permission.</string>
     <string name="sh_scan_permission_legacy">Allow storage access to find TXT, EPUB, DOCX and PDF books. You choose which books to import. You can also pick individual files without this permission.</string>
     <string name="sh_scan_allow">Allow access</string>
     <string name="sh_scan_denied">Storage access is off. You can still import individual files.</string>
     <string name="sh_scan_progress">Scanning storage… %1$d books found</string>
     <string name="sh_scan_empty">No readable TXT, EPUB, DOCX or PDF files found (200 MB per book maximum).</string>
-    <string name="sh_scan_count">%1$d books found · %2$d selected</string>
-    <string name="sh_scan_filter">Filter by name or folder</string>
+    <string name="sh_scan_count">Showing %1$d of %2$d books</string>
+    <string name="sh_scan_hidden">%1$d selected but hidden</string>
+    <string name="sh_scan_filter">Search by file name or folder</string>
+    <string name="sh_scan_clear_search">Clear search</string>
+    <string name="sh_scan_no_matches">No books match these filters</string>
+    <string name="sh_scan_type">File type</string>
+    <string name="sh_scan_types">%1$d types</string>
+    <string name="sh_scan_minimum">Min size</string>
+    <string name="sh_scan_size_prompt">Hide files smaller than</string>
+    <string name="sh_scan_size_hint">File size</string>
+    <string name="sh_scan_size_invalid">Enter a size from 0 to 200 MB with up to 3 decimal places.</string>
+    <string name="sh_scan_no_limit">Any</string>
+    <string name="sh_scan_filter_size">≥ %1$s %2$s</string>
+    <string name="sh_scan_import">Import (%1$d)</string>
+    <string name="sh_scan_filtering">Filtering…</string>
+    <string name="sh_scan_all_visible">Select results</string>
+    <string name="sh_scan_none_visible">Deselect results</string>
+    <string name="sh_scan_unknown_date">Unknown date</string>
+    <string name="sh_scan_kb">KB</string>
+    <string name="sh_scan_mb">MB</string>
+    <string name="sh_scan_bytes">%1$d bytes</string>
+    <string name="sh_scan_size_date">%1$s · %2$s</string>
+    <string-array name="scan_formats">
+        <item>TXT</item><item>EPUB</item><item>DOCX</item><item>PDF</item>
+    </string-array>
+    <string-array name="scan_order">
+        <item>Name · A to Z</item><item>Name · Z to A</item>
+        <item>Size · Largest first</item><item>Size · Smallest first</item>
+        <item>Modified · Newest first</item><item>Modified · Oldest first</item>
+    </string-array>
+    <string-array name="scan_order_short">
+        <item>Name ↑</item><item>Name ↓</item>
+        <item>Size ↓</item><item>Size ↑</item>
+        <item>Date ↓</item><item>Date ↑</item>
+    </string-array>
     <string name="sh_scan_all">Select all</string>
     <string name="sh_scan_none">Deselect all</string>
     <string name="sh_import_clipboard">From clipboard</string>

@@ -9,7 +9,12 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+
+import com.rc.novelreader.util.BookFiles.Entry;
+import com.rc.novelreader.util.BookFiles.Format;
+import com.rc.novelreader.util.BookFiles.Order;
 
 import static org.junit.Assert.*;
 
@@ -42,6 +47,54 @@ public class BookFilesTest {
         assertEquals(epub, books.get(2).file);
         assertEquals(docx, books.get(3).file);
         assertEquals(1, books.get(0).size);
+        assertEquals(Format.TXT, books.get(0).format);
+        assertEquals(Format.PDF, books.get(1).format);
+        assertEquals(Format.EPUB, books.get(2).format);
+        assertEquals(Format.DOCX, books.get(3).format);
+        assertEquals(txt.lastModified(), books.get(0).modified);
+    }
+
+    @Test public void filterUsesMetadataAndCombinesNameFolderTypeAndInclusiveSize() {
+        Entry a = new Entry(new File("Reading/a.TxT"), 1023, 50, Format.TXT);
+        Entry b = new Entry(new File("Reading/B.epub"), 1024, 40, Format.EPUB);
+        Entry c = new Entry(new File("Reading/c.pdf"), 4096, 30, Format.PDF);
+        Entry d = new Entry(new File("Other/D.epub"), 2048, 20, Format.EPUB);
+        Entry e = new Entry(new File("Other/reading.EPUB"), 4096, 10, Format.EPUB);
+        List<Entry> all = Arrays.asList(a, b, c, d, e);
+        assertEquals(Arrays.asList(e, b), BookFiles.filter(all, "  rEaDinG ", EnumSet.of(Format.TXT, Format.EPUB),
+                1024, Order.SIZE_DESC));
+        assertEquals(Arrays.asList(a, b, c, d, e), all);
+        assertTrue(BookFiles.filter(all, "missing", Collections.emptySet(), 0, Order.DATE_ASC).isEmpty());
+    }
+
+    @Test public void ascendingDescendingAndStableTiesForEveryOrder() {
+        Entry a = new Entry(new File("x/A.txt"), 2048, 30, Format.TXT);
+        Entry b = new Entry(new File("x/B.txt"), 1024, 50, Format.TXT);
+        Entry c = new Entry(new File("y/B.txt"), 1024, 50, Format.TXT);
+        Entry d = new Entry(new File("y/C.txt"), 4096, 20, Format.TXT);
+        List<Entry> all = Arrays.asList(d, a, c, b);
+        assertEquals(Arrays.asList(a, b, c, d), ordered(all, Order.NAME_ASC));
+        assertEquals(Arrays.asList(d, c, b, a), ordered(all, Order.NAME_DESC));
+        assertEquals(Arrays.asList(d, a, b, c), ordered(all, Order.SIZE_DESC));
+        assertEquals(Arrays.asList(b, c, a, d), ordered(all, Order.SIZE_ASC));
+        assertEquals(Arrays.asList(b, c, a, d), ordered(all, Order.DATE_DESC));
+        assertEquals(Arrays.asList(d, a, b, c), ordered(all, Order.DATE_ASC));
+    }
+
+    private static List<Entry> ordered(List<Entry> all, Order order) {
+        return BookFiles.filter(all, "", Collections.emptySet(), 0, order);
+    }
+
+    @Test public void minimumSizeHandlesDecimalsBoundariesAndBadInput() {
+        assertEquals(0, BookFiles.minimumBytes("0", true));
+        assertEquals(1024, BookFiles.minimumBytes("1", false));
+        assertEquals(103, BookFiles.minimumBytes(".1", false));
+        assertEquals(1572864, BookFiles.minimumBytes("1.5", true));
+        assertEquals(1572864, BookFiles.minimumBytes("1,5", true));
+        assertEquals(BookFiles.MAX_BYTES, BookFiles.minimumBytes("200", true));
+        assertEquals(BookFiles.MAX_BYTES, BookFiles.minimumBytes("204800", false));
+        for (String value : Arrays.asList("", ".", "-1", "1.2.3", "NaN", "1e9", "200.001", "99999999999999"))
+            assertEquals(value, -1, BookFiles.minimumBytes(value, true));
     }
 
     @Test public void cancelDiscardsPartialResults() throws Exception {

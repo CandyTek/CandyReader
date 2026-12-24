@@ -103,6 +103,8 @@
 
         <activity android:name=".reader.PdfBookActivity" android:theme="@style/SettingsTheme" android:exported="false" />
         <activity android:name=".shelf.CacheJobsActivity" android:label="@string/cache_jobs" android:exported="false" android:theme="@style/SettingsTheme" />
+        <activity android:name=".shelf.BookScanActivity" android:label="@string/sh_scan_books"
+            android:exported="false" android:windowSoftInputMode="stateHidden|adjustResize" />
 
         <activity
             android:name=".reader.ReaderBookmarksActivity"

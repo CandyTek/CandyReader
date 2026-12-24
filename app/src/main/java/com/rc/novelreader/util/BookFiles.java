@@ -2,6 +2,8 @@ package com.rc.novelreader.util;
 
 import java.io.File;
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,14 +18,65 @@ public final class BookFiles {
 
     public static final long MAX_BYTES = 200L * 1024 * 1024;
 
+    public enum Format { TXT, EPUB, DOCX, PDF }
+    public enum Order { NAME_ASC, NAME_DESC, SIZE_DESC, SIZE_ASC, DATE_DESC, DATE_ASC }
+
     public static final class Entry {
         public final File file;
-        public final long size;
+        public final long size, modified;
+        public final Format format;
 
-        Entry(File file, long size) {
+        Entry(File file, long size, long modified, Format format) {
             this.file = file;
             this.size = size;
+            this.modified = modified;
+            this.format = format;
         }
+    }
+
+    /** A fractional threshold includes files exactly on the boundary. Invalid input returns -1. */
+    public static long minimumBytes(String input, boolean megabytes) {
+        String value = input.trim().replace(',', '.');
+        if (!value.matches("(?:[0-9]{1,6}(?:\\.[0-9]{0,3})?|\\.[0-9]{1,3})")) return -1;
+        BigDecimal amount = new BigDecimal(value).multiply(BigDecimal.valueOf(megabytes ? 1048576 : 1024));
+        long bytes = amount.setScale(0, RoundingMode.CEILING).longValue();
+        return bytes > MAX_BYTES ? -1 : bytes;
+    }
+
+    /** Filtering never reads storage again. The original list and Entry identities stay intact. */
+    public static List<Entry> filter(List<Entry> books, String query, Set<Format> formats, long minimum, Order order) {
+        String needle = query.trim().toLowerCase(Locale.ROOT);
+        List<Entry> result = new ArrayList<>();
+        for (Entry book : books) {
+            if (book.size < minimum || !formats.isEmpty() && !formats.contains(book.format)) continue;
+            if (needle.isEmpty() || book.file.getPath().toLowerCase(Locale.ROOT).contains(needle)) result.add(book);
+        }
+        Collections.sort(result, (a, b) -> {
+            int primary;
+            switch (order) {
+                case SIZE_ASC: primary = Long.compare(a.size, b.size); break;
+                case SIZE_DESC: primary = Long.compare(b.size, a.size); break;
+                case DATE_ASC: primary = Long.compare(a.modified, b.modified); break;
+                case DATE_DESC: primary = Long.compare(b.modified, a.modified); break;
+                case NAME_DESC: return byName(b, a);
+                default: return byName(a, b);
+            }
+            return primary == 0 ? byName(a, b) : primary;
+        });
+        return result;
+    }
+
+    private static int byName(Entry a, Entry b) {
+        int name = a.file.getName().compareToIgnoreCase(b.file.getName());
+        return name != 0 ? name : a.file.compareTo(b.file);
+    }
+
+    private static Format format(String name) {
+        if (name.endsWith(".txt")) return Format.TXT;
+        if (name.endsWith(".epub")) return Format.EPUB;
+        if (name.endsWith(".docx")) return Format.DOCX;
+        if (name.endsWith(".pdf")) return Format.PDF;
+        return null;
     }
 
     public interface Progress {
@@ -60,22 +113,19 @@ public final class BookFiles {
                         if (dir.getName().equalsIgnoreCase("Android")
                                 && (name.equals("data") || name.equals("obb"))) continue;
                         if (file.getCanonicalFile().equals(file)) dirs.add(file);
-                    } else if ((name.endsWith(".txt") || name.endsWith(".epub")
-                            || name.endsWith(".docx") || name.endsWith(".pdf"))
-                            && !name.startsWith(".trashed-") && !name.startsWith(".pending-")
-                            && file.isFile() && file.canRead() && file.getCanonicalFile().equals(file)) {
+                    } else {
+                        Format type = format(name);
+                        if (type == null || name.startsWith(".trashed-") || name.startsWith(".pending-")
+                                || !file.isFile() || !file.canRead() || !file.getCanonicalFile().equals(file)) continue;
                         long size = file.length();
-                        if (size > 0 && size <= MAX_BYTES) found.add(new Entry(file, size));
+                        if (size > 0 && size <= MAX_BYTES) found.add(new Entry(file, size, file.lastModified(), type));
                     }
                 } catch (IOException | SecurityException ignored) {
                     // Folders may disappear or become inaccessible while scanning removable media.
                 }
             }
         }
-        Collections.sort(found, (a, b) -> {
-            int byName = a.file.getName().compareToIgnoreCase(b.file.getName());
-            return byName != 0 ? byName : a.file.compareTo(b.file);
-        });
+        Collections.sort(found, BookFiles::byName);
         return found;
     }
 }

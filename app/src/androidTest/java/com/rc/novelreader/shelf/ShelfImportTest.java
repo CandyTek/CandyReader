@@ -211,6 +211,34 @@ public class ShelfImportTest {
         }
     }
 
+    @Test public void storageScanHasItsOwnScreenAndCanFallBackToTheSystemPicker() throws Exception {
+        IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+        filter.addCategory(Intent.CATEGORY_OPENABLE);
+        filter.addDataType("*/*");
+        Instrumentation.ActivityMonitor picker = SuiteRunner.I.addMonitor(filter,
+                new Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null), true);
+        Instrumentation.ActivityMonitor screen = SuiteRunner.I.addMonitor(BookScanActivity.class.getName(), null, false);
+        BookScanActivity scan = null;
+        try {
+            Ui.main(() -> shelf.findViewById(R.id.btnMenu).performClick());
+            tap(R.string.sh_scan_books);
+            scan = (BookScanActivity) screen.waitForActivityWithTimeout(5000);
+            assertNotNull(scan);
+            assertNotNull(scan.findViewById(R.id.search));
+            assertNotNull(scan.findViewById(R.id.scanSort));
+            assertNotNull(scan.findViewById(R.id.scanFormat));
+            assertNotNull(scan.findViewById(R.id.scanMinimum));
+            // Either the permission rationale or the toolbar has an explicit file-picker shortcut.
+            tap(R.string.sh_import_file);
+            assertTrue(Ui.waitFor(5000, () -> picker.getHits() == 1 && shelf.hasWindowFocus()));
+            assertTrue(Db.books(null, null).isEmpty());
+        } finally {
+            Ui.finish(scan);
+            SuiteRunner.I.removeMonitor(screen);
+            SuiteRunner.I.removeMonitor(picker);
+        }
+    }
+
     @Test public void fileSubmenuKeepsTheBatchPickerAndDeduplicatesSelection() throws Exception {
         File a = File.createTempFile("first", ".txt", App.I.getCacheDir());
         File b = File.createTempFile("second", ".txt", App.I.getCacheDir());
