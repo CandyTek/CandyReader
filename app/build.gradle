@@ -36,8 +36,8 @@ android {
         applicationId "com.rc.novelreader"
         minSdk 23
         targetSdk 34
-        versionCode providers.gradleProperty('readerVersionCode').getOrElse('2').toInteger()
-        versionName providers.gradleProperty('readerVersion').getOrElse('1.0.1')
+        versionCode providers.gradleProperty('readerVersionCode').getOrElse('3').toInteger()
+        versionName providers.gradleProperty('readerVersion').getOrElse('1.0.2')
         buildConfigField 'String', 'UPDATE_EDITION', '"' + edition + '"'
         manifestPlaceholders = [updateEdition: edition, updateAbi: arch]
         if (arch != 'universal') {

@@ -39,6 +39,9 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     private final String title, text;
     private final Map<Character, Bitmap> images;
     private final Navigation previous, next;
+    private final ArticleLinks links;
+    private final ArticleLinks.Listener linkListener;
+    private ArticleLinkSheet linkSheet;
     private final PageView page;
     private final ReaderDisplayPanel display;
     private final SeekBar seek;
@@ -49,7 +52,8 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     private float brightnessDelta;
 
     public ArticleReader(Activity activity, String title, String text, Map<Character, Bitmap> images,
-                         Navigation previous, Navigation next, int offset, Runnable refresh, Runnable save) {
+                         Navigation previous, Navigation next, ArticleLinks links, ArticleLinks.Listener linkListener,
+                         int offset, Runnable refresh, Runnable save) {
         super(activity, R.style.ReaderTheme);
         this.activity = activity;
         this.title = title;
@@ -57,10 +61,13 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
         this.images = images;
         this.previous = previous;
         this.next = next;
+        this.links = links;
+        this.linkListener = linkListener;
         ReaderPrefs.load();
         setContentView(R.layout.dialog_article_reader);
         page = findViewById(R.id.page);
         page.setHost(this);
+        page.setArticleLinks(links, this::followLink);
         display = findViewById(R.id.displayPanel);
         display.setup(this::changed, this::brightness);
         brightness();
@@ -68,6 +75,9 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
         findViewById(R.id.btnBack).setOnClickListener(v -> dismiss());
         findViewById(R.id.btnReload).setOnClickListener(v -> follow(refresh));
         findViewById(R.id.btnShelf).setOnClickListener(v -> save.run());
+        View linkButton = findViewById(R.id.btnArticleLinks);
+        linkButton.setVisibility(links.all.isEmpty() ? View.GONE : View.VISIBLE);
+        linkButton.setOnClickListener(v -> showLinks());
         findViewById(R.id.btnNight).setOnClickListener(v -> night());
         findViewById(R.id.btnDisplay).setOnClickListener(v -> {
             menu(false);
@@ -78,6 +88,10 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
         speaker = new Speaker(activity, this, false);
         speak = findViewById(R.id.btnSpeak);
         speak.setOnClickListener(v -> toggleSpeech());
+        if (text.isEmpty()) {
+            speak.setVisibility(View.GONE);
+            findViewById(R.id.btnShelf).setVisibility(View.GONE);
+        }
         boolean chapters = previous.chapter != null || next.chapter != null;
         boolean pages = previous.page != null || next.page != null;
         bindLink(R.id.btnPrev, chapters ? R.string.rt_act_prev_chapter : R.string.article_previous,
@@ -101,11 +115,17 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
             }
         });
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> updateSeek());
-        menu(false);
+        menu(text.isEmpty());
         page.open(0, Math.min(offset, text.length()));
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        if (text.isEmpty()) page.post(() -> { if (isShowing()) showLinks(); });
+    }
+
     public int currentOffset() { return page.currentOffset(); }
+    public boolean hasText(String value) { return text.equals(value); }
 
     public void setLoading(boolean busy) {
         loading = busy;
@@ -116,7 +136,7 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
         findViewById(R.id.articleLoading).setVisibility(busy ? View.VISIBLE : View.GONE);
         findViewById(R.id.btnReload).setVisibility(busy ? View.INVISIBLE : View.VISIBLE);
         findViewById(R.id.btnShelf).setEnabled(!busy);
-        for (int id : new int[]{R.id.btnPrev, R.id.btnNext, R.id.btnPrevPage, R.id.btnNextPage}) {
+        for (int id : new int[]{R.id.btnPrev, R.id.btnNext, R.id.btnPrevPage, R.id.btnNextPage, R.id.btnArticleLinks}) {
             View button = findViewById(id);
             button.setEnabled(!busy);
             button.setAlpha(busy ? .45f : 1);
@@ -134,6 +154,22 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
 
     private void follow(Runnable link) {
         if (link != null && !loading) link.run();
+    }
+
+    public void showLinks() {
+        if (loading || links.all.isEmpty() || !isShowing()) return;
+        if (linkSheet == null) linkSheet = new ArticleLinkSheet(activity, links, this::followLink);
+        linkSheet.dialog.show();
+    }
+
+    private void followLink(ArticleLinks.Link link) {
+        if (loading || !isShowing()) return;
+        if (link.jump < 0) linkListener.follow(link);
+        else {
+            pauseSpeech();
+            menu(false);
+            page.reveal(0, link.jump);
+        }
     }
 
     private void brightness() {
@@ -223,7 +259,7 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     @Override public void onPosition(int idx, int pg, int pages, int offset) { updateSeek(); }
     @Override public void onEdge(boolean end) {
         // Scrolling to the boundary must never request the adjacent web page by itself.
-        if ((end ? next : previous).primary() != null) menu(true);
+        if ((end ? next : previous).primary() != null || !links.all.isEmpty()) menu(true);
         else App.toast(activity.getString(end ? R.string.article_end : R.string.article_start));
     }
     @Override public void onAction(int action) {
@@ -249,6 +285,7 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     }
 
     private void toggleSpeech() {
+        if (text.isEmpty()) return;
         if (!speaker.active()) speaker.speak(0, title, text, page.currentOffset());
         else if (speaker.paused()) speaker.resume();
         else speaker.pause();
@@ -309,6 +346,7 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     }
     @Override public void onSelectionLongPress() { page.growSelection(); }
     @Override protected void onStop() {
+        if (linkSheet != null) linkSheet.dialog.dismiss();
         page.clearSelection();
         speaker.release();
         ReaderPrefs.save();

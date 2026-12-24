@@ -150,6 +150,11 @@
                 android:drawableTop="@drawable/ic_back"
                 android:text="@string/article_previous" />
             <TextView
+                android:id="@+id/btnArticleLinks"
+                style="@style/ReaderMenuButton"
+                android:drawableTop="@drawable/ic_contents"
+                android:text="@string/article_links" />
+            <TextView
                 android:id="@+id/btnNight"
                 style="@style/ReaderMenuButton"
                 android:drawableTop="@drawable/ic_night"

@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.util.Base64;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.browser.StrictSites;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -155,6 +156,7 @@ public final class Backup {
             File f = new File(stage, "prefs/" + (name.isEmpty() ? "default" : name) + ".json");
             if (f.exists()) apply(prefs(c, name), new String(readAll(f), StandardCharsets.UTF_8));
         }
+        StrictSites.migrate(App.prefs());
         for (String d : DIRS) moveTree(new File(stage, "files/" + d), new File(c.getFilesDir(), d));
         File books = new File(c.getFilesDir(), "books");
         // chapter ids come from the restored database: text of the old one would be shown under wrong chapters

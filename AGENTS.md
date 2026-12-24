@@ -135,8 +135,9 @@ sh tools/devtest.sh com.rc.novelreader.data.LibraryTest     # some classes, comm
   end of book, saved place, a huge paragraph), the browser on screen (sniffing, 14 + 20 tabs with at most six
   WebViews, incognito, pages that are not pages), every other activity empty and full (120 books, 1500
   history rows) and opened with nonsense extras.
-- `ArticleReaderTest` covers simultaneous page and chapter controls, in-place navigation, refresh and
-  failure recovery, display preferences and saving inline character images without another request.
+- `ArticleReaderTest` covers simultaneous page and chapter controls, underlined text taps, page anchors,
+  image-only menus, a searchable 3000-link directory, delegated and replaced controls, click blocking,
+  in-place navigation, refresh and failure recovery, display preferences and saving inline character images.
   `ShelfImportTest` covers the four entry points, the scanner's file-picker fallback, rotation,
   cancellation, repeated links and renames. Verify system storage permissions manually.
 
@@ -352,8 +353,10 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   `BrowserSlide` uses the system transition animation scale for both directions. At zero, skip both
   captures. Leave the window animations to Android to scale once.
   The window exit_right and shelf_reveal animations cover older devices and unavailable frames.
-- `StrictSites` checks the source host. Click and navigation share one blacklist by default. Each global
-  switch uses its own exception list when enabled. These are independent of novel-site ad filtering.
+- `StrictSites` checks the source host. Click and automatic navigation each use their own blocklist by
+  default and their own allowlist with the global switch on. Keep the two switches above the two
+  blocklists and two allowlists. All lists stay accessible. Copy the former shared list into both
+  blocklists once at startup and on backup restore. These are independent of novel-site ad filtering.
   Keep the same policy for redirects, popups, POSTs and link menus. Tool changes must not reload the page.
 - A `Tab` has no WebView until shown (`view()`); restored and background tabs hold only `pendingUrl`.
   At most `MAX_LIVE` (6) WebViews exist; older tabs `sleep()` and reload on return.
@@ -378,7 +381,10 @@ adblock/assets/          full build's EasyList, native engine resources and thir
 - `ReadingView` owns a temporary `ArticleReader` dialog. It shares `PageView`, `ReaderDisplayPanel`
   and `ReaderPrefs` with the reader. Do not create a book, a reading place or a chapter request here.
   `reading-page.js` discovers controls without activating them. `ReadingLinks` keeps separate page and
-  chapter targets in each direction. Only a user action navigates, clicks a control or reloads the tab.
+  chapter targets in each direction. `ArticleLinks` matches visible links to displayed text offsets.
+  Keep all discovered entries searchable, including those outside the article and ambiguous matches.
+  Never add the link list to speech or saved text. Only a user action navigates, clicks a control or
+  reloads the tab. Native link loads must enforce click and ad blocking, including on redirects.
   Keep the old reader visible during a refresh and preserve the text offset. WebView can report an HTTP
   error before the matching page start. Keep stale results out of new documents and in-place text changes.
   The separate save action imports just the displayed text and inline character images through
@@ -858,6 +864,11 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
 6. Report what was verified on the device, what only by unit test, and what was not exercised.
 
 ## 9. Known gaps
+
+- On the Android 7.0 emulator (API 24, WebView 52), both 1.0.1 and 1.0.2 log a `NoSuchMethodError`
+  for `ThreadLocal.withInitial` in jsoup during chapter detection. This affects chapter recognition
+  and saving inline character images. Reading view can still use the displayed DOM for text and links.
+  When changing Java API compatibility, rerun both cases in `ArticleReaderTest` on this API level.
 
 - The test layers of 2026-11-25 ran on the test device only (Android 13, portrait 1080x1920): 50 on-device
   tests and the 14 smoke scenarios. They found and fixed: the bookmarks screen dying on a tab number that

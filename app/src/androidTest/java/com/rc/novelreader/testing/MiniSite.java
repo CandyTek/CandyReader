@@ -299,6 +299,53 @@ public final class MiniSite implements Closeable {
                     + "if(startY-e.changedTouches[0].clientY>40 && root.scrollTop+innerHeight>=root.scrollHeight-2)"
                     + "history.replaceState(null,'','/pull/913.html');});</script></body>"));
         }
+        if (path.equals("/paper/links")) return html("<meta charset=utf-8><title>Loose leaves</title>"
+                + "<nav><a href='/paper/a'>Return to the quay</a></nav>"
+                + "<article>Read the <a href='/paper/b'><b>lighthouse</b> letter</a> or "
+                + "<a href='/paper/a'>the first log</a>.</article>"
+                + "<button onclick=\"document.title='Below deck';document.querySelector('article').textContent='Stairs'\">"
+                + "Open hatch</button><a href='/paper/a'><img alt='Port map' width=12 height=12></a>"
+                + "<span role='link' data-href='/paper/b'>Travel east</span>"
+                + "<select onchange=\"document.title=this.value;document.querySelector('article').textContent=this.value\">"
+                + "<option>Choose</option><option value='Sailing'>Volume forty</option></select>"
+                + "<a href='/paper/unwanted' hidden>Hidden</a><a style='display:none' href='/paper/unwanted'>Invisible</a>"
+                + "<button disabled>Disabled</button><a href='file:///private'>Local file</a>"
+                + "<form action='/paper/unwanted'><button>Submit</button></form>");
+        if (path.equals("/paper/icons")) return html("<title>Signs</title>"
+                + "<a href='/paper/a'><img alt='Opening letter' width=40 height=40></a>"
+                + "<a href='/paper/b' aria-label='Second sign'><img width=40 height=40></a>");
+        if (path.equals("/paper/expand")) return html("<title>Folded contents</title>"
+                + "<article>Read alongside this directory.</article>"
+                + "<button onclick=\"document.querySelector('nav').hidden=false\">Show volumes</button>"
+                + "<nav hidden><a href='/paper/unwanted'>Volume one</a><a href='"
+                + url("/paper/anchors#landing").replace("127.0.0.1", "localhost") + "'>Volume two</a></nav>");
+        if (path.equals("/paper/script-links")) return html("<title>Shipping lanes</title>"
+                + "<article>Choose a route.</article>"
+                + "<span data-target-url='a'>By land</span>"
+                + "<a href=\"javascript:window.open('b', '_blank')\">By sea</a>"
+                + "<button onclick=\"location.href='/paper/anchors#landing'; return false;\">By air</button>"
+                + "<button onclick=\"window.open('" + url("/portal/").replace("127.0.0.1", "localhost")
+                + "')\">External route</button>"
+                + "<select><option>Choose</option><option style='display:none' value='/paper/unwanted'>Hidden</option></select>");
+        if (path.equals("/paper/delegated")) return html("<title>Unusual controls</title>"
+                + "<article>A quiet beach.</article>"
+                + "<span style='cursor:pointer'>Take the ship</span>"
+                + "<button onclick=\"var dest='" + url("/portal/").replace("127.0.0.1", "localhost")
+                + "';location.assign(dest)\">Leave the site</button>"
+                + "<script>document.querySelector('span').addEventListener('click',function(){"
+                + "document.title='On board';document.querySelector('article').innerText='At sea.'});</script>");
+        if (path.equals("/paper/anchors")) {
+            StringBuilder body = new StringBuilder("<title>Anchored</title><article><a href='#landing'>Jump to landing</a>");
+            for (int i = 0; i < 60; i++) body.append("<p>").append(paragraph(i)).append("</p>");
+            return html(body.append("<h2 id='landing'>Landing on the moon</h2><p>The end</p></article>").toString());
+        }
+        if (path.equals("/paper/toc")) {
+            StringBuilder body = new StringBuilder("<title>Long directory</title><article>Choose a part here.</article>");
+            for (int i = 1; i <= 3000; i++)
+                body.append("<a href='/paper/").append(i == 2999 ? "b" : "unwanted")
+                        .append("'>Open entry ").append(i).append("</a><br>");
+            return html(body.toString());
+        }
         if (path.equals("/paper/split")) return html(head("Split letter", "utf-8")
                 + "<article>A chapter split into pages.</article>"
                 + "<a href='/paper/unwanted' hidden>上一页</a><a href='/paper/a'>上 一 頁 (1/3)</a>"

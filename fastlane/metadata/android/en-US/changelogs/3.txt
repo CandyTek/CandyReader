@@ -1,0 +1,3 @@
+Tap links in Reading view or search All links for chapters, page numbers, linked images and page controls. Page and chapter shortcuts are separate. Refresh keeps your place when possible.
+Manage cross-site taps and automatic redirects independently. Settings shows both blocklists and both allowlists. The shared list carries over.
+Import text, links, QR codes and local files from the bookshelf. Filter local books by name, type and size. Improved chapter management and text cleanup.

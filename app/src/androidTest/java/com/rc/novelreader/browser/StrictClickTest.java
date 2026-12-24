@@ -43,33 +43,38 @@ public class StrictClickTest {
     }
 
     @Test(timeout = 30000)
-    public void blacklistProtectsBothModesAndEachGlobalSwitchKeepsItsOwnExceptions() throws Exception {
-        App.prefs().edit().putString("tools_order", "strict_click_add,strict_navigation_add").commit();
+    public void independentBlocklistsSurviveGlobalSwitchesAndKeepTheSharedToolPosition() throws Exception {
+        App.prefs().edit().putString("tools_order", "strict_blacklist_add").commit();
         try {
             open("/strict-click/");
             Tab tab = Ui.get(browser::current);
             assertTrue(Ui.waitFor(10000, () -> "Clicks".equals(tab.title) && !tab.busy()));
             String source = site.url("/strict-click/"), other = source.replace("127.0.0.1", "localhost");
-            tool(R.string.strict_blacklist_add);
+            tool(R.string.strict_click_add);
             assertTrue(Tab.offSiteClick(source, other));
             assertFalse(Tab.offSiteClick(other, source));
-            assertTrue(StrictSites.NAVIGATION.enabled(source));
+            assertFalse(StrictSites.NAVIGATION.enabled(source));
             assertFalse(StrictSites.NAVIGATION.enabled(other));
             tapLink(tab, .1f);
             assertTrue(Ui.waitFor(3000, () -> tab.blocked > 0));
+            tool(R.string.strict_navigation_add);
+            tool(R.string.strict_click_remove);
+            assertTrue(StrictSites.NAVIGATION.enabled(source));
+            assertFalse(Tab.offSiteClick(source, other));
             int before = Ui.get(() -> tab.blocked);
             Ui.main(() -> tab.web.evaluateJavascript("document.forms[0].submit()", null));
-            assertTrue(Ui.waitFor(3000, () -> tab.blocked > before));
+            assertTrue(Ui.waitFor(3000, () -> tab.blocked > before && !tab.busy() && source.equals(tab.address())));
             assertEquals(0, site.hits("/portal/"));
+            tool(R.string.strict_click_add);
             App.prefs().edit().putBoolean("strict_click", true).commit();
             tool(R.string.strict_click_except);
             assertFalse(Tab.offSiteClick(source, other));
             assertTrue(Tab.offSiteClick(other, source));
             assertTrue(StrictSites.NAVIGATION.enabled(source));
             assertFalse(StrictSites.NAVIGATION.enabled(other));
-            tool(R.string.strict_blacklist_remove);
+            tool(R.string.strict_navigation_remove);
             assertFalse(StrictSites.NAVIGATION.enabled(source));
-            tool(R.string.strict_blacklist_add);
+            tool(R.string.strict_navigation_add);
             assertFalse(Tab.offSiteClick(source, other));
             App.prefs().edit().putBoolean("strict_navigation", true).commit();
             tool(R.string.strict_navigation_except);
@@ -78,31 +83,37 @@ public class StrictClickTest {
             App.prefs().edit().putBoolean("strict_click", false).putBoolean("strict_navigation", false).commit();
             assertTrue(Tab.offSiteClick(source, other));
             assertTrue(StrictSites.NAVIGATION.enabled(source));
-            tool(R.string.strict_blacklist_remove);
+            tool(R.string.strict_click_remove);
             assertFalse(Tab.offSiteClick(source, other));
+            assertTrue(StrictSites.NAVIGATION.enabled(source));
+            tool(R.string.strict_navigation_remove);
             assertFalse(StrictSites.NAVIGATION.enabled(source));
             assertEquals(1, site.hits("/strict-click/"));
         } finally {
             App.prefs().edit().remove("tools_order").remove("strict_click").remove("strict_navigation")
-                    .remove("strict_blacklist")
+                    .remove("strict_click_sites").remove("strict_navigation_sites")
                     .remove("strict_click_exceptions").remove("strict_navigation_exceptions").commit();
         }
     }
 
-    @Test public void oldStrictListsMergeOnceAndDoNotReappearAfterRemoval() {
+    @Test public void sharedEntriesProtectBothModesOnceAndOlderSeparateEntriesStaySeparate() {
         android.content.SharedPreferences prefs = App.prefs();
         try {
-            prefs.edit().putStringSet("strict_click_sites", java.util.Collections.singleton("one.example"))
+            prefs.edit().putStringSet("strict_blacklist", java.util.Collections.singleton("both.example"))
+                    .putStringSet("strict_click_sites", java.util.Collections.singleton("one.example"))
                     .putStringSet("strict_navigation_sites", java.util.Collections.singleton("two.example")).commit();
             StrictSites.migrate(prefs);
+            assertFalse(prefs.contains("strict_blacklist"));
             for (StrictSites mode : StrictSites.values()) {
-                assertTrue(mode.enabled("https://one.example/book"));
-                assertTrue(mode.enabled("https://two.example/book"));
+                assertEquals(mode == StrictSites.CLICK, mode.enabled("https://one.example/book"));
+                assertEquals(mode == StrictSites.NAVIGATION, mode.enabled("https://two.example/book"));
+                assertTrue(mode.enabled("https://both.example/book"));
                 assertFalse(mode.enabled("https://other.example/book"));
             }
-            StrictSites.BLACKLIST.save(java.util.Collections.emptySet());
+            StrictSites.CLICK.blacklist.save(java.util.Collections.emptySet());
             StrictSites.migrate(prefs);
-            assertTrue(StrictSites.BLACKLIST.hosts().isEmpty());
+            assertTrue(StrictSites.CLICK.blacklist.hosts().isEmpty());
+            assertTrue(StrictSites.NAVIGATION.enabled("https://both.example/book"));
         } finally {
             prefs.edit().remove("strict_click_sites").remove("strict_navigation_sites").remove("strict_blacklist").commit();
         }
@@ -121,6 +132,17 @@ public class StrictClickTest {
             SettingsActivity.Prefs prefs = Ui.openSettingsPage(settings, "ad_settings");
             for (String key : new String[]{"adblock", "ad_list", "ad_custom", "block_popups", "marked_ad_pages"})
                 assertTrue(key, Ui.get(() -> prefs.findPreference(key) != null));
+            Ui.main(() -> {
+                android.preference.PreferenceScreen screen = prefs.getPreferenceScreen();
+                String[] keys = {"strict_click", "strict_navigation", "strict_click_sites", "strict_navigation_sites",
+                        "strict_click_exceptions", "strict_navigation_exceptions"};
+                int start = screen.findPreference(keys[0]).getOrder();
+                for (int i = 0; i < keys.length; i++) {
+                    android.preference.Preference pref = screen.getPreference(start + i);
+                    assertEquals(keys[i], pref.getKey());
+                    assertTrue(pref.isEnabled());
+                }
+            });
             for (StrictSites mode : StrictSites.values()) {
                 Runnable toggle = () -> {
                     android.preference.PreferenceScreen screen = prefs.getPreferenceScreen();
@@ -137,7 +159,7 @@ public class StrictClickTest {
                 ui.waitForIdle(400, 5000);
                 AccessibilityNodeInfo dialog = ui.getRootInActiveWindow();
                 assertFalse(dialog.findAccessibilityNodeInfosByText(settings.getString(exception)).isEmpty());
-                assertFalse(dialog.findAccessibilityNodeInfosByText(settings.getString(R.string.strict_blacklist_add)).isEmpty());
+                assertFalse(dialog.findAccessibilityNodeInfosByText(settings.getString(mode.blacklist.add)).isEmpty());
                 Ui.tapText(settings.getString(R.string.cancel));
                 assertTrue(Ui.waitFor(3000, settings::hasWindowFocus));
                 assertFalse(mode.allSites());
@@ -163,15 +185,23 @@ public class StrictClickTest {
                     () -> "interactive".equals(tab.title) && !tab.busy()));
             assertEquals(0, site.hits("/b/2.html"));
             ArrayBlockingQueue<String> ready = new ArrayBlockingQueue<>(1);
-            Ui.main(() -> tab.web.evaluateJavascript("addEventListener('touchstart',function(){"
-                    + "document.title='Touched';location.assign('/b/3.html')},{once:true});true", ready::offer));
+            // Early WebViews ignore the once option, so the swipe handler would also steal the later tap.
+            Ui.main(() -> tab.web.evaluateJavascript("addEventListener('touchstart',function touched(){"
+                    + "removeEventListener('touchstart',touched);"
+                    + "document.title='Touched';location.assign('/b/3.html')});true", ready::offer));
             assertEquals("true", ready.poll(5, TimeUnit.SECONDS));
+            // The compositor may still route touches to the old frame without its new listener.
+            Ui.main(() -> tab.web.postVisualStateCallback(1, new android.webkit.WebView.VisualStateCallback() {
+                @Override public void onComplete(long id) { ready.offer("painted"); }
+            }));
+            assertEquals("painted", ready.poll(5, TimeUnit.SECONDS));
             Ui.main(() -> {
                 long down = SystemClock.uptimeMillis();
                 float x = tab.web.getWidth() / 2f, y = tab.web.getHeight() * .8f;
                 for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
                     MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x,
                             action == MotionEvent.ACTION_DOWN ? y : y / 2, 0);
+                    e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
                     tab.web.dispatchTouchEvent(e);
                     e.recycle();
                 }
@@ -179,7 +209,8 @@ public class StrictClickTest {
             assertTrue(Ui.waitFor(4000, () -> "Touched".equals(tab.title)));
             int before = Ui.get(() -> tab.blocked);
             Ui.main(() -> tab.web.evaluateJavascript("document.forms[0].submit()", null));
-            assertTrue("automatic POST blocked", Ui.waitFor(5000, () -> tab.blocked > before));
+            assertTrue("automatic POST blocked", Ui.waitFor(5000, () -> tab.blocked > before && !tab.busy()
+                    && site.url("/strict-navigation/").equals(tab.address())));
             assertEquals(0, site.hits("/portal/"));
             assertEquals(0, site.hits("/b/3.html"));
             assertEquals(site.url("/strict-navigation/"), Ui.get(tab::address));

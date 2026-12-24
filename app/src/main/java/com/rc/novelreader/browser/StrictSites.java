@@ -11,16 +11,19 @@ import java.util.HashSet;
 import java.util.Set;
 
 public enum StrictSites {
-    CLICK("strict_click", R.string.strict_click_exceptions),
-    NAVIGATION("strict_navigation", R.string.strict_navigation_exceptions);
+    CLICK("strict_click", R.string.strict_click_sites, R.string.strict_click_add, R.string.strict_click_remove,
+            R.string.strict_click_exceptions, R.string.strict_click_except, R.string.strict_click_restore),
+    NAVIGATION("strict_navigation", R.string.strict_navigation_sites, R.string.strict_navigation_add,
+            R.string.strict_navigation_remove, R.string.strict_navigation_exceptions,
+            R.string.strict_navigation_except, R.string.strict_navigation_restore);
 
-    public static final SiteList BLACKLIST = new SiteList("strict_blacklist", R.string.strict_blacklist);
     public final String key;
-    public final SiteList exceptions;
+    public final SiteList blacklist, exceptions;
 
-    StrictSites(String key, int exceptionsTitle) {
+    StrictSites(String key, int title, int add, int remove, int exceptionsTitle, int except, int restore) {
         this.key = key;
-        exceptions = new SiteList(key + "_exceptions", exceptionsTitle);
+        blacklist = new SiteList(key + "_sites", title, add, remove, R.string.strict_blacklist_summary);
+        exceptions = new SiteList(key + "_exceptions", exceptionsTitle, except, restore, R.string.strict_list_summary);
     }
 
     public boolean allSites() {
@@ -29,11 +32,14 @@ public enum StrictSites {
 
     public static final class SiteList {
         public final String key;
-        public final int title;
+        public final int title, add, remove, summary;
 
-        private SiteList(String key, int title) {
+        private SiteList(String key, int title, int add, int remove, int summary) {
             this.key = key;
             this.title = title;
+            this.add = add;
+            this.remove = remove;
+            this.summary = summary;
         }
 
         public Set<String> hosts() {
@@ -45,22 +51,24 @@ public enum StrictSites {
         }
     }
 
-    /** Merge the old source lists once, including after restoring an earlier backup. */
+    /** Shared entries used to protect both modes. Older separate lists already have the right keys. */
     public static void migrate(SharedPreferences prefs) {
-        if (!prefs.contains("strict_click_sites") && !prefs.contains("strict_navigation_sites")) return;
-        Set<String> sites = new HashSet<>(prefs.getStringSet(BLACKLIST.key, Collections.emptySet()));
-        SharedPreferences.Editor edit = prefs.edit();
+        String shared = "strict_blacklist";
+        if (!prefs.contains(shared)) return;
+        Set<String> sites = prefs.getStringSet(shared, Collections.emptySet());
+        SharedPreferences.Editor edit = prefs.edit().remove(shared);
         for (StrictSites mode : values()) {
-            String old = mode.key + "_sites";
-            sites.addAll(prefs.getStringSet(old, Collections.emptySet()));
-            edit.remove(old);
+            String key = mode.blacklist.key;
+            Set<String> merged = new HashSet<>(prefs.getStringSet(key, Collections.emptySet()));
+            merged.addAll(sites);
+            edit.putStringSet(key, merged);
         }
-        edit.putStringSet(BLACKLIST.key, sites).apply();
+        edit.apply();
     }
 
     boolean enabled(String source) {
         boolean all = allSites();
-        Set<String> sites = (all ? exceptions : BLACKLIST).hosts();
+        Set<String> sites = (all ? exceptions : blacklist).hosts();
         return sites.isEmpty() ? all : all != sites.contains(Urls.host(source));
     }
 }

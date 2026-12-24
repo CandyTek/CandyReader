@@ -10,6 +10,7 @@ import static org.junit.Assert.fail;
 import android.net.Uri;
 
 import com.rc.novelreader.App;
+import com.rc.novelreader.browser.StrictSites;
 
 import org.junit.After;
 import org.junit.Test;
@@ -90,6 +91,22 @@ public class BackupTest {
         } finally {
             PrivateFolder.lock();
             Db.get().execSQL("UPDATE shelf_folders SET verifier=NULL WHERE id=" + PrivateFolder.ID);
+        }
+    }
+
+    @Test(timeout = 120000)
+    public void restoredSharedBlocklistWorksBeforeRestart() throws Exception {
+        try {
+            App.prefs().edit().putStringSet("strict_blacklist", java.util.Collections.singleton("shared.example")).commit();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            Backup.write(App.I, out, false);
+            App.prefs().edit().remove("strict_blacklist").commit();
+            Backup.restore(App.I, new ByteArrayInputStream(out.toByteArray()));
+            assertFalse(App.prefs().contains("strict_blacklist"));
+            for (StrictSites mode : StrictSites.values()) assertTrue(mode.blacklist.hosts().contains("shared.example"));
+        } finally {
+            App.prefs().edit().remove("strict_blacklist").remove("strict_click_sites")
+                    .remove("strict_navigation_sites").commit();
         }
     }
 

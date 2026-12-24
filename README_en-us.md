@@ -33,7 +33,7 @@ builds it as `:updater` so edits take effect on the next Candy Reader build. Ope
 `github-rc-updater-android/` separately to run the sample. Push library changes first, then commit the
 updated submodule pointer in Candy Reader.
 
-**Publishing** uses the [Candy Reader release checklist](docs/UPDATING.md). Run `tools/build-update-apks.ps1 -Version 1.0.1 -VersionCode 2` to build Lite, ARM64 advanced ad blocking and ARM64 Full. Sign the three APKs with the same existing release key before generating the optional backup index and attaching them to one GitHub release.
+**Publishing** uses the [Candy Reader release checklist](docs/UPDATING.md). Run `tools/build-update-apks.ps1 -Version 1.0.2 -VersionCode 3` to build Lite, ARM64 advanced ad blocking and ARM64 Full. Sign the three APKs with the same existing release key before generating the optional backup index and attaching them to one GitHub release.
 
 **Browser ad blocking** defaults to Lite (`adblock=false` in `gradle.properties`). It includes a Java filter,
 a small offline host list and element hiding. Run `gradlew.bat -Padblock=true :app:assembleDebug` or
@@ -62,11 +62,12 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   nearest card when the finger lifts and only then is that tab switched to. While swiping from the tab button,
   each preview snaps to the center and stays there through small finger movements. Hold near either edge to keep moving. The previews are drawn from what
   is on screen and kept per tab, so they cost no request.
-- **Redirect blocklist** - choose Tools → Add to redirect blocklist to stop the current host from
-  redirecting you automatically or taking you to another site when you tap. To open an external
-  link once, long-press or right-click it and open it from the menu. The two former lists merge on upgrade.
-  Under Settings → Ad blocking, each option applies only to listed sites by default. If you enable
-  an option on all sites, it uses its own exceptions. Use Tools to turn it off or back on for the current site.
+- **Redirect controls** - the Tools menu has separate buttons for blocking cross-site taps and automatic
+  redirects on the current host. Under Settings → Ad blocking, the two all-sites switches appear above
+  two blocklists and two allowlists. Both switches default to off. Turn one on to use its allowlist
+  instead of its blocklist. Its Tools button then edits that allowlist. All four lists remain available
+  in Settings. Sites on the former shared blocklist are copied to both blocklists on upgrade.
+  To open an external link once, long-press or right-click it on the original page and use the link menu.
 - **Tabs after a restart** - the browser starts with one home tab by default. Turn on **Restore tabs on startup**
   to return to the last page and load the other tabs when selected. The local cache option opens cached pages
   immediately and shows a screenshot with a Refresh button if the page is missing. The screenshot option alone
@@ -134,10 +135,13 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   part of it directly on the page with WebView’s selection handles), desktop site, night mode
   (colour inversion), image controls (show, hide on mobile data, hide), text zoom, reading view, view source, print or save as PDF, save
   offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
-- **Reading view** opens a temporary reader for the displayed document. Tap the center to show the controls.
-  If the site offers both chapter and page navigation, the menu shows both sets. It also supports buttons
-  that replace the text in place. Refresh reloads the current tab and keeps the reading position where
-  possible. A failed refresh leaves the previous text available. Nothing is prefetched or added to the shelf.
+- **Reading view** opens a temporary reader for the displayed document. Tap an underlined link in the
+  text, or tap the center and choose **All links** to search by chapter, label or URL. The list includes
+  navigation outside the article, image links, scripted controls and chapter selectors. Long-press a
+  web link in the list to copy its URL. Anchors can jump within the text. Page and chapter shortcuts
+  remain separate. Discovery requires JavaScript and does not activate controls or submit forms.
+  Refresh keeps the reading position where possible. A failed refresh leaves the previous text
+  available. Nothing is prefetched or added to the shelf.
 - **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
   resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
 - **Settings** opens a category index. Each category has its own page. Browser options include the
@@ -588,6 +592,10 @@ by the browser. Automatic retry is enabled by default while reading. Search sugg
 default too.
 
 ## Not included
+
+On Android 7.0, tests of both v1.0.1 and v1.0.2 found that automatic chapter detection failed.
+This also affected saving inline character images. **Tools → Reading view** still opens the
+displayed web text and its links.
 
 App updates require compatible packages from the same project with the same application ID and signing certificate. GitHub hosts both the backup index and APKs. An outage of its download service can affect both. Silent installation and downgrades are unsupported.
 

@@ -354,4 +354,19 @@ final class ChapterLayout {
             if (x2 > x1) c.drawRect(x1, l.top, x2, l.bottom, p);
         }
     }
+
+    /** Use the same positions as selection, including stretched CJK lines and paragraph indents. */
+    void underline(Canvas c, int from, int to, ArticleLinks links, Paint paint, float density) {
+        for (int i = from; i < to; i++) {
+            Line line = lines.get(i);
+            if (line.paraStart < 0 || line.end <= line.offset) continue;
+            float y = line.layoutTop + line.layout.getLineBaseline(line.line) + 2 * density;
+            for (int k = links.firstEndingAfter(line.offset); k < links.inline.size(); k++) {
+                ArticleLinks.Link link = links.inline.get(k);
+                if (link.start >= line.end) break;
+                float a = xOf(i, link.start), b = xOf(i, link.end);
+                c.drawRect(Math.min(a, b), y, Math.max(a, b), y + Math.max(1f, density), paint);
+            }
+        }
+    }
 }

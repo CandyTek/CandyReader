@@ -24,6 +24,8 @@ import android.view.ViewConfiguration;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.OverScroller;
 
+import com.rc.novelreader.R;
+
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Collections;
@@ -116,6 +118,8 @@ public class PageView extends View {
     }
 
     private Host host;
+    private ArticleLinks links;
+    private ArticleLinks.Listener linkListener;
     private Slot prev, cur, next;
     private int page;
     // Keep the character we opened or reflowed to until reading moves. Each new page or line
@@ -240,6 +244,12 @@ public class PageView extends View {
 
     public void setHost(Host h) {
         host = h;
+    }
+
+    void setArticleLinks(ArticleLinks links, ArticleLinks.Listener listener) {
+        if (links.inline.isEmpty()) return;
+        this.links = links;
+        linkListener = listener;
     }
 
     /** @param waited format with one %d (seconds), shown once a load takes long */
@@ -1061,6 +1071,10 @@ public class PageView extends View {
 
     /** Selection and read-aloud highlights behind lines [from, to); the canvas is at the column origin. */
     private void drawMarks(Canvas c, Slot s, int from, int to) {
+        if (links != null) {
+            notePaint.setColor(getContext().getColor(theme.dark() ? R.color.reader_accent : R.color.brand));
+            s.layout.underline(c, from, to, links, notePaint, density);
+        }
         int[] notes = host == null ? null : host.notes(s.idx);
         for (int i = 0; notes != null && i + 2 < notes.length; i += 3) {
             notePaint.setColor((notes[i + 2] & 0x00FFFFFF) | 0x66000000);
@@ -1615,6 +1629,14 @@ public class PageView extends View {
     /** The screen is a 3x3 grid; what each cell does is the reader's setting. A highlight under the finger wins. */
     private void tap(float x, float y) {
         if (cur == null) return;
+        if (links != null) {
+            int offset = locate(x, y, true);
+            int at = links.firstEndingAfter(offset);
+            if (at < links.inline.size() && links.inline.get(at).start <= offset) {
+                linkListener.follow(links.inline.get(at));
+                return;
+            }
+        }
         int note = noteAt(x, y);
         if (note >= 0) {
             host.onNoteTap(cur.idx, note);
@@ -2024,6 +2046,13 @@ public class PageView extends View {
         if (exact) {
             ChapterLayout.Line l = cur.layout.lines.get(i);
             if (ly < l.top || ly > l.bottom || lx < 0 || lx > l.layout.getLineRight(l.line) + paint.getTextSize()) return -1;
+            if (links != null) {
+                // Selection uses the nearest caret. For links the whole glyph belongs to its own target,
+                // and the indentation and whitespace after a short line must still turn pages.
+                if (l.paraStart < 0 || lx < cur.layout.xOf(i, l.offset) || lx >= cur.layout.xOf(i, l.end)) return -1;
+                int offset = cur.layout.offsetAt(i, lx);
+                return offset > l.offset && lx < cur.layout.xOf(i, offset) ? offset - 1 : offset;
+            }
         }
         return boundary ? cur.layout.boundaryAt(i, lx) : cur.layout.offsetAt(i, lx);
     }

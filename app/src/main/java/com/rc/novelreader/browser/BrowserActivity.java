@@ -2129,13 +2129,8 @@ public class BrowserActivity extends Activity {
         items.add(new Item(R.drawable.ic_shield, marked ? R.string.unmark_ad_page : R.string.mark_ad_page,
                 marked, page, () -> AdPageDialog.show(this, pageUrl), R.string.mark_ad_page));
         String site = page ? Urls.host(pageUrl) : "";
-        boolean allClicks = StrictSites.CLICK.allSites(), allNavigation = StrictSites.NAVIGATION.allSites();
-        if (!allClicks || !allNavigation) items.add(strictTool(StrictSites.BLACKLIST, site, R.drawable.ic_strict_click,
-                R.string.strict_blacklist_add, R.string.strict_blacklist_remove));
-        if (allClicks) items.add(strictTool(StrictSites.CLICK.exceptions, site, R.drawable.ic_strict_click,
-                R.string.strict_click_except, R.string.strict_click_restore));
-        if (allNavigation) items.add(strictTool(StrictSites.NAVIGATION.exceptions, site, R.drawable.ic_strict_navigation,
-                R.string.strict_navigation_except, R.string.strict_navigation_restore));
+        items.add(strictTool(StrictSites.CLICK, site, R.drawable.ic_strict_click));
+        items.add(strictTool(StrictSites.NAVIGATION, site, R.drawable.ic_strict_navigation));
         items.add(new Item(R.drawable.ic_info, R.string.page_info, false, any, this::showPageInfo));
         Tab target = cur;
         int document = target.pageSeq;
@@ -2184,16 +2179,17 @@ public class BrowserActivity extends Activity {
         new ToolsPanel(this, items, this::refreshUi).show();
     }
 
-    private Item strictTool(StrictSites.SiteList list, String host, int icon, int add, int remove) {
+    private Item strictTool(StrictSites mode, String host, int icon) {
+        StrictSites.SiteList list = mode.allSites() ? mode.exceptions : mode.blacklist;
         boolean listed = list.hosts().contains(host);
-        return new Item(icon, listed ? remove : add, listed, !host.isEmpty(), () -> {
+        return new Item(icon, listed ? list.remove : list.add, listed, !host.isEmpty(), () -> {
             Set<String> sites = new HashSet<>(list.hosts());
             if (listed) sites.remove(host);
             else sites.add(host);
             list.save(sites);
             App.toast(getString(listed ? R.string.strict_site_removed : R.string.strict_site_added,
                     host, getString(list.title)));
-        }, add);
+        }, mode.blacklist.add);
     }
 
     private void showTabs() {

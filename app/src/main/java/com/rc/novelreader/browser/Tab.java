@@ -132,6 +132,7 @@ final class Tab {
 
     volatile String pageHost = "";
     volatile int blocked;
+    private int blockedBeforeLoad;
     private boolean documentVisible;
     // Set only for a page click, so HTTP redirects keep its site even in a newly opened tab.
     private volatile String clickSite;
@@ -597,27 +598,63 @@ final class Tab {
         });
     }
 
-    private String readingDestination;
+    private String readingDestination, rejectedReadingLink;
+    // evaluateJavascript clicks have no WebView gesture flag. Still enforce the source click policy.
+    private volatile String readingClickSite;
     // WebView can report a main-frame HTTP error before onPageStarted for that same request.
     private boolean readingError;
     // A scheduled sniff of the old document must not satisfy a pending button click.
     private int readingSource = -1;
 
-    void loadReadingPage(String next) {
+    /** Native reader taps bypass shouldOverrideUrlLoading. Check the source before leaving it. */
+    boolean allowReadingLink(String from, String next) {
+        if (!AdBlocker.http(next)) return false;
+        if (!offSiteClick(from, next) && !AdBlocker.shouldBlockNavigation(next, from, true, false)) return true;
+        blockedRedirect(next);
+        return false;
+    }
+
+    void loadReadingPage(String from, String next) {
         readingSource = pageSeq;
         load(next);
+        clickSite = from;
         readingDestination = next;
     }
 
-    void awaitReadingClick() {
+    void awaitReadingClick(boolean scripted) {
+        rejectedReadingLink = null;
         readingSource = pageSeq;
         readingDestination = address();
+        readingClickSite = scripted ? readingDestination : null;
         readingError = false;
     }
 
     void cancelReadingClick() {
         readingDestination = null;
+        rejectedReadingLink = null;
+        readingClickSite = null;
         readingError = false;
+    }
+
+    private void restoreCommittedPage() {
+        if (web != null && committedPage != null && (loading || starting)) {
+            if (loading && !documentVisible) blocked += blockedBeforeLoad;
+            url = pageAddress(committedPage);
+            pageHost = Urls.host(url);
+            title = web.getTitle() == null ? "" : web.getTitle();
+            navUrl = clickSite = null;
+            loading = starting = false;
+            documentVisible = true;
+        }
+    }
+
+    private void readingBlocked(String target) {
+        if (readingDestination == null) return;
+        // Chromium can start a load, report a blocked redirect and leave the old document on screen
+        // without ever finishing the requested page. The reader must not wait for the 30 s timeout.
+        restoreCommittedPage();
+        a.reading.blocked(this);
+        rejectedReadingLink = target;
     }
 
     void readChangedText() {
@@ -710,6 +747,7 @@ final class Tab {
 
     private boolean blockClick(String from, String target) {
         if (!offSiteClick(from, target)) return false;
+        readingBlocked(target);
         blocked++;
         a.onTabChanged(this);
         return true;
@@ -724,10 +762,11 @@ final class Tab {
             boolean linkHit = hit != null && (hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE
                     || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE);
             if (linkHit && clickSite == null) clickSite = from;
-            if (blockClick(clickSite, u)) return true;
+            if (blockClick(readingClickSite != null ? readingClickSite : clickSite, u)) return true;
             if (strictNavigation() && (!(linkHit && u.equals(hit.getExtra()))
                     || !((LinkWebView) view).consumeLinkTap(u, true))) return true;
             if (from != null && AdBlocker.shouldBlockNavigation(u, from, true, false)) {
+                readingBlocked(u);
                 blocked++;
                 a.onTabChanged(Tab.this);
                 return true;
@@ -750,13 +789,13 @@ final class Tab {
                     if (blockClick(clickSite, u) || (strictNavigation() && clickSite == null)) return true;
                 } else {
                     String from = view.getUrl();
-                    if (gesture && blockClick(from, u)) return true;
+                    if ((gesture || readingClickSite != null) && blockClick(from, u)) return true;
                     if (strictNavigation()) {
                         if (!((LinkWebView) view).consumeLinkTap(u, gesture)) return true;
                         if (!gesture && blockClick(from, u)) return true;
                         gesture = true;
                     }
-                    clickSite = gesture ? from : null;
+                    clickSite = gesture ? from : readingClickSite;
                 }
             }
             if (!u.startsWith("http://") && !u.startsWith("https://")) {
@@ -786,6 +825,7 @@ final class Tab {
                 return true;
             }
             if (cur != null && AdBlocker.shouldBlockNavigation(u, cur, gesture, redirect)) {
+                readingBlocked(u);
                 blockedRedirect(u);
                 return true;
             }
@@ -821,6 +861,18 @@ final class Tab {
         @Override
         public void onPageStarted(WebView view, String u, Bitmap favicon) {
             if (view != web) return;
+            // WebView 52 can queue this callback on either side of a refused HTTP redirect.
+            // A stale start must not invalidate the reader while the original DOM is still live.
+            String rejected = rejectedReadingLink;
+            rejectedReadingLink = null;
+            if (u != null && !u.equals(view.getUrl()) && (u.equals(rejected)
+                    || readingDestination != null && offSiteClick(clickSite, u))) return;
+            // A chain of HTTP redirects may report several starts before any document commits.
+            if (!loading || documentVisible) {
+                blockedBeforeLoad = blocked;
+                blocked = 0;
+            }
+            readingClickSite = null;
             webFont.reset();
             documentVisible = false;
             pageColor = 0;
@@ -832,7 +884,6 @@ final class Tab {
             if (!cacheOnly) title = "";
             // Keep the last confirmed icon and URL together to recognize stale callbacks.
             pendingIcon = null;
-            blocked = 0;
             progress = Math.max(progress, FIRST_PROGRESS);
             loading = true;
             starting = false;
@@ -871,8 +922,17 @@ final class Tab {
 
         @Override
         public void onPageFinished(WebView view, String u) {
-            // WebView can finish a rejected navigation (including a 204) while still showing the old page.
-            if (web != view || u == null || !u.equals(view.getUrl())) return;
+            if (web != view || u == null) return;
+            // Older WebViews can start AND finish a rejected redirect or POST (204) without
+            // replacing the document. Keep its address, source-site rules and existing block count.
+            if (!u.equals(view.getUrl())) {
+                if (loading && u.equals(url) && committedPage != null && committedPage.equals(view.getUrl())) {
+                    restoreCommittedPage();
+                    a.onTabChanged(Tab.this);
+                }
+                return;
+            }
+            committedPage = u;
             documentVisible = true;
             loading = starting = false;
             if (bypassCache) {
@@ -928,16 +988,17 @@ final class Tab {
                 String from = committedPage;
                 boolean automatic = from != null && StrictSites.NAVIGATION.enabled(from)
                         && (!request.hasGesture() || !((LinkWebView) view).consumeTap());
-                if (automatic || (request.hasGesture() && offSiteClick(from, u))) {
+                if (automatic || ((request.hasGesture() || readingClickSite != null) && offSiteClick(from, u))) {
                     view.post(() -> {
                         if (web == view) {
+                            readingBlocked(u);
                             blocked++;
                             a.onTabChanged(Tab.this);
                         }
                     });
                     return new WebResourceResponse("text/plain", "utf-8", 204, "No Content", null, null);
                 }
-                clickSite = request.hasGesture() ? from : null;
+                clickSite = request.hasGesture() ? from : readingClickSite;
             }
             if (isDocumentFile(u)) {
                 if (request.isForMainFrame()) {

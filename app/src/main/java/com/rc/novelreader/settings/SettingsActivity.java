@@ -90,8 +90,11 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 for (int i = 0; i < index.getPreferenceCount(); i++) {
                     Preference section = index.getPreference(i);
                     section.setFragment(Prefs.class.getName());
+                    // Older framework versions load XML icons only when binding the row.
+                    android.graphics.drawable.Drawable icon = section.getIcon();
+                    if (icon == null) continue;
                     // Center the icon in the 72dp leading column without moving the title or summary.
-                    android.graphics.drawable.Drawable icon = section.getIcon().mutate();
+                    icon = icon.mutate();
                     icon.setTint(getActivity().getColor(R.color.brand));
                     section.setIcon(new android.graphics.drawable.InsetDrawable(icon, App.dp(12), 0, 0, 0));
                 }
@@ -118,10 +121,8 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                 bindPositiveNumber("reader_interval", "60");
             } else if ("ad_settings".equals(key)) {
                 if (!BuildConfig.ADBLOCK) findPreference("adblock").setSummary(R.string.pref_adblock_lite_sum);
-                confirmStrict(StrictSites.CLICK, R.string.strict_click_confirm,
-                        R.string.strict_click_warning, R.string.strict_click_except);
-                confirmStrict(StrictSites.NAVIGATION, R.string.strict_navigation_confirm,
-                        R.string.strict_navigation_warning, R.string.strict_navigation_except);
+                confirmStrict(StrictSites.CLICK, R.string.strict_click_confirm, R.string.strict_click_warning);
+                confirmStrict(StrictSites.NAVIGATION, R.string.strict_navigation_confirm, R.string.strict_navigation_warning);
             } else if ("shelf_settings".equals(key)) {
                 ((ListPreference) findPreference(BookOpening.STYLE_KEY)).setValue(BookOpening.style());
                 findPreference("shelf_remember").setOnPreferenceChangeListener((p, value) -> {
@@ -202,11 +203,11 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
             });
         }
 
-        private void confirmStrict(StrictSites mode, int question, int warning, int exceptionTool) {
+        private void confirmStrict(StrictSites mode, int question, int warning) {
             SwitchPreference toggle = (SwitchPreference) findPreference(mode.key);
             toggle.setOnPreferenceChangeListener((pref, value) -> {
                 if (Boolean.FALSE.equals(value)) return true;
-                String message = getString(warning, getString(exceptionTool), getString(R.string.strict_blacklist_add));
+                String message = getString(warning, getString(mode.exceptions.add), getString(mode.blacklist.add));
                 new AlertDialog.Builder(getActivity()).setTitle(question).setMessage(message)
                         .setNegativeButton(R.string.cancel, null)
                         .setPositiveButton(R.string.strict_enable, (dialog, which) -> toggle.setChecked(true)).show();
@@ -216,8 +217,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
 
         private void bindStrictList(StrictSites.SiteList sites) {
             Preference list = findPreference(sites.key);
-            list.setSummary(getString(sites == StrictSites.BLACKLIST ? R.string.strict_blacklist_summary
-                    : R.string.strict_list_summary, sites.hosts().size()));
+            list.setSummary(getString(sites.summary, sites.hosts().size()));
             list.setOnPreferenceClickListener(pref -> {
                 Set<String> kept = new HashSet<>(sites.hosts());
                 if (kept.isEmpty()) {
@@ -260,8 +260,10 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                     findPreference("rules").setSummary(getString(R.string.pref_rules_sum, c[0], c[1], c[2]));
                     break;
                 case "ad_settings":
-                    bindStrictList(StrictSites.BLACKLIST);
-                    for (StrictSites mode : StrictSites.values()) bindStrictList(mode.exceptions);
+                    for (StrictSites mode : StrictSites.values()) {
+                        bindStrictList(mode.blacklist);
+                        bindStrictList(mode.exceptions);
+                    }
                     AdFilterLists.whenReady(() -> {
                         if (isAdded()) findPreference("ad_list").setSummary(getString(R.string.pref_ad_list_sum, AdFilterLists.totalCount()));
                     });

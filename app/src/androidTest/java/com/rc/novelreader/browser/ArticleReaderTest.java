@@ -3,6 +3,10 @@ package com.rc.novelreader.browser;
 import static org.junit.Assert.*;
 
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.TextView;
 
@@ -49,12 +53,231 @@ public class ArticleReaderTest {
         }));
     }
 
+    private ArticleReader read(MiniSite site, String path) {
+        App.prefs().edit().putBoolean("auto_sniff", false).apply();
+        open(site, path);
+        Ui.main(() -> browser.reading.open(tab));
+        return shown(null);
+    }
+
+    private void links(ArticleReader reader, int count) {
+        tap(reader, R.id.btnArticleLinks);
+        Ui.waitForText(browser.getString(R.string.article_link_count, count));
+    }
+
     @After public void clean() {
+        // Dialog.onStop writes the display settings. Finish that write before resetting the fixture,
+        // even if the browser's exit animation outlives the next test on a slow emulator.
+        if (browser != null) Ui.main(() -> browser.reading.close());
         Ui.finish(browser);
         Db.clearHistory();
         for (Book book : Db.books(null, null)) Library.deleteBook(book.id);
-        App.prefs().edit().remove("auto_sniff").remove("r_text").remove("r_mode").remove("r_line").commit();
+        App.prefs().edit().remove("auto_sniff").remove("r_text").remove("r_mode").remove("r_line")
+                .remove("strict_click_sites").remove("strict_navigation_sites").commit();
         Ui.main(ReaderPrefs::load);
+    }
+
+    @Test public void arbitraryControlsAndChapterPickerWorkWithoutVisitingOtherLinks() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            ArticleReader first = read(site, "/paper/links");
+            links(first, 7);
+            Ui.waitForText("Return to the quay");
+            Ui.waitForText("lighthouse letter");
+            Ui.type("hatch");
+            Ui.tapText("Open hatch");
+            ArticleReader second = shown(first);
+            assertEquals("Below deck", second.bookTitle());
+            links(second, 5);
+            Ui.type("fort");
+            Ui.tapText("Volume forty");
+            ArticleReader third = shown(second);
+            assertEquals("Sailing", third.bookTitle());
+            assertEquals(1, site.hits("/paper/links"));
+            assertEquals(0, site.hits("/paper/a"));
+            assertEquals(0, site.hits("/paper/b"));
+            assertEquals(0, site.hits("/paper/unwanted"));
+            links(third, 5);
+            Ui.type("map");
+            Ui.tapText("Port map");
+            assertEquals("First letter", shown(third).bookTitle());
+            assertEquals(1, site.hits("/paper/a"));
+            assertEquals(0, site.hits("/paper/b"));
+            assertTrue(Db.books(null, null).isEmpty());
+        }
+    }
+
+    @Test public void tappingAnUnderlinedWordInTheArticleFollowsOnlyItsLink() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            ArticleReader reader = read(site, "/paper/links");
+            PageView page = reader.findViewById(R.id.page);
+            assertTrue(Ui.waitFor(3000, () -> !page.isLoading() && page.getHeight() > 0));
+            // Find the first underline in the rendered page so this really exercises drawing and
+            // touch dispatch, even if the device font, insets or layout width change.
+            Bitmap paper = Ui.get(() -> {
+                Bitmap bitmap = Bitmap.createBitmap(page.getWidth(), page.getHeight(), Bitmap.Config.ARGB_8888);
+                page.draw(new Canvas(bitmap));
+                return bitmap;
+            });
+            int color = browser.getColor(ReaderPrefs.theme().dark() ? R.color.reader_accent : R.color.brand);
+            int[] line = new int[paper.getWidth()];
+            int x = -1, y = -1;
+            for (int i = 0; i < paper.getHeight() && x < 0; i++) {
+                paper.getPixels(line, 0, line.length, 0, i, line.length, 1);
+                int run = 0;
+                for (int j = 0; j < line.length; j++) {
+                    run = line[j] == color ? run + 1 : 0;
+                    if (run >= App.dp(20)) { x = j - run / 2; y = i - App.dp(6); break; }
+                }
+            }
+            paper.recycle();
+            assertTrue("article has an underlined link", x >= 0);
+            int px = x, py = y;
+            Ui.main(() -> {
+                long down = SystemClock.uptimeMillis();
+                for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+                    MotionEvent e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, px, py, 0);
+                    page.dispatchTouchEvent(e);
+                    e.recycle();
+                }
+            });
+            assertEquals("Second letter", shown(reader).bookTitle());
+            assertEquals(0, site.hits("/paper/a"));
+            assertEquals(1, site.hits("/paper/b"));
+        }
+    }
+
+    @Test public void anImageOnlyDirectoryStillOffersItsLinks() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            ArticleReader reader = read(site, "/paper/icons");
+            Ui.waitForText(browser.getString(R.string.article_link_count, 2));
+            Ui.tapText("Second sign");
+            assertEquals("Second letter", shown(reader).bookTitle());
+            assertEquals(1, site.hits("/paper/b"));
+            assertEquals(0, site.hits("/paper/a"));
+        }
+    }
+
+    @Test public void delegatedControlsWorkAndScriptClicksCannotBypassSiteBlocking() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            StrictSites.CLICK.blacklist.save(java.util.Collections.singleton("127.0.0.1"));
+            ArticleReader reader = read(site, "/paper/delegated");
+            links(reader, 2);
+            Ui.tapText("Leave the site");
+            assertTrue(Ui.waitFor(3000, () -> tab.blocked > 0 && reader.findViewById(R.id.btnReload).isShown()));
+            assertEquals(0, site.hits("/portal/"));
+            links(reader, 2);
+            Ui.tapText("Take the ship");
+            assertEquals("On board", shown(reader).bookTitle());
+            assertEquals(1, site.hits("/paper/delegated"));
+        }
+    }
+
+    @Test public void literalScriptLinksStayInTheReaderAndRespectBothPolicies() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            StrictSites.CLICK.blacklist.save(java.util.Collections.singleton("127.0.0.1"));
+            StrictSites.NAVIGATION.blacklist.save(java.util.Collections.singleton("127.0.0.1"));
+            ArticleReader reader = read(site, "/paper/script-links");
+            links(reader, 4);
+            Ui.waitForText(site.url("/paper/a"));
+            Ui.waitForText(site.url("/paper/anchors#landing"));
+            Ui.tapText("External route");
+            assertTrue(Ui.waitFor(3000, () -> tab.blocked > 0));
+            assertEquals(0, site.hits("/portal/"));
+            links(reader, 4);
+            Ui.tapText("By sea");
+            assertEquals("Second letter", shown(reader).bookTitle());
+            assertSame(tab, Ui.get(browser::current));
+            assertEquals(1, site.hits("/paper/b"));
+            assertEquals(0, site.hits("/paper/a"));
+            assertEquals(0, site.hits("/paper/anchors"));
+            assertEquals(0, site.hits("/paper/unwanted"));
+        }
+    }
+
+    @Test public void anExpandedMenuCanFollowAnAllowedExternalLinkToItsFragment() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            ArticleReader reader = read(site, "/paper/expand");
+            links(reader, 1);
+            Ui.tapText("Show volumes");
+            ArticleReader expanded = shown(reader);
+            Ui.waitForText(browser.getString(R.string.article_link_count, 3));
+            assertEquals(0, site.hits("/paper/anchors"));
+            Ui.tapText("Volume two");
+            ArticleReader target = shown(expanded);
+            assertEquals("Anchored", target.bookTitle());
+            assertTrue(Ui.waitFor(3000, () -> target.currentOffset() > 0));
+            assertEquals(1, site.hits("/paper/expand"));
+            assertEquals(1, site.hits("/paper/anchors"));
+            assertEquals(0, site.hits("/paper/unwanted"));
+        }
+    }
+
+    @Test public void searchableDirectoryCanOpenEntryBeyondTheFirstScreen() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            ArticleReader reader = read(site, "/paper/toc");
+            links(reader, 3000);
+            Ui.type("2999");
+            Ui.waitForText(browser.getString(R.string.article_link_count, 1));
+            assertEquals(0, site.hits("/paper/unwanted"));
+            assertEquals(0, site.hits("/paper/b"));
+            Ui.tapText("Open entry 2999");
+            assertEquals("Second letter", shown(reader).bookTitle());
+            assertEquals(1, site.hits("/paper/b"));
+            assertEquals(0, site.hits("/paper/unwanted"));
+            assertSame(tab, Ui.get(browser::current));
+        }
+    }
+
+    @Test public void fragmentLinkMovesWithinNativeTextWithoutReloading() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            ArticleReader reader = read(site, "/paper/anchors");
+            links(reader, 1);
+            Ui.waitForText(browser.getString(R.string.article_in_page));
+            Ui.tapText("Jump to landing");
+            assertTrue(Ui.waitFor(3000, () -> reader.currentOffset() > 0));
+            assertSame(reader, Ui.get(() -> browser.reading.reader));
+            assertEquals(1, site.hits("/paper/anchors"));
+        }
+    }
+
+    @Test public void aReplacedActionCannotBeTriggeredByAnOldLinkList() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            ArticleReader reader = read(site, "/paper/links");
+            links(reader, 7);
+            Ui.type("hatch");
+            java.util.concurrent.ArrayBlockingQueue<String> replaced = new java.util.concurrent.ArrayBlockingQueue<>(1);
+            Ui.main(() -> tab.web.evaluateJavascript("var b=document.querySelector('button');"
+                    + "b.parentNode.replaceChild(b.cloneNode(true),b);!document.contains(b)", replaced::offer));
+            assertEquals("true", replaced.poll(3, java.util.concurrent.TimeUnit.SECONDS));
+            Ui.tapText("Open hatch");
+            assertTrue(Ui.waitFor(3000, () -> reader.findViewById(R.id.btnReload).isShown()));
+            Ui.sleep(750);
+            assertEquals("Loose leaves", Ui.get(() -> tab.title));
+            assertSame(reader, Ui.get(() -> browser.reading.reader));
+            assertEquals(1, site.hits("/paper/links"));
+        }
+    }
+
+    @Test public void readerRespectsClickBlocklistEvenOnRedirectAndAllowsDirectManualLinks() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            StrictSites.CLICK.blacklist.save(java.util.Collections.singleton("127.0.0.1"));
+            StrictSites.NAVIGATION.blacklist.save(java.util.Collections.singleton("127.0.0.1"));
+            ArticleReader reader = read(site, "/strict-click/");
+            links(reader, 4);
+            Ui.tapText("External");
+            assertTrue(Ui.waitFor(3000, () -> tab.blocked > 0 && reader.findViewById(R.id.btnReload).isShown()));
+            assertEquals(0, site.hits("/portal/"));
+            links(reader, 4);
+            Ui.tapText("Redirect");
+            assertTrue(Ui.waitFor(5000, () -> site.hits("/strict-redirect") == 1
+                    && reader.findViewById(R.id.btnReload).isShown()));
+            assertEquals(0, site.hits("/portal/"));
+            links(reader, 4);
+            Ui.tapText("Internal");
+            assertEquals("Links", shown(reader).bookTitle());
+            assertEquals(1, site.hits("/links/"));
+            assertEquals(0, site.hits("/portal/"));
+        }
     }
 
     @Test public void pageLinksAndDelayedInPlaceButtonsStayInTheBrowserWithoutBooksOrPrefetch() throws Exception {
