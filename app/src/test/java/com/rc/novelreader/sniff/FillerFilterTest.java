@@ -64,6 +64,51 @@ public class FillerFilterTest {
     }
 
     @Test
+    public void shortNarrationAndDialogueAreNotRequestsToReaders() {
+        for (String line : new String[]{
+                "今天的车票都卖光了。", "他把请假条交给了班长。", "大家加入群聊后才知道消息。",
+                "第一更的梆子已经响了。", "谢谢大家送给我的礼物。", "她拿出手机给了他一个微信号。",
+                "写在最后一页的字迹已经模糊了。", "作者的话让他沉默了很久。",
+                "谢谢你替我买了月票。", "今晚三更\uFF0C城门口见。", "P.S.\uFF1A等我回来。", "PS: Meet me at dawn.",
+                "“求月票\uFF01”他对着镜头开起了玩笑。", "“我想推荐一本书。”",
+                "Please leave a light on for me.", "The power stones shone in the dark.",
+                "Please review the evidence.", "Please vote for your next president.",
+                "Discord spread through the hall.", "The guard asked for support from the patrons.",
+                "Author's notebook lay open on the table."}) {
+            String text = line + "\n" + story(12) + "\n" + line;
+            assertEquals(line, text, FillerFilter.strip(text));
+        }
+    }
+
+    @Test
+    public void aPossibleNoteMustNotSwallowTheFollowingStory() {
+        String body = story(30) + "\nP.S.\uFF1A等我回来。\n她放下信纸。\n窗外又下起了雨。";
+        assertEquals(body, FillerFilter.strip(body + "\n\uFF08本章完\uFF09"));
+        String letter = story(25) + "\n作者的话\uFF1A\n“这是我们最后的机会。”\n他合上了书。";
+        assertEquals(letter, FillerFilter.strip(letter));
+    }
+
+    @Test
+    public void repeatingDialogueAndRefrainsAreStillPartOfTheStory() {
+        FillerFilter f = new FillerFilter();
+        for (int i = 1; i <= 6; i++) {
+            String text = "那天夜里又下起了雨。\n他又一次走进那间书屋。\n" + story(10)
+                    + "\n“我们会在黎明前重逢。”\n请记住我们今天的约定。";
+            assertEquals(text, f.strip(i, text));
+        }
+    }
+
+    @Test
+    public void clearPromotionsStillComeOffIndependentlyOfTheStory() {
+        for (String line : new String[]{"求月票\uFF01", "感谢书友小林的打赏。", "书友群\uFF1A12345678",
+                "第三更送到\uFF01", "请大家多多支持正版阅读。", "Thanks for reading!",
+                "谢谢读者青山投的月票。", "Please rate this book!", "P.S.: Please leave a review!",
+                "Join our Discord server!", "Support me on Patreon for more chapters."}) {
+            assertEquals(line, story(15), FillerFilter.strip(line + "\n" + story(15) + "\n" + line));
+        }
+    }
+
+    @Test
     public void englishNotes() {
         String body = "The rain had stopped by the time she reached the harbour. Nobody was waiting.";
         StringBuilder sb = new StringBuilder();
