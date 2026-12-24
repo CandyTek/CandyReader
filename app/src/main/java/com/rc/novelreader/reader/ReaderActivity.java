@@ -2340,8 +2340,8 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             hideMenus();
             jumpTo(tocPos(pos));
         });
-        tocList.setOnItemLongClickListener((parent, row, pos, id) -> {
-            if (book.local()) return false;
+        // Registering a listener also advertises a long-press action to accessibility services.
+        if (!book.local()) tocList.setOnItemLongClickListener((parent, row, pos, id) -> {
             Chapter anchor = chapters.get(tocPos(pos));
             String[] actions = anchor.idx == 0 ? new String[]{getString(R.string.clear_following)}
                     : new String[]{getString(R.string.clear_following), getString(R.string.clear_preceding)};
@@ -2378,7 +2378,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         showToolbars(false);
         page.setMenuOpen(true);
         ((TextView) findViewById(R.id.tocTitle)).setText(book.title);
-        findViewById(R.id.tocRefresh).setVisibility(book.tocUrl.isEmpty() ? View.GONE : View.VISIBLE);
+        findViewById(R.id.tocRefresh).setVisibility(book.local() || book.tocUrl.isEmpty() ? View.GONE : View.VISIBLE);
         tocAdapter.notifyDataSetChanged();
         updateTocInfo();
         tocPanel.setVisibility(View.VISIBLE);

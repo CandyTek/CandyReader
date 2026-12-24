@@ -251,6 +251,23 @@ public class ReaderScreenTest {
         assertEquals(0, site.totalHits());
     }
 
+    @Test public void localContentsAllowJumpsButOfferNoChapterRemoval() throws Exception {
+        long id = LocalBooks.importText("离线", "第一章 河岸\n" + MiniSite.paragraph(1)
+                + "\n第二章 渡船\n" + MiniSite.paragraph(2), null);
+        open(id, 0);
+        assertTrue(settled(15000));
+        ListView list = reader.findViewById(R.id.tocList);
+        Ui.main(() -> reader.onAction(ReaderPrefs.A_CONTENTS));
+        assertTrue(Ui.waitFor(3000, () -> list.isShown() && list.getChildCount() >= 2));
+        Ui.main(() -> {
+            assertTrue(list.getOnItemLongClickListener() == null && !list.isLongClickable());
+            assertTrue(!reader.findViewById(R.id.tocRefresh).isShown());
+            list.performItemClick(list.getChildAt(1), 1, 1);
+        });
+        assertTrue(Ui.waitFor(3000, () -> reader.page.currentIdx() == 1 && !reader.page.isLoading()));
+        assertEquals(0, site.totalHits());
+    }
+
     @Test public void reversedContentsClearEarlierChaptersAndPreserveTheLivePageAndBookmark() throws Exception {
         site.longChapter = 5;
         long id = book();
