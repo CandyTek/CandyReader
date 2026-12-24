@@ -161,6 +161,13 @@ public final class BookOpening {
         return shelfBackground(activity, shelf, cover);
     }
 
+    /** Keep the text pixel-aligned on phone screens. One opaque RGB_565 frame costs about 4 MiB
+     * at 1080p. On larger displays or a crowded heap, scale both axes by the same amount. */
+    static double snapshotScale(int width, int height, long availableBytes) {
+        long bytes = Math.min(6L * 1024 * 1024, availableBytes / 4);
+        return Math.min(1, Math.sqrt(bytes / (2.0 * width * height)));
+    }
+
     static BitmapDrawable shelfBackground(Activity activity, View shelf, View cover) {
         if (shelf == null || shelf.getWidth() < 2 || shelf.getHeight() < 2) return null;
         boolean hide = cover != null && cover.getRootView() == shelf && cover.getVisibility() == View.VISIBLE;
@@ -168,16 +175,22 @@ public final class BookOpening {
             int[] origin = new int[2];
             shelf.getLocationOnScreen(origin);
             int width = shelf.getWidth(), height = shelf.getHeight();
-            Bitmap bitmap = Bitmap.createBitmap((width + 1) / 2, (height + 1) / 2, Bitmap.Config.RGB_565);
+            Runtime runtime = Runtime.getRuntime();
+            long available = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory();
+            double scale = snapshotScale(width, height, available);
+            if (scale <= 0) return null;
+            Bitmap bitmap = Bitmap.createBitmap(Math.max(1, (int) (width * scale)),
+                    Math.max(1, (int) (height * scale)), Bitmap.Config.RGB_565);
             Canvas canvas = new Canvas(bitmap);
-            canvas.scale((float) bitmap.getWidth() / width, (float) bitmap.getHeight() / height);
+            if (scale < 1) canvas.scale((float) bitmap.getWidth() / width, (float) bitmap.getHeight() / height);
             // Once the spine moves, the space the book occupied on the shelf becomes visible again.
             if (hide) cover.setVisibility(View.INVISIBLE);
             shelf.draw(canvas);
+            bitmap.prepareToDraw();
             // The immersive reader can extend into a cutout that the shelf window avoided.
             // Keep the captured rectangle in screen coordinates, just like the lifted cover.
             View decor = activity.getWindow().getDecorView();
-            return new BitmapDrawable(activity.getResources(), bitmap) {
+            BitmapDrawable background = new BitmapDrawable(activity.getResources(), bitmap) {
                 private final int[] location = new int[2];
                 private final Rect target = new Rect(0, 0, width, height);
 
@@ -188,6 +201,8 @@ public final class BookOpening {
                     c.drawBitmap(getBitmap(), null, target, getPaint());
                 }
             };
+            background.setFilterBitmap(scale < 1);
+            return background;
         } catch (OutOfMemoryError | RuntimeException ignored) {
             return null;
         } finally {

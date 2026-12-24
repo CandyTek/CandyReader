@@ -4,6 +4,7 @@ import android.app.Instrumentation.ActivityMonitor;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
@@ -27,6 +28,42 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 public class HingedOpeningTest {
+    @Test public void shelfFrameKeepsFineDetailWithoutUnboundedBitmapAllocations() {
+        long mib = 1024 * 1024;
+        assertEquals(1, BookOpening.snapshotScale(1080, 2400, 64 * mib), 0);
+        double large = BookOpening.snapshotScale(3840, 2160, 128 * mib);
+        assertTrue(large > .5 && 3840 * 2160 * large * large * 2 <= 6 * mib + 1);
+        double tight = BookOpening.snapshotScale(1080, 1920, 8 * mib);
+        assertTrue(tight > 0 && 1080 * 1920 * tight * tight * 2 <= 2 * mib + 1);
+        ShelfActivity activity = Ui.launch(ShelfActivity.class);
+        try {
+            Ui.get(() -> {
+                FrameLayout shelf = new FrameLayout(activity);
+                shelf.setBackgroundColor(Color.WHITE);
+                View stroke = new View(activity);
+                stroke.setBackgroundColor(Color.BLACK);
+                shelf.addView(stroke, 1, 80);
+                View cover = new View(activity);
+                cover.setBackgroundColor(Color.RED);
+                shelf.addView(cover, 50, 80);
+                shelf.measure(View.MeasureSpec.makeMeasureSpec(121, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(101, View.MeasureSpec.EXACTLY));
+                shelf.layout(0, 0, 121, 101);
+                BitmapDrawable frame = BookOpening.shelfBackground(activity, shelf, cover);
+                assertNotNull(frame);
+                Bitmap pixels = frame.getBitmap();
+                assertEquals(121, pixels.getWidth());
+                assertEquals(101, pixels.getHeight());
+                assertEquals(Color.BLACK, pixels.getPixel(0, 10));
+                assertEquals(Color.WHITE, pixels.getPixel(1, 10));
+                assertEquals(View.VISIBLE, cover.getVisibility());
+                return null;
+            });
+        } finally {
+            Ui.finish(activity);
+        }
+    }
+
     @Test public void shelfOpeningCandidatesReachTheReaderAndReleaseTheCover() throws Exception {
         try (MiniSite site = new MiniSite()) {
             long id = Library.openFromDetail(PageFetcher.fetch(site.url("/b/"), null, false));
