@@ -145,8 +145,8 @@
                 android:paddingEnd="8dp">
 
                 <Button android:id="@+id/filterFolder" style="@style/ShelfFilter" android:maxWidth="164dp" />
-                <Button android:id="@+id/filterStatus" style="@style/ShelfFilter" android:layout_marginStart="10dp" />
-                <Button android:id="@+id/filterRating" style="@style/ShelfFilter" android:layout_marginStart="10dp" />
+                <Button android:id="@+id/filterStatus" style="@style/ShelfFilter" android:layout_marginStart="8dp" />
+                <Button android:id="@+id/filterRating" style="@style/ShelfFilter" android:layout_marginStart="8dp" />
             </LinearLayout>
         </HorizontalScrollView>
 
