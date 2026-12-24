@@ -40,11 +40,14 @@
     for (var i = 0; i < steps.length; i++) {
       var op = steps[i], arg = op.arg;
       if (op.type === 'css-selector') {
-        var found = new Set();
+        var found = new Set(), selected = [];
         nodes.forEach(function (n) {
-          n.querySelectorAll(arg).forEach(function (e) { found.add(e); });
+          // Old WebViews have Set but lack NodeList.forEach and Array.from.
+          Array.prototype.forEach.call(n.querySelectorAll(arg), function (e) {
+            if (!found.has(e)) { found.add(e); selected.push(e); }
+          });
         });
-        nodes = Array.from(found);
+        nodes = selected;
       } else if (op.type === 'has-text') nodes = nodes.filter(function (n) { return matches(n.textContent, arg); });
       else if (op.type === 'min-text-length') nodes = nodes.filter(function (n) { return n.textContent.length >= Number(arg); });
       else if (op.type === 'matches-path') { if (!matches(location.pathname + location.search, arg)) return []; }

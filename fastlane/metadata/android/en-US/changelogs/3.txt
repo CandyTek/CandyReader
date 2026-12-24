@@ -1,3 +1,4 @@
-Tap links in Reading view or search All links for chapters, page numbers, linked images and page controls. Page and chapter shortcuts are separate. Refresh keeps your place when possible.
-Manage cross-site taps and automatic redirects independently. Settings shows both blocklists and both allowlists. The shared list carries over.
-Import text, links, QR codes and local files from the bookshelf. Filter local books by name, type and size. Improved chapter management and text cleanup.
+Tap links in Reading view or search All links for chapters, pages, images and buttons. Refresh keeps your place when possible.
+Manage cross-site taps and automatic redirects separately. Both blocklists inherit your sites. Settings shows all four lists.
+Import text, links, QR codes and local files from the bookshelf. Filter files by name, type and size.
+Fixed chapter detection, inline images and Settings on Android 6 and 7. Improved page turns and fonts on older WebViews.

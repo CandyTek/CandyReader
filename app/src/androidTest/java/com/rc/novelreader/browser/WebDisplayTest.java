@@ -145,7 +145,7 @@ public class WebDisplayTest {
         assertEquals(0, WebPaging.tapDivisor());
         try (MiniSite site = new MiniSite()) {
             open(site);
-            assertEquals("\"undefined\"", js("document.body.innerHTML='';document.body.style='height:800vh;margin:0';"
+            assertEquals("\"undefined\"", js("document.body.innerHTML='';document.body.style.cssText='height:800vh;margin:0';"
                     + "document.documentElement.style.overflow='auto';typeof window.__novelBlankTap"));
             SettingsActivity settings = Ui.launch(SettingsActivity.class);
             try {
@@ -192,7 +192,7 @@ public class WebDisplayTest {
         try (MiniSite site = new MiniSite()) {
             open(site);
             js("document.documentElement.style.scrollBehavior='smooth';"
-                    + "document.body.style='height:1400vh;margin:0';document.body.innerHTML=''");
+                    + "document.body.style.cssText='height:1400vh;margin:0';document.body.innerHTML=''");
             int step = Ui.get(() -> Math.round(tab.web.getHeight() * WebPaging.percent() / 100f));
             Ui.sleep(200);
             for (int i = 0; i < 6; i++) {
@@ -216,7 +216,7 @@ public class WebDisplayTest {
         try (MiniSite site = new MiniSite()) {
             open(site);
             // Center each line so the taps land on glyphs, not on paragraph padding.
-            js("document.body.style='margin:0;text-align:center;font:32px/10vh sans-serif';"
+            js("document.body.style.cssText='margin:0;text-align:center;font:32px/10vh sans-serif';"
                     + "document.body.innerHTML='<p style=\"margin:0\"><span>窗外的雨停了。</span></p>'.repeat(40)");
             int step = Ui.get(() -> Math.round(tab.web.getHeight() * WebPaging.percent() / 100f));
             BrowserScreenTest.tapLink(tab, .85f);
@@ -229,7 +229,7 @@ public class WebDisplayTest {
             assertTrue("follow link", Ui.waitFor(3000, () -> tab.web.getUrl().endsWith("#next")));
             assertEquals(0, (int) Ui.get(() -> tab.web.getScrollY()));
 
-            js("document.body.children[9].addEventListener('click',e=>getSelection().selectAllChildren(e.target))");
+            js("document.body.children[9].addEventListener('click',function(e){getSelection().selectAllChildren(e.target)})");
             BrowserScreenTest.tapLink(tab, .95f);
             Ui.sleep(450);
             assertEquals("\"窗外的雨停了。\"", js("getSelection().toString().trim()"));

@@ -110,6 +110,10 @@ public final class Ui {
         for (android.view.accessibility.AccessibilityNodeInfo item : items) {
             if (item.isClickable() && (label.equalsIgnoreCase(String.valueOf(item.getText()))
                     || label.equals(String.valueOf(item.getContentDescription())))) {
+                // A dialog can move as the keyboard opens or closes on Android 6 and 7.
+                // Activate its actual button instead of tapping the old screen coordinates.
+                if (("android.widget.Button".equals(item.getClassName()) || "android.widget.ImageButton".equals(item.getClassName()))
+                        && item.isEnabled() && item.isVisibleToUser() && item.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return;
                 target = item;
                 break;
             }

@@ -177,7 +177,7 @@ public class BrowserDiscoveryTest {
         assertNull(Ui.get(() -> browser.findViewById(R.id.loadRestored)));
         assertEquals(site.url("/cacheable/"), Ui.get(() -> browser.current().address()));
         // An uncached subresource must not cover the cached document with a preview.
-        js("var i=new Image();i.onerror=()=>document.title='Missing image';i.src='/no-store/'");
+        js("var i=new Image();i.onerror=function(){document.title='Missing image'};i.src='/no-store/'");
         assertTrue(Ui.waitFor(5000, () -> "Missing image".equals(browser.current().title)));
         assertFalse(Ui.get(() -> browser.current().deferred));
         assertEquals(0, site.totalHits());
@@ -352,6 +352,7 @@ public class BrowserDiscoveryTest {
                     .setClass(App.I, com.rc.novelreader.shelf.ShelfActivity.class));
             browser = (BrowserActivity) SuiteRunner.I.waitForMonitorWithTimeout(monitor, 6000);
             assertNotNull(browser);
+            assertTrue(Ui.waitFor(5000, browser::hasWindowFocus));
             Ui.main(() -> browser.findViewById(R.id.btnHome).performClick());
             Ui.main(browser::onBackPressed);
             final android.app.Activity shelfScreen = shelf;

@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.SystemClock;
 import android.widget.GridView;
 
 import com.google.zxing.BarcodeFormat;
@@ -71,7 +72,12 @@ public class ShelfImportTest {
         try {
             ShelfActivity old = shelf;
             Ui.main(old::recreate);
-            Activity next = monitor.waitForActivityWithTimeout(5000);
+            // Android 7 may report the original instance once more before delivering the replacement.
+            long deadline = SystemClock.uptimeMillis() + 5000;
+            Activity next;
+            do {
+                next = monitor.waitForActivityWithTimeout(Math.max(1, deadline - SystemClock.uptimeMillis()));
+            } while (next == old && SystemClock.uptimeMillis() < deadline);
             assertNotNull(next);
             assertNotSame(old, next);
             shelf = (ShelfActivity) next;

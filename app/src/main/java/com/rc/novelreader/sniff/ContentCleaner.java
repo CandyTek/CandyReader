@@ -34,10 +34,11 @@ public final class ContentCleaner {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern END_MARK = Pattern.compile("^[(\\uFF08]?本章完[)\\uFF09]?$|^[(\\uFF08]?未完待续[)\\uFF09]?[。.]?$");
     // Obfuscated contact addresses occasionally sit between a sentence and its closing quotation.
+    // Use explicit Unicode script properties. Android 7's ICU rejects the IsLatin/IsCyrillic aliases.
     private static final Pattern CONTACT_TOKEN = Pattern.compile(
             "(?<=[。\\uFF01\\uFF1F])(?=[^\\n”」』]{1,50}[\\uFF21-\\uFF5A])"
-                    + "[\\p{IsLatin}\\p{IsCyrillic}\\uFF21-\\uFF5A\\d]{2,20} *[@\\uFF20] *"
-                    + "[\\p{IsLatin}\\uFF21-\\uFF5A\\d]{2,20}[.\\uFF0E][\\p{L}]{2,5}(?=[”」』])"
+                    + "[\\p{sc=Latin}\\p{sc=Cyrillic}\\uFF21-\\uFF5A\\d]{2,20} *[@\\uFF20] *"
+                    + "[\\p{sc=Latin}\\uFF21-\\uFF5A\\d]{2,20}[.\\uFF0E][\\p{L}]{2,5}(?=[”」』])"
                     + "|(?<=[。\\uFF01\\uFF1F])\\?{4,}\\.[A-Za-z](?=[A-Za-z?\\uFF40.]{3,40}\\?\\?)"
                     + "[A-Za-z?\\uFF40.]{3,40}(?=[\\u4e00-\\u9fff])");
     private static final Pattern PAGE_MARK = Pattern.compile("\\s*(?:第\\s*)?[(\\uFF08]?第?\\s*\\d+\\s*/\\s*\\d+\\s*页?[)\\uFF09]?\\s*页?\\s*$|\\s*[(\\uFF08]第\\d+页[)\\uFF09]\\s*$");

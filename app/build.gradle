@@ -115,6 +115,8 @@ android {
     }
     if (offlineTranslate) androidResources.noCompress += ['nmt']
     compileOptions {
+        // jsoup uses ThreadLocal.withInitial even on Android 6 and 7.
+        coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
@@ -132,6 +134,7 @@ android {
 }
 
 dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
     implementation project(':updater')
     if (offlineOcr) implementation('cz.adaptech.tesseract4android:tesseract4android:4.9.0') {
         exclude group: 'androidx.annotation', module: 'annotation'

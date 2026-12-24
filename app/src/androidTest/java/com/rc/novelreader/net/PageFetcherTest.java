@@ -29,6 +29,13 @@ public class PageFetcherTest {
         assertEquals(base + "2&chapterId=83", next.chapter.nextUrl);
         assertEquals(first, next.chapter.prevUrl);
     }
+
+    @Test public void clientDirectoryPreservesUnrelatedQueryFields() throws Exception {
+        String base = site.url("/client-directory?view=a%20b&view=two&token=x%26y%3Dz&chapterIndex=");
+        PageResult first = PageFetcher.fetch(base + "0&chapterId=37", null, true, true);
+        assertEquals(base + "1&chapterId=651", first.chapter.nextUrl);
+    }
+
     private static MiniSite site;
 
     @BeforeClass

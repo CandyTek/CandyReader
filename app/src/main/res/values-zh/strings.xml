@@ -1114,6 +1114,7 @@
     <string name="project_home">前往官网</string>
     <string name="oss_app">糖果阅读 · GPL-3.0</string>
     <string name="oss_jsoup">jsoup 1.17.2 · MIT</string>
+    <string name="oss_desugar">desugar_jdk_libs_nio 2.1.5 · GPL-2.0 附 Classpath 例外</string>
     <string name="oss_apache">ZXing core 3.3.3 · OpenCC · Apache-2.0</string>
     <string name="oss_filter">Brave adblock-rust · EasyList · uBlock Origin</string>
     <string name="oss_rust">Rust 依赖及许可</string>

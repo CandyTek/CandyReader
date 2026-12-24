@@ -276,6 +276,17 @@ public class SnifferTest {
         assertEquals(target, r.chapter.nextUrl);
         assertFalse(r.chapter.nextInChapter);
     }
+
+    @Test public void chapterLinksKeepRepeatedAndEncodedQueryFields() {
+        String prefix = "https://paper.example/read?view=a%20b&view=two&token=x%26y%3Dz&chapterIndex=";
+        String next = prefix + "2&chapterId=83";
+        String html = "<head><link rel='next' href='" + next.replace("&", "&amp;") + "'></head>"
+                + "<body><h1>第二章 船</h1><article><p>" + PARA + PARA + "</p></article>";
+        PageResult r = new Sniffer().analyze(prefix + "1&chapterId=651", html);
+        assertEquals(PageResult.Type.CHAPTER, r.type);
+        assertEquals(next, r.chapter.nextUrl);
+    }
+
     @Test public void inlineCharacterImagesKeepTheirPlaceAndIgnoreBanners() {
         String html = "<h1>第二章 夜色</h1><article><p>东<img src='/font/m.png'>西<img src='/font/m.png'>。"
                 + "<img src='/masthead.jpg'></p><p>" + PARA + PARA + "</p></article><a href='3'>下一章</a>";
@@ -354,6 +365,14 @@ public class SnifferTest {
                 + "『发布邮箱 info @ example.com』</p><p>---</p><p>第二天。</p><p>山川文学,读好书!</p></article><a href='2'>下一章</a>";
         PageResult r = new Sniffer().analyze("https://paper.example/chapters/1", page);
         assertEquals(PARA + "\n---\n第二天。", r.chapter.text);
+    }
+
+    @Test public void mixedScriptContactDoesNotRemoveOrdinaryMailInDialogue() {
+        String page = "<h1>第二章 渡口</h1><article><p>" + PARA + "</p>"
+                + "<p>「明天就到。\u0411a\uFF43@post.test」</p><p>「请写信给我。abc@post.test」</p>"
+                + "</article><a href='3'>下一章</a>";
+        PageResult r = new Sniffer().analyze("https://paper.example/chapters/2", page);
+        assertEquals(PARA + "\n「明天就到。」\n「请写信给我。abc@post.test」", r.chapter.text);
     }
 
     @Test public void forumSerialNeedsBothTheHeadingAndChapterText() {

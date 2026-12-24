@@ -33,6 +33,7 @@ import java.util.List;
 public class SuiteRunner extends Instrumentation {
     /** Every test class; "-e class" picks some of them by full name. */
     private static final String[] ALL = {
+            "com.rc.novelreader.sniff.ChapterCompatibilityTest",
             "com.rc.updater.UpdateScreenTest",
             "com.rc.novelreader.net.HttpTest",
             "com.rc.novelreader.net.PageFetcherTest",

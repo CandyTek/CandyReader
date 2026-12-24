@@ -61,9 +61,12 @@ public final class WebFont {
             + "old.style.remove();if(old.face)d.fonts.delete(old.face);delete d.__candyFont}"
             + "if(!family&&(!url||!window.FontFace||!d.fonts))return;"
             + "var s=d.createElement('style'),entry=d.__candyFont={url:url,family:family,style:s};"
+            // WebView 44 discards the whole rule when a single selector uses the CSS 'i' flag.
+            + "var text=':not([class*=icon i])';try{s.matches('[class*=icon i]')}catch(e){"
+            + "text=':not([class*=icon]):not([class*=Icon]):not([class*=ICON])'}"
             + "s.textContent='body,main,article,section,header,footer,nav,aside,"
             + "h1,h2,h3,h4,h5,h6,p,li,dt,dd,td,th,blockquote,figcaption,strong,em,b,"
-            + "div:not([class*=icon i]),span:not([class*=icon i]),a:not([class*=icon i])"
+            + "div'+text+',span'+text+',a'+text+'"
             + "{font-family:'+(family||'CandyWebFont,sans-serif')+'!important}';"
             + "if(family){(d.head||d.documentElement).appendChild(s);return}"
             + "var face=entry.face=new FontFace('CandyWebFont','url('+url+')',{display:'swap'});"

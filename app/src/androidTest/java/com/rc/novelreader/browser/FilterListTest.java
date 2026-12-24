@@ -8,6 +8,7 @@ import android.view.View;
 import com.rc.novelreader.App;
 import com.rc.novelreader.BuildConfig;
 import com.rc.novelreader.data.Db;
+import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.testing.MiniSite;
 import com.rc.novelreader.testing.Ui;
 
@@ -18,6 +19,30 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
 
 public class FilterListTest {
+    @Test public void proceduralFiltersKeepReadingLinksOnOlderWebViews() throws Exception {
+        String filter = RuleStore.readAsset(App.I, "adblock/cosmetics.js");
+        try (MiniSite site = new MiniSite()) {
+            BrowserActivity browser = Ui.launch(new Intent(App.I, BrowserActivity.class)
+                    .putExtra(BrowserActivity.EXTRA_QUERY, site.url("/links/")));
+            try {
+                assertTrue(Ui.waitFor(10000, () -> "Links".equals(browser.current().title) && !browser.current().busy()));
+                String fixture = "document.body.innerHTML='<div><a href=\"/portal/\">Ad</a><a href=\"/b/2.html\">Next chapter</a></div>';"
+                        + filter + "({css:'',actions:[{selector:[{type:'css-selector',arg:'div a'},"
+                        + "{type:'has-text',arg:'Ad'}]}]});"
+                        + "document.links.length===2 && document.links[0].style.display==='none'"
+                        + " && document.links[1].style.display!=='none'";
+                ArrayBlockingQueue<String> answer = new ArrayBlockingQueue<>(1);
+                Ui.main(() -> browser.current().web.evaluateJavascript(fixture, answer::offer));
+                assertEquals("true", answer.poll(5, TimeUnit.SECONDS));
+                assertEquals(1, site.hits("/links/"));
+                assertEquals(0, site.hits("/b/2.html"));
+            } finally {
+                Ui.finish(browser);
+                Db.clearHistory();
+            }
+        }
+    }
+
     @Test(timeout = 90000) public void pickBannerAndAdjustItsScopeWithoutReloading() throws Exception {
         AdFilterLists.awaitReady();
         String previous = AdFilterLists.custom();
@@ -26,19 +51,22 @@ public class FilterListTest {
                     .putExtra(BrowserActivity.EXTRA_QUERY, site.url("/links/")));
             try {
                 assertTrue(Ui.waitFor(8000, () -> "Links".equals(browser.current().title)));
-                String fixture = "document.body.innerHTML='<div id=pickerFixture><a href=/portal/>Picker banner</a></div>"
+                // Old WebViews draw the highlight but cannot enumerate animations. Inspect its outline there.
+                String fixture = "function picked(selector){var e=document.querySelector(selector);"
+                        + "return e.getAnimations?e.getAnimations().length===1:getComputedStyle(e).outlineStyle==='solid'}"
+                        + "document.body.innerHTML='<div id=pickerFixture><a href=/portal/>Picker banner</a></div>"
                         + "<p id=keep>Other content</p>';true";
                 assertTrue(visibleResult(browser, fixture));
                 Ui.main(browser::pickAdElement);
                 tapBanner(browser);
                 tapButton(browser, com.rc.novelreader.R.string.pick_larger);
-                assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').getAnimations().length===1"));
+                assertTrue(visibleResult(browser, "picked('#pickerFixture')"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_next);
-                assertTrue(visibleResult(browser, "document.getElementById('keep').getAnimations().length===1"));
+                assertTrue(visibleResult(browser, "picked('#keep')"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_previous);
-                assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').getAnimations().length===1"));
+                assertTrue(visibleResult(browser, "picked('#pickerFixture')"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_smaller);
-                assertTrue(visibleResult(browser, "document.querySelector('#pickerFixture a').getAnimations().length===1"));
+                assertTrue(visibleResult(browser, "picked('#pickerFixture a')"));
                 assertTrue(visibleResult(browser, "document.querySelector('a').style.setProperty('display','flex','important');true"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_hide);
                 assertTrue(visibleResult(browser, "document.querySelector('a').getClientRects().length===0"));
@@ -46,15 +74,17 @@ public class FilterListTest {
                 tapButton(browser, com.rc.novelreader.R.string.pick_undo);
                 String restored = "document.querySelector('a').style.display==='flex' && "
                         + "document.querySelector('a').style.getPropertyPriority('display')==='important'";
-                assertTrue(visibleResult(browser, restored + " && document.querySelector('a').getAnimations().length===1"));
+                assertTrue(visibleResult(browser, restored + " && picked('a')"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_hide);
                 tapButton(browser, com.rc.novelreader.R.string.pick_larger);
-                assertTrue(visibleResult(browser, restored + " && document.getElementById('pickerFixture').getAnimations().length===1"));
+                assertTrue(visibleResult(browser, restored + " && picked('#pickerFixture')"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_hide);
                 assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').style.display==='none'"));
                 Ui.main(browser::onBackPressed);
                 assertEquals(previous, AdFilterLists.custom());
-                assertTrue(visibleResult(browser, "document.getAnimations().length===0 && document.getElementById('pickerFixture').style.display===''"));
+                assertTrue(visibleResult(browser, "(document.getAnimations?document.getAnimations().length===0:"
+                        + "!picked('a')&&!picked('#pickerFixture')&&!picked('#keep'))"
+                        + " && document.getElementById('pickerFixture').style.display===''"));
                 Ui.main(browser::pickAdElement);
                 tapBanner(browser);
                 tapButton(browser, com.rc.novelreader.R.string.pick_hide);
@@ -72,6 +102,15 @@ public class FilterListTest {
                 tapBanner(browser);
                 assertTrue(visibleResult(browser, "document.querySelector('a').style.outlineStyle==='solid'"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_larger);
+                // Without display:contents support, the span has its own box and is a separate stop.
+                ArrayBlockingQueue<String> boxed = new ArrayBlockingQueue<>(1);
+                Ui.main(() -> browser.current().web.evaluateJavascript(
+                        "document.querySelector('#pickerFixture span').getClientRects().length>0", boxed::offer));
+                if ("true".equals(boxed.poll(2, TimeUnit.SECONDS))) {
+                    assertTrue(visibleResult(browser, "document.querySelector('#pickerFixture span').style.outlineStyle==='solid'"));
+                    tapButton(browser, com.rc.novelreader.R.string.pick_larger);
+                }
+                assertTrue(visibleResult(browser, "document.getElementById('pickerFixture').style.outlineStyle==='solid'"));
                 tapButton(browser, com.rc.novelreader.R.string.pick_hide);
                 tapButton(browser, com.rc.novelreader.R.string.ok);
                 assertTrue(visibleResult(browser, "!window.__candyElementPicker && getComputedStyle(document.getElementById('pickerFixture')).display==='none'"
@@ -199,7 +238,7 @@ public class FilterListTest {
                 assertEquals(0, site.hits("/ads/banner.js"));
                 assertEquals(1, site.hits("/candy-filter-allowed.js"));
                 assertTrue(visibleResult(browser, "var p=document.createElement('div');p.id='hijack';"
-                        + "p.style.cssText='position:fixed;inset:0;opacity:.01;z-index:9000';"
+                        + "p.style.cssText='position:fixed;top:0;bottom:0;left:0;right:0;opacity:.01;z-index:9000';"
                         + "var dialog=p.cloneNode();dialog.id='login';dialog.setAttribute('role','dialog');"
                         + "document.body.appendChild(dialog);document.body.appendChild(p);true"));
                 assertTrue(visibleResult(browser, "getComputedStyle(document.querySelector('#hijack')).display==='none'"));
@@ -305,7 +344,7 @@ public class FilterListTest {
         }
         ArrayBlockingQueue<String> diagnostic = new ArrayBlockingQueue<>(1);
         Ui.main(() -> browser.current().web.evaluateJavascript("JSON.stringify([location.href,window.fixtureLoaded,"
-                + "window.__candyFilterVersion,window.candyFiltered,document.adoptedStyleSheets?.length,"
+                + "window.__candyFilterVersion,window.candyFiltered,document.adoptedStyleSheets&&document.adoptedStyleSheets.length,"
                 + "getComputedStyle(document.querySelector('.candy-hidden')).display,"
                 + "getComputedStyle(document.querySelector('.candy-visible')).display])", diagnostic::offer));
         throw new AssertionError(expression + " " + diagnostic.poll(2, TimeUnit.SECONDS));

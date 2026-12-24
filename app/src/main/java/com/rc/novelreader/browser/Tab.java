@@ -52,8 +52,10 @@ final class Tab {
     // Responsive sites sometimes recreate the viewport after load. Keep the last viewport directive
     // effective for this document, including after a client-side route change.
     private static final String DESKTOP_VIEWPORT = "(function(){if(!document.head)return;"
-            + "function apply(){var metas=document.querySelectorAll('meta[name=viewport i]'),"
-            + "m=metas[metas.length-1];if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m)}"
+            // The CSS case-insensitive attribute flag is not supported by WebView 44.
+            + "function apply(){var metas=document.getElementsByTagName('meta'),m;"
+            + "for(var i=metas.length-1;i>=0;i--)if(metas[i].name.toLowerCase()==='viewport'){m=metas[i];break;}"
+            + "if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m)}"
             + "var target='width='+Math.max(1100,screen.width)+', user-scalable=yes';if(m.content!==target)m.content=target}"
             + "apply();if(!window.__nsDesktopViewport){var observer=new MutationObserver(apply);"
             + "observer.observe(document.head,{childList:true,subtree:true,attributes:true,attributeFilter:['name','content']});"
@@ -491,6 +493,7 @@ final class Tab {
 
     /** Shows the progress bar from the moment a page is asked for, not from the moment it answers. */
     void begin() {
+        rejectedNavigation = rejectedStart = null;
         documentVisible = false;
         heldNavigation = null;
         starting = true;
@@ -582,7 +585,7 @@ final class Tab {
                 + "canvas.width=canvas.height=1;var ctx=canvas.getContext('2d');"
                 + "for(var i=0;i<colors.length;i++){if(!colors[i]||!CSS.supports('color',colors[i]))continue;"
                 + "ctx.fillStyle=colors[i];ctx.fillRect(0,0,1,1);var p=ctx.getImageData(0,0,1,1).data;"
-                + "if(p[3])return Array.from(p).join(',')}return ''})()", raw -> {
+                + "if(p[3])return Array.prototype.join.call(p,',')}return ''})()", raw -> {
             if (pendingColorDocument == document) pendingColorDocument = -1;
             if (web == null || document != pageSeq) return;
             String[] rgba = WebFetcher.decodeJs(raw).split(",");
@@ -598,10 +601,13 @@ final class Tab {
         });
     }
 
-    private String readingDestination, rejectedReadingLink;
+    private String readingDestination;
+    // Older WebViews can report starts for both legs of an already refused redirect,
+    // sometimes after the finish callback. Neither leg replaced the displayed page.
+    private String rejectedNavigation, rejectedStart;
     // evaluateJavascript clicks have no WebView gesture flag. Still enforce the source click policy.
     private volatile String readingClickSite;
-    // WebView can report a main-frame HTTP error before onPageStarted for that same request.
+    // WebView can report a main-frame HTTP error before onPageStarted or after onPageFinished.
     private boolean readingError;
     // A scheduled sniff of the old document must not satisfy a pending button click.
     private int readingSource = -1;
@@ -622,7 +628,7 @@ final class Tab {
     }
 
     void awaitReadingClick(boolean scripted) {
-        rejectedReadingLink = null;
+        rejectedNavigation = rejectedStart = null;
         readingSource = pageSeq;
         readingDestination = address();
         readingClickSite = scripted ? readingDestination : null;
@@ -631,7 +637,6 @@ final class Tab {
 
     void cancelReadingClick() {
         readingDestination = null;
-        rejectedReadingLink = null;
         readingClickSite = null;
         readingError = false;
     }
@@ -648,13 +653,18 @@ final class Tab {
         }
     }
 
-    private void readingBlocked(String target) {
-        if (readingDestination == null) return;
-        // Chromium can start a load, report a blocked redirect and leave the old document on screen
-        // without ever finishing the requested page. The reader must not wait for the 30 s timeout.
-        restoreCommittedPage();
-        a.reading.blocked(this);
-        rejectedReadingLink = target;
+    private void navigationBlocked(String target) {
+        rejectedNavigation = target;
+        rejectedStart = navUrl;
+        navUrl = clickSite = null;
+        if (!documentVisible) {
+            if (committedPage != null) restoreCommittedPage();
+            else {
+                // A newly opened tab can hit the redirect before even its first start.
+                starting = loading = false;
+            }
+        }
+        if (readingDestination != null) a.reading.blocked(this);
     }
 
     void readChangedText() {
@@ -747,7 +757,7 @@ final class Tab {
 
     private boolean blockClick(String from, String target) {
         if (!offSiteClick(from, target)) return false;
-        readingBlocked(target);
+        navigationBlocked(target);
         blocked++;
         a.onTabChanged(this);
         return true;
@@ -761,20 +771,29 @@ final class Tab {
             // Android 6 has neither a gesture flag nor a redirect flag.
             boolean linkHit = hit != null && (hit.getType() == WebView.HitTestResult.SRC_ANCHOR_TYPE
                     || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE);
-            if (linkHit && clickSite == null) clickSite = from;
-            if (blockClick(readingClickSite != null ? readingClickSite : clickSite, u)) return true;
-            if (strictNavigation() && (!(linkHit && u.equals(hit.getExtra()))
-                    || !((LinkWebView) view).consumeLinkTap(u, true))) return true;
-            if (from != null && AdBlocker.shouldBlockNavigation(u, from, true, false)) {
-                readingBlocked(u);
-                blocked++;
-                a.onTabChanged(Tab.this);
+            // HitTestResult outlives the tap. A timer on an already displayed page is not
+            // a user click, even when the last thing touched was a link.
+            boolean exact = linkHit && u.equals(hit.getExtra());
+            boolean strict = strictNavigation();
+            boolean gesture = (!strict || exact) && ((LinkWebView) view).consumeLinkTap(u, true);
+            String source = readingClickSite != null ? readingClickSite : gesture ? from : clickSite;
+            if (blockClick(source, u)) return true;
+            boolean redirect = !documentVisible && !gesture;
+            if (strict && !gesture) return true;
+            if (from != null && AdBlocker.shouldBlockNavigation(u, from, gesture, redirect)) {
+                navigationBlocked(u);
+                blockedRedirect(u);
                 return true;
             }
-            if (linkHit && a.current() == Tab.this && a.offerScript(u)) return true;
-            if (linkHit && (u.equals(hit.getExtra()) || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
+            if (from != null && !gesture && !redirect && AdBlocker.http(u) && guardNovelRedirect(from, u)) return true;
+            clickSite = source;
+            if (gesture && linkHit && a.current() == Tab.this && a.offerScript(u)) return true;
+            if (gesture && linkHit && (exact || hit.getType() == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
                     && openLinkInNewTab(u, from)) return true;
-            if (linkHit) allowLinkLoad(u, from);
+            if (gesture) allowLinkLoad(u, from);
+            if (gesture) navUrl = u;
+            rejectedNavigation = rejectedStart = null;
+            heldNavigation = null;
             return false;
         }
 
@@ -825,7 +844,7 @@ final class Tab {
                 return true;
             }
             if (cur != null && AdBlocker.shouldBlockNavigation(u, cur, gesture, redirect)) {
-                readingBlocked(u);
+                navigationBlocked(u);
                 blockedRedirect(u);
                 return true;
             }
@@ -834,6 +853,7 @@ final class Tab {
                     && a.current() == Tab.this && a.offerScript(u)) return true;
             if (gesture && !redirect && "GET".equals(request.getMethod())
                     && openLinkInNewTab(u, cur)) return true;
+            rejectedNavigation = rejectedStart = null;
             heldNavigation = null;
             if (gesture && !redirect) allowLinkLoad(u, cur);
             applySite(u);
@@ -842,12 +862,25 @@ final class Tab {
 
         @Override
         public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-            if (view == web && request.isForMainFrame() && readingDestination != null) readingError = true;
+            readingFailed(view, request);
+        }
+
+        private void readingFailed(WebView view, WebResourceRequest request) {
+            if (view != web || !request.isForMainFrame() || readingDestination == null) return;
+            if (busy() || readingSource == pageSeq) {
+                readingError = true;
+                return;
+            }
+            // WebView 44 can finish a 503 page before delivering its status. No further finish
+            // callback will release the reader. Ignore late errors from a different document.
+            String current = view.getUrl();
+            if (current != null && Urls.stripFragment(current).equals(Urls.stripFragment(request.getUrl().toString())))
+                a.reading.failed(Tab.this);
         }
 
         @Override
         public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (view == web && request.isForMainFrame() && readingDestination != null) readingError = true;
+            readingFailed(view, request);
             if (web != view || !cacheOnly || !request.isForMainFrame()
                     || !error.getDescription().toString().contains("ERR_CACHE_MISS")) return;
             // Discard the error document before it can replace the saved preview or enter history.
@@ -861,12 +894,9 @@ final class Tab {
         @Override
         public void onPageStarted(WebView view, String u, Bitmap favicon) {
             if (view != web) return;
-            // WebView 52 can queue this callback on either side of a refused HTTP redirect.
-            // A stale start must not invalidate the reader while the original DOM is still live.
-            String rejected = rejectedReadingLink;
-            rejectedReadingLink = null;
-            if (u != null && !u.equals(view.getUrl()) && (u.equals(rejected)
-                    || readingDestination != null && offSiteClick(clickSite, u))) return;
+            if (u != null && (u.equals(rejectedStart) || !u.equals(view.getUrl())
+                    && (u.equals(rejectedNavigation) || readingDestination != null && offSiteClick(clickSite, u)))) return;
+            rejectedNavigation = rejectedStart = null;
             // A chain of HTTP redirects may report several starts before any document commits.
             if (!loading || documentVisible) {
                 blockedBeforeLoad = blocked;
@@ -909,7 +939,7 @@ final class Tab {
         @Override
         public void onPageCommitVisible(WebView view, String u) {
             if (web != view || u == null || !u.equals(view.getUrl())) return;
-            ((LinkWebView) view).clearTap();
+            if (!documentVisible) ((LinkWebView) view).clearTap();
             documentVisible = true;
             committedPage = u;
             scripts.committed(u);
@@ -933,13 +963,16 @@ final class Tab {
                 return;
             }
             committedPage = u;
+            // When finish comes first, clear the previous page's tap now. A later commit
+            // callback must not consume a tap the user has already made on this page.
+            if (!documentVisible) ((LinkWebView) view).clearTap();
             documentVisible = true;
             loading = starting = false;
             if (bypassCache) {
                 bypassCache = false;
                 view.getSettings().setCacheMode(cacheOnly ? WebSettings.LOAD_CACHE_ONLY : WebSettings.LOAD_DEFAULT);
             }
-            navUrl = null; // reloads and history moves start no tracked navigation, so nothing stale may remain
+            navUrl = clickSite = null; // a late commit must not leave the previous click active
             if (u != null && !u.startsWith("about:")) url = pageAddress(u);
             rememberIcon(view);
             String t = view.getTitle();
@@ -991,7 +1024,7 @@ final class Tab {
                 if (automatic || ((request.hasGesture() || readingClickSite != null) && offSiteClick(from, u))) {
                     view.post(() -> {
                         if (web == view) {
-                            readingBlocked(u);
+                            navigationBlocked(u);
                             blocked++;
                             a.onTabChanged(Tab.this);
                         }

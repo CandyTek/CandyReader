@@ -19,6 +19,7 @@ final class Licenses {
         LinkedHashMap<String, String[]> entries = new LinkedHashMap<>();
         entries.put(a.getString(R.string.oss_app), new String[]{"licenses/GPL-3.0.txt"});
         entries.put(a.getString(R.string.oss_jsoup), new String[]{"licenses/jsoup.txt"});
+        entries.put(a.getString(R.string.oss_desugar), new String[]{"licenses/desugar_jdk_libs.txt"});
         entries.put(a.getString(R.string.oss_apache), new String[]{"licenses/NOTICE.txt", "licenses/Apache-2.0.txt"});
         if (BuildConfig.ADBLOCK) {
             entries.put(a.getString(R.string.oss_filter), new String[]{"adblock/NOTICE.txt", "adblock/MPL-2.0.txt", "licenses/GPL-3.0.txt"});

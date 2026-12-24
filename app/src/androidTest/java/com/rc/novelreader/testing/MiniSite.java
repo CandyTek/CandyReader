@@ -295,8 +295,9 @@ public final class MiniSite implements Closeable {
             String page = chapterPage("/pull/", "潮声", 1, 1, paragraphs(41, 20), "utf-8", false);
             return html(page.replace("</body>", "<div style='height:150vh'></div><script>"
                     + "var startY;document.addEventListener('touchstart',function(e){startY=e.touches[0].clientY});"
-                    + "document.addEventListener('touchend',function(e){var root=document.scrollingElement;"
-                    + "if(startY-e.changedTouches[0].clientY>40 && root.scrollTop+innerHeight>=root.scrollHeight-2)"
+                    + "document.addEventListener('touchend',function(e){"
+                    + "var height=Math.max(document.documentElement.scrollHeight,document.body.scrollHeight);"
+                    + "if(startY-e.changedTouches[0].clientY>40 && window.scrollY+innerHeight>=height-2)"
                     + "history.replaceState(null,'','/pull/913.html');});</script></body>"));
         }
         if (path.equals("/paper/links")) return html("<meta charset=utf-8><title>Loose leaves</title>"

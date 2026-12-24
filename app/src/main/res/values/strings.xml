@@ -1123,6 +1123,7 @@
     <string name="project_home">Visit project website</string>
     <string name="oss_app">Candy Reader · GPL-3.0</string>
     <string name="oss_jsoup">jsoup 1.17.2 · MIT</string>
+    <string name="oss_desugar">desugar_jdk_libs_nio 2.1.5 · GPL-2.0 with Classpath Exception</string>
     <string name="oss_apache">ZXing core 3.3.3 · OpenCC · Apache-2.0</string>
     <string name="oss_filter">Brave adblock-rust · EasyList · uBlock Origin</string>
     <string name="oss_rust">Rust dependencies and licenses</string>

@@ -11,7 +11,9 @@ pages on arbitrary sites, strips ads, and reads them in a native reader with a b
   the big screens; dialogs, sheets and list rows are built in code.
 - **Base runtime dependencies: jsoup, and ZXing core for QR codes** (`com.google.zxing:core:3.3.3`, Apache 2.0,
   added at the owner's request on 2026-11-24; 3.3.x is the last line that runs on minSdk 23 without
-  desugaring, so do not bump it). Browser ad filtering defaults to Java Lite. The full build uses Brave
+  desugaring, so do not bump it). The owner approved `com.android.tools:desugar_jdk_libs_nio:2.1.5`
+  for Java API compatibility on Android 6 and 7. Keep core library desugaring enabled in all app
+  builds. Browser ad filtering defaults to Java Lite. The full build uses Brave
   adblock-rust through JNI, an offline EasyList snapshot and bundled resources. The owner approved Tesseract4Android and its bundled simplified Chinese
   model for `-PofflineOcr=true` and a second Chinese recognizer for `-PchineseOcr=true`
   (PP-OCRv5 mobile on ncnn, with a small C++ JNI bridge). Each build retains original character images
@@ -63,6 +65,10 @@ pages on arbitrary sites, strips ads, and reads them in a native reader with a b
    seconds to start here: wait for the port before opening a page.
 7. A method named `setImmersive(boolean)` clashes with `Activity.setImmersive`; similar framework names are
    easy to hit in `Activity` subclasses.
+8. Test chapter recognition on API 23 or 24 after changing D8/R8, jsoup or text cleaning. jsoup
+   calls `ThreadLocal.withInitial`, which needs core library desugaring there. Android 7's regex
+   engine accepts `sc=Latin` and `sc=Cyrillic` but rejects `IsLatin` and `IsCyrillic`.
+   Run `ChapterCompatibilityTest` and `ArticleReaderTest` together on the device.
 
 ## 3. Build, test, install
 
@@ -864,11 +870,6 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
 6. Report what was verified on the device, what only by unit test, and what was not exercised.
 
 ## 9. Known gaps
-
-- On the Android 7.0 emulator (API 24, WebView 52), both 1.0.1 and 1.0.2 log a `NoSuchMethodError`
-  for `ThreadLocal.withInitial` in jsoup during chapter detection. This affects chapter recognition
-  and saving inline character images. Reading view can still use the displayed DOM for text and links.
-  When changing Java API compatibility, rerun both cases in `ArticleReaderTest` on this API level.
 
 - The test layers of 2026-11-25 ran on the test device only (Android 13, portrait 1080x1920): 50 on-device
   tests and the 14 smoke scenarios. They found and fixed: the bookmarks screen dying on a tab number that

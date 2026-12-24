@@ -64,16 +64,25 @@
     // in client state. Use only the directory already loaded for the visible chapter.
     var pending = false, shownUrl = location.href;
     function chapterNavigation() {
-        var current = new URL(location.href), keys = Array.from(current.searchParams.keys());
-        function key(suffix) {
-            var matches = keys.filter(function (k) { return suffix.test(k); });
-            return matches.length === 1 ? matches[0] : null;
+        if (!location.search) return;
+        // Older WebViews lack URL.searchParams. Replace just the two numeric fields, keeping
+        // the spelling, escaping and order of every other field (including repeated keys).
+        var fields = location.search.slice(1).split('&');
+        function field(suffix) {
+            var match = null;
+            for (var i = 0; i < fields.length; i++) {
+                var part = fields[i], eq = part.indexOf('=');
+                if (eq < 0 || !suffix.test(decodeURIComponent(part.slice(0, eq)))) continue;
+                if (match) return null;
+                match = {at: i, prefix: part.slice(0, eq + 1), value: decodeURIComponent(part.slice(eq + 1))};
+            }
+            return match;
         }
-        var idKey = key(/chapter_?id$/i), indexKey = key(/chapter_?index$/i);
-        if (!idKey || !indexKey) return;
-        var id = current.searchParams.get(idKey), index = current.searchParams.get(indexKey);
+        var idField = field(/chapter_?id$/i), indexField = field(/chapter_?index$/i);
+        if (!idField || !indexField) return;
+        var id = idField.value, index = indexField.value;
         if (!/^\d{1,18}$/.test(id) || !/^\d{1,7}$/.test(index)) return;
-        var titles = Array.from((copy || root).querySelectorAll('h1,h2,h3')).map(function (h) {
+        var titles = Array.prototype.map.call((copy || root).querySelectorAll('h1,h2,h3'), function (h) {
             return h.textContent.replace(/\s+/g, '');
         });
         if (requested && !titles.some(function (t) { return t.length > 0; }) &&
@@ -83,7 +92,7 @@
             return typeof title === 'string' ? title.replace(/\s+/g, '') : '';
         }
         function controls(label) {
-            return Array.from(document.querySelectorAll('a,button,[role=button],p,span')).filter(function (el) {
+            return Array.prototype.filter.call(document.querySelectorAll('a,button,[role=button],p,span'), function (el) {
                 return !el.children.length && !el.hasAttribute('disabled') && !el.getAttribute('href') &&
                     el.getAttribute('aria-disabled') !== 'true' && label.test(el.textContent.trim());
             });
@@ -92,10 +101,13 @@
             var key = Symbol.for('novelreader.requestedChapter'), turn = document[key];
             if (!turn || turn.id !== id) turn = document[key] = {id: id, tried: 0, menus: 0, time: 0};
             if (Date.now() - turn.time < 1400) return;
-            var entry = Array.from(document.querySelectorAll('li,[role=option],button[data-index]')).find(function (el) {
-                return el.offsetWidth > 0 && el.textContent.replace(/\s+/g, '') === title;
-            });
-            var button = entry;
+            var entries = document.querySelectorAll('li,[role=option],button[data-index]'), button;
+            for (var i = 0; i < entries.length; i++) {
+                if (entries[i].offsetWidth > 0 && entries[i].textContent.replace(/\s+/g, '') === title) {
+                    button = entries[i];
+                    break;
+                }
+            }
             if (!button && step) {
                 var buttons = controls(step > 0 ? /^(下一章|下章|next chapter)$/i : /^(上一章|上章|previous chapter)$/i);
                 button = buttons[turn.tried++];
@@ -109,9 +121,10 @@
         function chapterUrl(row, position) {
             var other = row && String(row.chapterId || row.id);
             if (!other || !/^\d{1,18}$/.test(other)) return null;
-            var url = new URL(current.href);
-            url.searchParams.set(idKey, other);
-            url.searchParams.set(indexKey, position);
+            var url = new URL(location.href), query = fields.slice();
+            query[idField.at] = idField.prefix + other;
+            query[indexField.at] = indexField.prefix + position;
+            url.search = query.join('&');
             return url.href;
         }
         function append(list) {

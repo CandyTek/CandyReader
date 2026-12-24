@@ -27,8 +27,9 @@ final class BookPagePicker extends PageElementPicker {
         String script = "(function(){var v=window.visualViewport,e=document.elementFromPoint("
                 + x + "*(v?v.width:innerWidth)," + y + "*(v?v.height:innerHeight));if(!e)return '';"
                 + (cover ? "var i=e.closest('img')||e.querySelector('img');if(i){"
-                        + "var s=[i.currentSrc,i.getAttribute('data-src'),i.getAttribute('data-original'),i.src]"
-                        + ".find(function(u){return u&&!u.startsWith('data:')});if(s)return new URL(s,i.baseURI).href;}"
+                        + "var sources=[i.currentSrc,i.getAttribute('data-src'),i.getAttribute('data-original'),i.src];"
+                        + "for(var n=0;n<sources.length;n++){var s=sources[n];"
+                        + "if(s&&s.indexOf('data:')!==0)return new URL(s,i.baseURI).href;}}"
                         + "for(;e&&e!==document.body;e=e.parentElement){var bg=getComputedStyle(e).backgroundImage;"
                         + "if(bg.startsWith('url(')&&bg.endsWith(')'))return bg.slice(4,-1).replace(/^[\"']|[\"']$/g,'');}return '';"
                         : "return (e.innerText||e.textContent||'').trim().slice(0,300);") + "})()";

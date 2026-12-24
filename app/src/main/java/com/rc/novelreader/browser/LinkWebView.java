@@ -140,6 +140,7 @@ final class LinkWebView extends WebView {
     }
 
     // Chromium interprets a barrel-button drag as text selection, even over a live link.
+    // Older WebViews only recognize the barrel button as BUTTON_SECONDARY.
     // Send it straight to WebView so this gesture never authorizes a link tap in the browser.
     private void selectText(float x, float y) {
         long now = SystemClock.uptimeMillis();
@@ -156,7 +157,7 @@ final class LinkWebView extends WebView {
             at.pressure = actions[i] == MotionEvent.ACTION_UP ? 0 : 1;
             MotionEvent event = MotionEvent.obtain(now, now + i, actions[i], 1,
                     new MotionEvent.PointerProperties[]{tip}, new MotionEvent.PointerCoords[]{at}, 0,
-                    MotionEvent.BUTTON_STYLUS_PRIMARY, 1, 1, 0, 0, InputDevice.SOURCE_STYLUS, 0);
+                    MotionEvent.BUTTON_SECONDARY, 1, 1, 0, 0, InputDevice.SOURCE_STYLUS, 0);
             super.onTouchEvent(event);
             event.recycle();
         }
@@ -181,7 +182,8 @@ final class LinkWebView extends WebView {
                 + "var a=e&&e.closest('a');if(!a)return null;"
                 + "var walker=document.createTreeWalker(a,4),r=document.createRange(),n,best=Infinity,p=null;"
                 + "while(n=walker.nextNode()){if(!n.data.trim())continue;r.selectNodeContents(n);"
-                + "for(var b of r.getClientRects()){if(b.width<1||b.height<1||b.right<=0||b.left>=w||b.bottom<=0||b.top>=h)continue;"
+                + "for(var boxes=r.getClientRects(),i=0;i<boxes.length;i++){var b=boxes[i];"
+                + "if(b.width<1||b.height<1||b.right<=0||b.left>=w||b.bottom<=0||b.top>=h)continue;"
                 + "var dx=Math.min(10,b.width/2),cx=Math.min(b.right-dx,Math.max(b.left+dx,x)),cy=(b.top+b.bottom)/2,"
                 + "d=(x-cx)*(x-cx)+(y-cy)*(y-cy);if(d<best){best=d;p=[cx/w,cy/h]}}}return p})()", value -> {
             if (token != gesture || browser.current() != tab || tab.pageSeq != document

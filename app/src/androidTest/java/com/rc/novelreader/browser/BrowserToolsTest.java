@@ -63,8 +63,13 @@ public class BrowserToolsTest {
                 assertTrue(scriptDialogNode(a.getString(R.string.ok)).performAction(AccessibilityNodeInfo.ACTION_CLICK));
                 assertEquals(R.string.script_error, (int) Ui.get(() -> tab.scripts.runs.get(invalid.id).state));
                 assertEquals(R.string.js_success, (int) Ui.get(() -> tab.scripts.runs.get(valid.id).state));
+                // WebView 44 and 52 support Promises but cannot parse an async function.
                 result.set(null);
-                Ui.main(() -> tab.runScript(address, document, "console.log('async'); return await Promise.resolve(42);", result::set));
+                Ui.main(() -> tab.web.evaluateJavascript("(async function(){}) instanceof Function", result::set));
+                assertTrue(Ui.waitFor(3000, () -> result.get() != null));
+                String await = "true".equals(result.get()) ? "await " : "";
+                result.set(null);
+                Ui.main(() -> tab.runScript(address, document, "console.log('async'); return " + await + "Promise.resolve(42);", result::set));
                 assertTrue(Ui.waitFor(3000, () -> result.get() != null));
                 org.json.JSONArray async = new org.json.JSONArray(result.get());
                 assertEquals("42", async.getString(1));
@@ -118,7 +123,7 @@ public class BrowserToolsTest {
                 assertEquals("9", menu.message);
                 assertEquals(1, site.hits("/script-lib.js"));
                 assertEquals(1, site.hits("/script-text"));
-                s.code = "return new Promise(resolve => setTimeout(resolve, 4000))";
+                s.code = "return new Promise(function(resolve){setTimeout(resolve,4000)})";
                 ScriptRunner.Run waiting = Ui.get(() -> tab.scripts.run(s, url, -1, false, null));
                 Ui.sleep(200);
                 Ui.main(waiting::stop);

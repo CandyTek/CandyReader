@@ -63,7 +63,10 @@ public class StrictClickTest {
             assertFalse(Tab.offSiteClick(source, other));
             int before = Ui.get(() -> tab.blocked);
             Ui.main(() -> tab.web.evaluateJavascript("document.forms[0].submit()", null));
-            assertTrue(Ui.waitFor(3000, () -> tab.blocked > before && !tab.busy() && source.equals(tab.address())));
+            if (!Ui.waitFor(3000, () -> tab.blocked > before && !tab.busy() && source.equals(tab.address())))
+                fail(Ui.get(() -> "POST after switching lists: blocks " + before + " -> " + tab.blocked
+                        + ", busy=" + tab.busy() + ", address=" + tab.address() + ", visible=" + tab.web.getUrl()
+                        + ", requests=" + site.hits("/portal/")));
             assertEquals(0, site.hits("/portal/"));
             tool(R.string.strict_click_add);
             App.prefs().edit().putBoolean("strict_click", true).commit();
@@ -93,6 +96,43 @@ public class StrictClickTest {
             App.prefs().edit().remove("tools_order").remove("strict_click").remove("strict_navigation")
                     .remove("strict_click_sites").remove("strict_navigation_sites")
                     .remove("strict_click_exceptions").remove("strict_navigation_exceptions").commit();
+        }
+    }
+
+    @Test public void aBlockedClickCannotTurnALaterTimerIntoAClickOrPreventAManualLink() throws Exception {
+        // Keep novel-site filtering out of this test. Only the independent source-site lists apply.
+        AdBlocker.setSiteOff("127.0.0.1", true);
+        App.prefs().edit().putBoolean("links_new_tab", false).commit();
+        try {
+            open("/strict-click/");
+            Tab tab = Ui.get(browser::current);
+            String source = site.url("/strict-click/");
+            String external = site.url("/portal/").replace("127.0.0.1", "localhost");
+            assertTrue(Ui.waitFor(10000, () -> "Clicks".equals(tab.title) && !tab.busy()));
+            StrictSites.CLICK.blacklist.save(java.util.Collections.singleton("127.0.0.1"));
+            tapLink(tab, .1f);
+            assertTrue(Ui.waitFor(5000, () -> tab.blocked > 0));
+            assertEquals(0, site.hits("/portal/"));
+            Ui.main(() -> tab.web.evaluateJavascript("setTimeout(function(){location.href=document.links[0].href},1000)", null));
+            assertTrue("click-only list lets the timer through",
+                    Ui.waitFor(6000, () -> external.equals(tab.address()) && !tab.busy()));
+            assertEquals(1, site.hits("/portal/"));
+            StrictSites.CLICK.blacklist.save(java.util.Collections.emptySet());
+            StrictSites.NAVIGATION.blacklist.save(java.util.Collections.singleton("127.0.0.1"));
+            Ui.main(() -> tab.load(source));
+            assertTrue(Ui.waitFor(10000, () -> "Clicks".equals(tab.title) && !tab.busy()));
+            Ui.main(() -> tab.web.evaluateJavascript("location.href=document.links[0].href", null));
+            Ui.sleep(500);
+            assertEquals(1, site.hits("/portal/"));
+            assertEquals(source, Ui.get(tab::address));
+            tapLink(tab, .1f);
+            assertTrue("automatic-only list lets the manual link through",
+                    Ui.waitFor(6000, () -> external.equals(tab.address()) && !tab.busy()));
+            assertEquals(2, site.hits("/portal/"));
+        } finally {
+            AdBlocker.setSiteOff("127.0.0.1", false);
+            App.prefs().edit().remove("strict_click_sites").remove("strict_navigation_sites")
+                    .remove("links_new_tab").commit();
         }
     }
 
@@ -155,11 +195,8 @@ public class StrictClickTest {
                 Ui.main(toggle);
                 assertFalse(mode.allSites());
                 int exception = mode == StrictSites.CLICK ? R.string.strict_click_except : R.string.strict_navigation_except;
-                android.app.UiAutomation ui = SuiteRunner.I.getUiAutomation();
-                ui.waitForIdle(400, 5000);
-                AccessibilityNodeInfo dialog = ui.getRootInActiveWindow();
-                assertFalse(dialog.findAccessibilityNodeInfosByText(settings.getString(exception)).isEmpty());
-                assertFalse(dialog.findAccessibilityNodeInfosByText(settings.getString(mode.blacklist.add)).isEmpty());
+                Ui.waitForText(settings.getString(exception));
+                Ui.waitForText(settings.getString(mode.blacklist.add));
                 Ui.tapText(settings.getString(R.string.cancel));
                 assertTrue(Ui.waitFor(3000, settings::hasWindowFocus));
                 assertFalse(mode.allSites());
@@ -181,8 +218,9 @@ public class StrictClickTest {
         try {
             open("/strict-navigation/");
             Tab tab = Ui.get(browser::current);
-            assertTrue("timer ran before the slow image finished", Ui.waitFor(10000,
-                    () -> "interactive".equals(tab.title) && !tab.busy()));
+            if (!Ui.waitFor(10000, () -> "interactive".equals(tab.title) && !tab.busy()))
+                fail(Ui.get(() -> "Expected the timer before the slow image: " + tab.title + ", busy=" + tab.busy()
+                        + ", address=" + tab.address() + ", requests=" + site.hits("/b/2.html")));
             assertEquals(0, site.hits("/b/2.html"));
             ArrayBlockingQueue<String> ready = new ArrayBlockingQueue<>(1);
             // Early WebViews ignore the once option, so the swipe handler would also steal the later tap.
@@ -239,8 +277,8 @@ public class StrictClickTest {
                     Ui.waitFor(5000, () -> "Links".equals(tab.title) && !tab.busy()));
             assertEquals(0, site.hits("/portal/"));
             Ui.main(() -> tab.web.evaluateJavascript("document.links[0].onclick=function(e){"
-                    + "e.preventDefault();setTimeout(()=>location.assign('/portal/'),950);"
-                    + "setTimeout(()=>location.assign(this.href),1200)};true", ready::offer));
+                    + "e.preventDefault();var link=this;setTimeout(function(){location.assign('/portal/')},950);"
+                    + "setTimeout(function(){location.assign(link.href)},1200)};true", ready::offer));
             assertEquals("true", ready.poll(5, TimeUnit.SECONDS));
             tapLink(tab, .125f);
             assertTrue("delayed clicked URL and its HTTP redirect complete",

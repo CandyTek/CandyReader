@@ -126,7 +126,8 @@ public final class WebPaging {
                 + "if(old.restore)old.restore();delete window.__novelBlankTap;}";
         String script = divisor > 0 ? "var root=document.documentElement;if(!root)return;"
                 + "var tap=window.__novelBlankTap=function(e){var el=e.target;"
-                + "if(!e.isTrusted||e.defaultPrevented||e.detail<1||!el.closest||el.isContentEditable"
+                // Old Chromium has no Event.isTrusted. A programmatic click has detail zero.
+                + "if(e.isTrusted===false||e.defaultPrevented||e.detail<1||!el.closest||el.isContentEditable"
                 + "||el.closest('a,button,input,textarea,select,label,summary,img,video,audio,canvas,svg,"
                 + "[role=button],[role=link],[role=checkbox],[role=switch],[role=tab],[onclick],[tabindex]')"
                 + "||getComputedStyle(el).cursor==='pointer'||!getSelection().isCollapsed)return;"
@@ -134,7 +135,7 @@ public final class WebPaging {
                 + "var zone=h/" + divisor + ",dir=y<zone?-1:y>=h-zone?1:0;if(!dir)return;"
                 // Smooth CSS scrolling restarts at the incomplete position on every subsequent tap.
                 + "var dy=dir*Math.round(h*" + percent() + "/100);"
-                + "if('scrollBehavior' in root.style)try{window.scrollBy({top:dy,behavior:'instant'});return;}catch(ignored){}"
+                + "if(window.CSS&&CSS.supports('scroll-behavior','auto'))try{window.scrollBy({top:dy,behavior:'instant'});return;}catch(ignored){}"
                 + "window.scrollBy(0,dy);};"
                 + "if(getComputedStyle(root).touchAction==='auto'){var original=root.style.touchAction;"
                 + "root.style.touchAction='manipulation';tap.restore=function(){"

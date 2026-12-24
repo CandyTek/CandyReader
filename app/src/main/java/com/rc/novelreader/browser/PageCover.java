@@ -82,8 +82,8 @@ final class PageCover {
         WebView web = tab.web;
         if (web == null) return;
         int document = tab.pageSeq;
-        String script = "(function(u){var i=Array.from(document.images).find(function(e){"
-                + "return e.complete && e.naturalWidth && (e.currentSrc===u || e.src===u)});"
+        String script = "(function(u){var i,images=document.images;for(var j=0;j<images.length;j++){"
+                + "var e=images[j];if(e.complete&&e.naturalWidth&&(e.currentSrc===u||e.src===u)){i=e;break;}}"
                 + "if(i){try{var c=document.createElement('canvas'),s=Math.min(1,450/i.naturalWidth,600/i.naturalHeight);"
                 + "c.width=Math.max(1,i.naturalWidth*s);c.height=Math.max(1,i.naturalHeight*s);"
                 + "c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/png')}catch(e){}}"

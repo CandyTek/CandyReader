@@ -12,6 +12,8 @@ them into a native reading experience with a bookshelf and whole-book caching.
 
 - Package `com.rc.novelreader`, min SDK 23, target SDK 34, plain Java + framework views.
 - The sniffer uses [jsoup](https://jsoup.org) and QR decoding uses [ZXing](https://github.com/zxing/zxing) core. WebView uses a Java ad filter by default and Brave's [adblock-rust](https://github.com/brave/adblock-rust) in the full build.
+- All editions use [Java API desugaring](https://developer.android.com/studio/write/java8-support)
+  with `desugar_jdk_libs_nio 2.1.5` for chapter parsing on Android 6 and 7. See **Settings → About and updates → Open source licenses**.
 - UI languages: English and Simplified Chinese.
 - **Settings → About and updates** keeps the installed edition and selects a compatible CPU architecture. Switch editions explicitly. Startup checks, preview releases and the backup index default to off. Downloads can run in the background, pause and resume. Installation requires approval.
 
@@ -592,10 +594,6 @@ by the browser. Automatic retry is enabled by default while reading. Search sugg
 default too.
 
 ## Not included
-
-On Android 7.0, tests of both v1.0.1 and v1.0.2 found that automatic chapter detection failed.
-This also affected saving inline character images. **Tools → Reading view** still opens the
-displayed web text and its links.
 
 App updates require compatible packages from the same project with the same application ID and signing certificate. GitHub hosts both the backup index and APKs. An outage of its download service can affect both. Silent installation and downgrades are unsupported.
 

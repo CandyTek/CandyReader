@@ -256,9 +256,14 @@ public final class WebFetcher {
             + "window.dispatchEvent(new Event('scroll'));d.dispatchEvent(new Event('scroll'));"
             // "pull up to continue" readers listen for the finger, not for the scroll position
             + "var w=window.innerWidth,v=window.innerHeight,x=w/2,t=d.elementFromPoint(x,v*0.6)||d.body;"
-            + "var fire=function(type,y,end){var p=new Touch({identifier:1,target:t,clientX:x,clientY:y,pageX:x+window.scrollX,"
-            + "pageY:y+window.scrollY,screenX:x,screenY:y});t.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,"
-            + "touches:end?[]:[p],targetTouches:end?[]:[p],changedTouches:[p]}));};"
+            + "var fire=function(type,y,end){var point={identifier:1,target:t,clientX:x,clientY:y,pageX:x+window.scrollX,"
+            + "pageY:y+window.scrollY,screenX:x,screenY:y},event;"
+            + "try{var p=new Touch(point);event=new TouchEvent(type,{bubbles:true,cancelable:true,"
+            + "touches:end?[]:[p],targetTouches:end?[]:[p],changedTouches:[p]});}"
+            // WebView 44 has touch listeners but no public Touch constructor.
+            + "catch(unsupported){event=new Event(type,{bubbles:true,cancelable:true});"
+            + "event.touches=event.targetTouches=end?[]:[point];event.changedTouches=[point];}"
+            + "t.dispatchEvent(event);};"
             + "fire('touchstart',v*0.8);for(var k=1;k<=8;k++)fire('touchmove',v*(0.8-0.08*k));fire('touchend',v*0.16,true);"
             + "t.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:v,clientX:x,clientY:v*0.6}));"
             + "}catch(err){}return location.href;})()";
