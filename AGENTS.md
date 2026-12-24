@@ -135,9 +135,10 @@ sh tools/devtest.sh com.rc.novelreader.data.LibraryTest     # some classes, comm
   end of book, saved place, a huge paragraph), the browser on screen (sniffing, 14 + 20 tabs with at most six
   WebViews, incognito, pages that are not pages), every other activity empty and full (120 books, 1500
   history rows) and opened with nonsense extras.
-- `ArticleReaderTest` covers page controls, in-place navigation, display preferences and saving inline
-  character images without another request. `ShelfImportTest` covers the four entry points, rotation,
-  cancellation, repeated links and renames. The actual storage permission flow needs a manual check.
+- `ArticleReaderTest` covers simultaneous page and chapter controls, in-place navigation, refresh and
+  failure recovery, display preferences and saving inline character images without another request.
+  `ShelfImportTest` covers the four entry points, the scanner's file-picker fallback, rotation,
+  cancellation, repeated links and renames. Verify system storage permissions manually.
 
 ### Smoke test under hard conditions (`tools/smoke.py`)
 
@@ -376,8 +377,10 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   system speech engine are released when the document changes, the user closes the toolbar or the browser pauses.
 - `ReadingView` owns a temporary `ArticleReader` dialog. It shares `PageView`, `ReaderDisplayPanel`
   and `ReaderPrefs` with the reader. Do not create a book, a reading place or a chapter request here.
-  `reading-page.js` discovers page controls without activating them. Only a user action navigates or
-  clicks one. Keep stale sniffer results out of the next document, including in-place text changes.
+  `reading-page.js` discovers controls without activating them. `ReadingLinks` keeps separate page and
+  chapter targets in each direction. Only a user action navigates, clicks a control or reloads the tab.
+  Keep the old reader visible during a refresh and preserve the text offset. WebView can report an HTTP
+  error before the matching page start. Keep stale results out of new documents and in-place text changes.
   The separate save action imports just the displayed text and inline character images through
   `ShelfImport` and `LocalBooks`. `GlyphImages.snapshot` uses only pixels already captured in the tab.
 - `FontFiles` holds imported files in the backed-up fonts directory. The browser stores an imported file
@@ -477,6 +480,8 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   optional filler filtering and translation, text rules and script conversion. Display text lives in memory.
   Offsets (progress, bookmarks, selection, speech) refer to the shown text. After changing a rule or the
   filter call `reprocess()`.
+  `FillerFilter` requires evidence of a note or promotion at the edge. Repetition, dialogue, or a
+  general mention of a vote or ticket is insufficient. Keep both positive and negative cases in its tests.
 - `-PofflineTranslate=true` builds the local CPU engine and bundles the MPL 2.0 Firefox en-zh model and
   two vocabularies. `app/src/offlineTranslate/model.gradle` pins their hashes. The JNI graph and tokenizer
   are specific to these files. No third-party inference library is needed. Keep the model optional,
@@ -808,12 +813,16 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
   `BookActions` is the long-press sheet. Tapping the current star again clears the rating.
   A shelf rename sets `pickedTitle`. Match later chapters against the original `sourceTitle`.
   `BookOpening` positions the shelf snapshot and cover in screen coordinates across cutout insets.
+  Capture the opaque shelf once at native size within the memory budget, then reuse it for every frame.
   Its frame clock advances on focused pre-draws. Startup stalls must leave intermediate frames visible.
 - `ShelfImport` handles pasted text and confirmed web addresses (including QR results). Use the same
   off-screen `WebFetcher` for all web imports. Persist the one rendered document without fetching
-  a catalogue or neighboring chapters. `BookScan` asks for shared-storage access only on explicit
-  manual scans. It lists metadata on a worker and sends only selected files to `BookImport`.
-- Directory trimming is online-only. Earlier and later refer to chapter indices even in a reversed list.
+  a catalogue or neighboring chapters. `BookScanActivity` asks for shared-storage access only on explicit
+  manual scans. Its retained `BookScan` lists and filters metadata on a worker. Only checked files reach
+  `BookImport`. Keep large results and import queues out of activity result extras. Select all affects only
+  visible entries, and filtered-out selections remain checked.
+- Directory trimming is online-only. Register no long-click listener for local books, so accessibility
+  services also omit the action. Earlier and later refer to chapter indices even in a reversed list.
   Retain the selected chapter. When removing earlier rows, preserve surviving IDs and reading offsets.
   A schema change needs a version bump and an `onUpgrade` step; `onCreate` must build the same result.
 - Chapter text lives in files, not the database. Books without a contents page are "linked" books chained
@@ -916,8 +925,11 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
   the reader's font and background pickers remains untested on a device. The screen-off timer was
   checked only by reading the code.
 - The AI assistant has never made a real request (no key at hand): only its settings dialog was opened.
-  WebDAV upload/download, EPUB import on a device (unit test only), the word-list review cards, the night
+  WebDAV upload/download, the word-list review cards, the night
   schedule, shake, double tap and the brightness edge are untested on a device.
+- On Android 13, shared-storage permission, path search, format and size filters, sorting, rotation,
+  one TXT import and a mixed EPUB, DOCX and PDF batch were checked with generated files. Removable
+  storage and the pre-Android 11 permission flow remain untested.
 - Simplified to traditional is one character to one character (first OpenCC candidate), so the usual
   one-to-many slips appear; no phrase table.
 - Never exercised on a device: location / camera / microphone prompts, full-screen video, file upload,

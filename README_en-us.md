@@ -134,6 +134,10 @@ background tabs cost nothing until shown (at most six stay live, older ones relo
   part of it directly on the page with WebView’s selection handles), desktop site, night mode
   (colour inversion), image controls (show, hide on mobile data, hide), text zoom, reading view, view source, print or save as PDF, save
   offline (MHT), add to home screen, full-screen browsing, full-screen video, file upload.
+- **Reading view** opens a temporary reader for the displayed document. Tap the center to show the controls.
+  If the site offers both chapter and page navigation, the menu shows both sets. It also supports buttons
+  that replace the text in place. Refresh reloads the current tab and keeps the reading position where
+  possible. A failed refresh leaves the previous text available. Nothing is prefetched or added to the shelf.
 - **Site permissions** - location, camera and microphone are asked per request; HTTP authentication, form
   resubmission and "open another app" prompts; pages can never launch other apps without a tap and a confirmation.
 - **Settings** opens a category index. Each category has its own page. Browser options include the
@@ -233,9 +237,10 @@ WebView (`net/WebFetcher`) for pages built by JavaScript or hidden behind inters
 `PageView` typesets chapters itself and renders them as pages (cover / slide / instant turn) or as a
 continuous vertical scroll, keeping the previous and next chapter loaded so turning never waits at a
 chapter boundary. `ReaderActivity` adds the menus: contents drawer (cached chapters highlighted,
-reversible, with a long press on an online chapter to discard later cached chapters and rediscover their links), chapter slider,
+reversible, with a long press on an online chapter to clear earlier or later chapters while keeping the selected one), chapter slider,
 a separate slider for pages within the open chapter (tap the page count to enter a number), font size, line spacing, themes with a night toggle, brightness, volume-key
 paging, reload chapter, open the original page.
+The contents drawer hides the clear and refresh actions for local books.
 While a chapter loads the page shows its heading, a spinner, the step the fetch is at (contacting the site,
 background browser, retry after an ad, looking for the next chapter) and the seconds waited; turning on
 waits until it is there instead of skipping it. A chapter that fails says why in plain words with the
@@ -305,8 +310,9 @@ automatic additions. The existing exit preference still applies to unshelved boo
 - **Break reminder**: after N minutes of reading the reader locks for M minutes.
 - **Read aloud** with the system text-to-speech engine: the spoken passage is marked and the page follows,
   speed, pitch, sleep timer, continues into the next chapter and with the screen off.
-- **Filler filter**: author notes, vote begging, thanks to donors, group plugs and lines repeated in every
-  chapter are left out at the start and end of chapters (`sniff/FillerFilter`, can be switched off).
+- **Filler filter** removes clear author notes, requests for votes, donor thanks and promotions at chapter
+  boundaries. Repetition alone does not remove dialogue or narration. Switch off the filter to read the
+  original text. The cached copy stays intact.
 - **Selection**: long-press selects the word under the finger (keep the finger down and move to take more).
   The two handles hang under the line, outside the selected text, and are held, not aimed at: the selection
   follows the handle's corner while a magnifier shows the spot (Android 9+); pull a handle past the other
@@ -354,10 +360,19 @@ automatic additions. The existing exit preference still applies to unshelved boo
   endpoint): chapter summary, "the story so far", questions answered only from what you have read, explaining
   and translating a selection.
 
-Tap **Import** on an empty shelf or **+** when the shelf has books. You can also choose **Import local books**
-in the shelf menu. Select one or more TXT (UTF-8, UTF-16, GBK), EPUB, DOCX or PDF files.
+Tap **Import** on an empty shelf or choose **Import books → From files** in the shelf menu.
+Select one or more TXT (UTF-8, UTF-16, GBK), EPUB, DOCX or PDF files.
 A single imported book opens immediately. A batch stays on the shelf and reports any skipped or failed files.
 The first PDF in a batch lets you choose the reading mode for the remaining PDFs.
+
+**Scan storage for books** opens a separate screen for shared storage and mounted cards. Each row shows
+the format icon, file name, size, modification time and folder. Search by name or folder, select one or
+more formats, set an inclusive minimum size in KB or MB, and sort by name, size or modification date in
+either direction. The limit is 200 MB per file. Select all applies only to the visible results. Selections
+survive rotation and filtering, and the screen counts selected files hidden by filters. The app reads the
+contents only when you import checked files. Scanning starts manually and needs all files access on
+Android 11 and later. Use the folder button for the system picker without granting that permission.
+
 **Backup and restore** saves the shelf, progress, settings, notes, statistics and word list in one zip.
 You can include cached text and save to a file or a WebDAV folder.
 
@@ -379,7 +394,8 @@ bookmarked. Browser history can group consecutive visits to a site, with a tap t
 
 The shelf count reflects the current filters. For books without cover art, the app generates a landscape
 cover locally from the title. A pin marks the top left of a pinned cover. Reading progress appears just
-below the title.
+below the title. Opening a book reuses a single shelf image at the original resolution where possible.
+Large screens and limited free memory reduce the capture size proportionally.
 
 Long-press a book to open its action sheet. Tap a star to rate the book and tap the same star again to
 clear the rating. The icons below the stars include moving the book to a folder and marking it finished.
