@@ -1,0 +1,1 @@
+Fixed a loading indicator that could stay on after opening a link in older Android 6 WebViews. Reading view now follows fast page and chapter links even when WebView reports the load events out of order.

@@ -32,18 +32,18 @@ git push
 
 ## 发版清单
 
-1. 确定版本名和比上一版更大的 `versionCode`。同一批的包名、签名证书、版本名和版本码必须一致。正式版和测试版共享递增序列。例如 `1.0.2` 用 3，之后的 `1.1.0-beta.1` 用 4，`1.1.0` 用 5。
+1. 确定版本名和比上一版更大的 `versionCode`。同一批的包名、签名证书、版本名和版本码必须一致。正式版和测试版共享递增序列。例如 `1.0.3` 用 4，之后的 `1.1.0-beta.1` 用 5，`1.1.0` 用 6。
 2. 在仓库根目录用 PowerShell 构建。全功能版需要项目规定的 NDK、CMake、中文识别模型和翻译模型，见[主项目构建说明](../README.md)。缓存齐全后可加 `-Offline`。
 
    ```powershell
-   .\tools\build-update-apks.ps1 -Version 1.0.2 -VersionCode 3
+   .\tools\build-update-apks.ps1 -Version 1.0.3 -VersionCode 4
    ```
 
-3. 从 `app/build/updates/1.0.2-3/unsigned/` 取出三个文件，使用原有正式发布密钥签名，将签名结果存入单独的目录。以下示例使用 `signed/`。不要覆盖发布密钥，不要上传未签名包或调试包。
+3. 从 `app/build/updates/1.0.3-4/unsigned/` 取出三个文件，使用原有正式发布密钥签名，将签名结果存入单独的目录。以下示例使用 `signed/`。不要覆盖发布密钥，不要上传未签名包或调试包。
 4. **完成签名后**再运行下列命令。工具使用 Android SDK 的 `aapt` 和 `apksigner`，核对版本和包内标识，验证签名并检查本批证书的一致性。它不持有旧版证书，请在发布前另行比对上一版证书指纹。
 
    ```powershell
-   python tools/update_index.py v1.0.2 signed/candyreader.apk signed/candyreader_adblock_arm64.apk signed/candyreader_all_arm64.apk --output signed/updates.json
+   python tools/update_index.py v1.0.3 signed/candyreader.apk signed/candyreader_adblock_arm64.apk signed/candyreader_all_arm64.apk --output signed/updates.json
    ```
 
    可加 `--notes 文件名` 读取 UTF-8 发布说明。文件名与标签区分大小写。清单只包含包的元数据、SHA-256 和对应 GitHub 下载地址。
@@ -56,7 +56,7 @@ git push
 | `candyreader_adblock_arm64.apk` | 原生广告过滤 | arm64-v8a |
 | `candyreader_all_arm64.apk` | 原生广告过滤、中文 OCR、离线翻译 | arm64-v8a |
 
-单独构建可用 `-PreaderVersion=1.0.2 -PreaderVersionCode=3` 指定版本，`-PupdateAbi=arm64` 限定架构。另支持 `arm32`、`x86`、`x86_64`、`universal`。通用包省略架构后缀。其他功能组合会生成独立标识，例如 `adblock_chineseocr`。功能标识取自编译开关，关闭应用内的广告过滤不会改变它。
+单独构建可用 `-PreaderVersion=1.0.3 -PreaderVersionCode=4` 指定版本，`-PupdateAbi=arm64` 限定架构。另支持 `arm32`、`x86`、`x86_64`、`universal`。通用包省略架构后缀。其他功能组合会生成独立标识，例如 `adblock_chineseocr`。功能标识取自编译开关，关闭应用内的广告过滤不会改变它。
 
 ## 运行规则
 

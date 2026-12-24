@@ -493,6 +493,7 @@ final class Tab {
 
     /** Shows the progress bar from the moment a page is asked for, not from the moment it answers. */
     void begin() {
+        earlyFinish = null;
         rejectedNavigation = rejectedStart = null;
         documentVisible = false;
         heldNavigation = null;
@@ -535,6 +536,7 @@ final class Tab {
 
     void stop() {
         if (web == null) return;
+        earlyFinish = null;
         cancelReadingClick();
         web.stopLoading();
         starting = false;
@@ -550,6 +552,7 @@ final class Tab {
 
     void destroyWeb() {
         webFont.reset();
+        earlyFinish = null;
         clickSite = null;
         committedPage = null;
         documentVisible = false;
@@ -602,6 +605,8 @@ final class Tab {
     }
 
     private String readingDestination;
+    // WebView 44 can send title, finish, start, commit in that order for a fast page.
+    private String earlyFinish;
     // Older WebViews can report starts for both legs of an already refused redirect,
     // sometimes after the finish callback. Neither leg replaced the displayed page.
     private String rejectedNavigation, rejectedStart;
@@ -654,6 +659,7 @@ final class Tab {
     }
 
     private void navigationBlocked(String target) {
+        earlyFinish = null;
         rejectedNavigation = target;
         rejectedStart = navUrl;
         navUrl = clickSite = null;
@@ -763,7 +769,7 @@ final class Tab {
         return true;
     }
 
-    private final class Client extends WebViewClient {
+    final class Client extends WebViewClient {
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, String u) {
             WebView.HitTestResult hit = view.getHitTestResult();
@@ -896,6 +902,8 @@ final class Tab {
             if (view != web) return;
             if (u != null && (u.equals(rejectedStart) || !u.equals(view.getUrl())
                     && (u.equals(rejectedNavigation) || readingDestination != null && offSiteClick(clickSite, u)))) return;
+            String finished = earlyFinish;
+            earlyFinish = null;
             rejectedNavigation = rejectedStart = null;
             // A chain of HTTP redirects may report several starts before any document commits.
             if (!loading || documentVisible) {
@@ -934,6 +942,8 @@ final class Tab {
             sniffPending = false;
             heldNavigation = null;
             a.onTabChanged(Tab.this);
+            if (finished != null && finished.equals(u) && web == view && finished.equals(view.getUrl())
+                    && view.getProgress() == 100) finishPage(view, finished);
         }
 
         @Override
@@ -962,6 +972,24 @@ final class Tab {
                 }
                 return;
             }
+            if (!loading && AdBlocker.http(u)) {
+                // Wait for the matching start so scripts, history and reading belong to the new
+                // document. A fragment change can legitimately finish without a start.
+                earlyFinish = u;
+                int document = pageSeq;
+                boolean duplicate = documentVisible && !starting && u.equals(committedPage);
+                App.MAIN.postDelayed(() -> {
+                    if (view != web || document != pageSeq || !u.equals(earlyFinish)) return;
+                    earlyFinish = null;
+                    if (!duplicate && u.equals(view.getUrl())) finishPage(view, u);
+                }, 250);
+                return;
+            }
+            finishPage(view, u);
+        }
+
+        private void finishPage(WebView view, String u) {
+            earlyFinish = null;
             committedPage = u;
             // When finish comes first, clear the previous page's tap now. A later commit
             // callback must not consume a tap the user has already made on this page.

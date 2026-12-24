@@ -35,7 +35,7 @@ builds it as `:updater` so edits take effect on the next Candy Reader build. Ope
 `github-rc-updater-android/` separately to run the sample. Push library changes first, then commit the
 updated submodule pointer in Candy Reader.
 
-**Publishing** uses the [Candy Reader release checklist](docs/UPDATING.md). Run `tools/build-update-apks.ps1 -Version 1.0.2 -VersionCode 3` to build Lite, ARM64 advanced ad blocking and ARM64 Full. Sign the three APKs with the same existing release key before generating the optional backup index and attaching them to one GitHub release.
+**Publishing** uses the [Candy Reader release checklist](docs/UPDATING.md). Run `tools/build-update-apks.ps1 -Version 1.0.3 -VersionCode 4` to build Lite, ARM64 advanced ad blocking and ARM64 Full. Sign the three APKs with the same existing release key before generating the optional backup index and attaching them to one GitHub release.
 
 **Browser ad blocking** defaults to Lite (`adblock=false` in `gradle.properties`). It includes a Java filter,
 a small offline host list and element hiding. Run `gradlew.bat -Padblock=true :app:assembleDebug` or

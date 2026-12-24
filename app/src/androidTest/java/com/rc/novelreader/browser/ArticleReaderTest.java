@@ -8,6 +8,8 @@ import android.graphics.Canvas;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.TextView;
 
 import com.rc.novelreader.App;
@@ -143,6 +145,55 @@ public class ArticleReaderTest {
             assertEquals("Second letter", shown(reader).bookTitle());
             assertEquals(0, site.hits("/paper/a"));
             assertEquals(1, site.hits("/paper/b"));
+        }
+    }
+
+    @Test public void finishBeforeStartStillUpdatesTheReaderWithoutReloading() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            ArticleReader first = read(site, "/paper/a");
+            String next = site.url("/paper/b");
+            int previous = Ui.get(() -> tab.pageSeq);
+            // Reproduce the WebView 44 order deterministically on any device. The page itself
+            // is fetched and rendered normally. Only delivery of the callbacks is reordered.
+            Ui.main(() -> tab.web.setWebViewClient(new WebViewClient() {
+                final Tab.Client client = tab.new Client();
+                boolean sent;
+
+                @Override public void onPageFinished(WebView view, String url) {
+                    if (sent || !next.equals(url)) return;
+                    sent = true;
+                    client.onPageFinished(view, url);
+                    view.post(() -> {
+                        client.onPageStarted(view, url, null);
+                        client.onPageCommitVisible(view, url);
+                    });
+                }
+            }));
+            tap(first, R.id.btnNext);
+            assertEquals("Second letter", shown(first).bookTitle());
+            assertEquals(previous + 1, (int) Ui.get(() -> tab.pageSeq));
+            assertFalse(Ui.get(tab::busy));
+            assertEquals(next, Ui.get(tab::address));
+            assertEquals(1, site.hits("/paper/a"));
+            assertEquals(1, site.hits("/paper/b"));
+        }
+    }
+
+    @Test public void lateFinishCannotCompleteANewReloadAtTheSameAddress() throws Exception {
+        try (MiniSite site = new MiniSite()) {
+            open(site, "/paper/a");
+            String address = site.url("/paper/a");
+            Tab.Client client = tab.new Client();
+            Ui.main(() -> {
+                client.onPageFinished(tab.web, address);
+                tab.begin();
+                client.onPageStarted(tab.web, address, null);
+            });
+            Ui.sleep(400);
+            assertTrue(Ui.get(tab::busy));
+            Ui.main(() -> client.onPageFinished(tab.web, address));
+            assertFalse(Ui.get(tab::busy));
+            assertEquals(1, site.hits("/paper/a"));
         }
     }
 

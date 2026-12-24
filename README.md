@@ -28,7 +28,7 @@ adb install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk
 
 **更新库联调**可直接修改 `github-rc-updater-android/updater/`。Android Studio 将它作为 `:updater` 模块编译，改动会在下次构建糖果阅读时生效。单独打开 `github-rc-updater-android/` 可运行示例。详见[联调和更新子模块](docs/UPDATING.md)。
 
-**应用发布**使用[糖果阅读发版清单](docs/UPDATING.md)。运行 `tools/build-update-apks.ps1 -Version 1.0.2 -VersionCode 3` 可一次构建青春版、ARM64 广告增强版和 ARM64 全功能版。分别用同一正式密钥签名后，再生成备用清单并上传到同一个 GitHub Release。
+**应用发布**使用[糖果阅读发版清单](docs/UPDATING.md)。运行 `tools/build-update-apks.ps1 -Version 1.0.3 -VersionCode 4` 可一次构建青春版、ARM64 广告增强版和 ARM64 全功能版。分别用同一正式密钥签名后，再生成备用清单并上传到同一个 GitHub Release。
 
 **浏览器广告拦截**默认使用青春版（`adblock=false`），包含 Java 过滤器、小型离线域名表和元素隐藏工具。运行 `gradlew.bat -Padblock=true :app:assembleDebug` 或 `gradlew.bat -Padblock=true :app:assembleRelease` 可打包广告增强版，加入原生引擎、EasyList 快照和替代资源。各版本都能在**设置 → 广告拦截**中关闭过滤，也可以从工具菜单仅对当前网站关闭。
 

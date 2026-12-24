@@ -405,6 +405,9 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   engine reporting progress under 100), not from `onPageStarted`, which only comes once the server has
   answered; the shown value never drops under `FIRST_PROGRESS`. Reload through `Tab.reload()`, stop through
   `Tab.stop()`. `loading` keeps its old meaning (between started and finished) for sniffing and injection.
+  WebView 44 can report a finished page just before the matching start. Preserve the start's document
+  counter, pair the callbacks once and discard any pending finish on a new navigation, stop or teardown.
+  `ArticleReaderTest` reorders those callbacks on a real page and checks a same-address reload.
 - `WebFetcher` looks at a short page (under 600 characters) four more times, a second apart, before taking it;
   with an error status it is taken after one 1.5 s grace. It used to wait out the whole 25 s for either.
 - Tab swipes live in `BrowserActivity.dispatchTouchEvent`: a touch that starts on `topBar` (address not being
