@@ -107,7 +107,6 @@ public class ShelfActivity extends Activity implements Events.Listener {
             }
         });
         findViewById(R.id.emptyImport).setOnClickListener(this::importBooks);
-        findViewById(R.id.btnImport).setOnClickListener(this::importBooks);
 
         adapter = new BaseAdapter() {
             @Override
@@ -614,7 +613,6 @@ public class ShelfActivity extends Activity implements Events.Listener {
         int count = books.size();
         ((TextView) findViewById(R.id.bookCount)).setText(count == 0 ? ""
                 : getResources().getQuantityString(R.plurals.shelf_book_count, count, count));
-        findViewById(R.id.btnImport).setVisibility(count == 0 && !categories.active() ? View.GONE : View.VISIBLE);
         findViewById(R.id.emptyShelf).setVisibility(count == 0 ? View.VISIBLE : View.GONE);
         if (count == 0) {
             boolean filtered = categories.active();

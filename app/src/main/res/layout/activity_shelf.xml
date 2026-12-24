@@ -52,13 +52,6 @@
             </LinearLayout>
 
             <ImageButton
-                android:id="@+id/btnImport"
-                style="@style/BarButton"
-                android:contentDescription="@string/sh_import"
-                android:src="@drawable/ic_add"
-                android:visibility="gone" />
-
-            <ImageButton
                 android:id="@+id/btnBrowser"
                 style="@style/BarButton"
                 android:contentDescription="@string/open_browser"
