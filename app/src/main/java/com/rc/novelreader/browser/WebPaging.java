@@ -57,6 +57,7 @@ public final class WebPaging {
 
     static int tapDivisor() {
         switch (App.prefs().getString("web_blank_turn", "0")) {
+            case "1": return 1;
             case "2": return 2;
             case "3": return 3;
             case "4": return 4;
@@ -132,7 +133,7 @@ public final class WebPaging {
                 + "[role=button],[role=link],[role=checkbox],[role=switch],[role=tab],[onclick],[tabindex]')"
                 + "||getComputedStyle(el).cursor==='pointer'||!getSelection().isCollapsed)return;"
                 + "var v=window.visualViewport,h=v?v.height:innerHeight,y=e.clientY-(v?v.offsetTop:0);"
-                + "var zone=h/" + divisor + ",dir=y<zone?-1:y>=h-zone?1:0;if(!dir)return;"
+                + (divisor == 1 ? "var dir=1;" : "var zone=h/" + divisor + ",dir=y<zone?-1:y>=h-zone?1:0;if(!dir)return;")
                 // Smooth CSS scrolling restarts at the incomplete position on every subsequent tap.
                 + "var dy=dir*Math.round(h*" + percent() + "/100);"
                 + "if(window.CSS&&CSS.supports('scroll-behavior','auto'))try{window.scrollBy({top:dy,behavior:'instant'});return;}catch(ignored){}"

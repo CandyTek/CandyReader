@@ -49,12 +49,14 @@
     </string-array>
     <string-array name="web_blank_names">
         <item>@string/rd_off</item>
+        <item>@string/web_blank_down</item>
         <item>@string/web_blank_halves</item>
         <item>@string/web_blank_thirds</item>
         <item>@string/web_blank_quarters</item>
     </string-array>
     <string-array name="web_blank_values" translatable="false">
         <item>0</item>
+        <item>1</item>
         <item>2</item>
         <item>3</item>
         <item>4</item>

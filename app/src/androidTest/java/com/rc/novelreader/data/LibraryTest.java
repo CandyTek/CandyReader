@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import com.rc.novelreader.App;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.shelf.CacheJobsActivity;
 import com.rc.novelreader.shelf.DownloadService;
@@ -210,6 +211,79 @@ public class LibraryTest {
         assertEquals(2, Db.chapters(id).size());
         assertEquals(next, Db.chapters(id).get(1).url);
         assertEquals(0, site.totalHits());
+    }
+
+    @Test public void shelfChecksOnlyCachedTailsAndSavesJustOneNewLinkPerBook() throws Exception {
+        Book listed = open("/b/");
+        Library.setShelf(listed.id, true);
+        long chain = Library.openFromChapter(PageFetcher.fetch(site.url("/solo/1.html"), null, true))[0];
+        Library.setShelf(chain, true);
+        assertFalse(Db.chapterAt(chain, 1).cached);
+        site.resetHits();
+        try {
+            App.prefs().edit().putBoolean("auto_check_updates", true).apply();
+            assertEquals(0, Library.checkUpdates());
+            assertEquals(0, site.totalHits());
+
+            Chapter last = Db.chapterAt(listed.id, 11);
+            Library.loadChapter(listed, last, false);
+            Library.write(Library.file(listed.id, last.id), "Saved last page");
+            Library.saveProgress(listed.id, 11, 5);
+            site.soloChapters = 2;
+            Library.openFromChapter(PageFetcher.fetch(site.url("/solo/2.html"), null, true));
+            site.resetHits();
+            assertEquals(0, Library.checkUpdates());
+            assertEquals(1, site.hits("/solo/2.html"));
+            assertEquals(1, site.hits("/b/12.html"));
+            assertEquals(2, site.totalHits());
+
+            site.soloChapters = 5;
+            site.chapters = 15;
+            site.resetHits();
+            assertEquals(2, Library.checkUpdates());
+            assertEquals(1, site.hits("/solo/2.html"));
+            assertEquals(1, site.hits("/b/12.html"));
+            assertEquals(2, site.totalHits());
+            assertEquals("Saved last page", Library.cachedText(last));
+            assertEquals(5, Db.book(listed.id).curOffset);
+            assertEquals(11, Db.book(listed.id).curIdx);
+            assertEquals(site.url("/b/13.html"), Db.chapterAt(listed.id, 12).url);
+            assertEquals(site.url("/solo/3.html"), Db.chapterAt(chain, 2).url);
+            for (long id : new long[]{listed.id, chain}) {
+                Book updated = Db.book(id);
+                assertTrue(updated.linked);
+                assertEquals(1, updated.newCount);
+                assertTrue(updated.updatedAt > 0);
+                assertFalse(Db.chapterAt(id, updated.chapterCount - 1).cached);
+            }
+            assertEquals(0, Library.checkUpdates());
+            assertEquals(2, site.totalHits());
+        } finally {
+            App.prefs().edit().remove("auto_check_updates").apply();
+        }
+    }
+
+    @Test public void shelfSkipsLockedLocalRemovedAndMissingTails() throws Exception {
+        Book b = open("/b/");
+        Chapter last = Db.chapterAt(b.id, 11);
+        Library.loadChapter(b, last, false);
+        site.resetHits();
+        try {
+            App.prefs().edit().putBoolean("auto_check_updates", true).apply();
+            assertEquals(0, Library.checkUpdates());
+            Library.setShelf(b.id, true);
+            PrivateFolder.lock();
+            Db.get().execSQL("UPDATE books SET folderId=? WHERE id=?", new Object[]{PrivateFolder.ID, b.id});
+            assertEquals(0, Library.checkUpdates());
+            Db.get().execSQL("UPDATE books SET folderId=NULL,urlKey='local:test' WHERE id=?", new Object[]{b.id});
+            assertEquals(0, Library.checkUpdates());
+            Db.get().execSQL("UPDATE books SET urlKey=? WHERE id=?", new Object[]{b.urlKey, b.id});
+            assertTrue(Library.file(b.id, last.id).delete());
+            assertEquals(0, Library.checkUpdates());
+            assertEquals(0, site.totalHits());
+        } finally {
+            App.prefs().edit().remove("auto_check_updates").apply();
+        }
     }
 
     @Test public void inlineGlyphIsFetchedOnceAndSurvivesCachedReading() throws Exception {

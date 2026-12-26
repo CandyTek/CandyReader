@@ -362,7 +362,7 @@ public final class Library {
             // A fresh browser snapshot can supply the missing next chapter for an older cached book.
             if (cc.nextUrl != null && !cc.nextInChapter) {
                 Book b = Db.book(c.bookId);
-                if (b != null && b.linked) appendLinked(b.id, c.id, cc.nextUrl);
+                if (b != null && b.linked) appendLinked(b.id, c.id, cc.nextUrl, LinkSource.CHAPTER);
             }
             return false;
         }
@@ -414,7 +414,8 @@ public final class Library {
     private static void registerNext(Book book, long sourceId, ChapterContent page, boolean verifyTail) {
         if (page.nextUrl == null) return;
         if (page.nextInChapter) insertContinuation(book.id, sourceId, page.nextUrl);
-        else if (book.linked || verifyTail) appendLinked(book.id, sourceId, page.nextUrl, verifyTail);
+        else if (book.linked || verifyTail) appendLinked(book.id, sourceId, page.nextUrl,
+                verifyTail ? LinkSource.TAIL : LinkSource.CHAPTER);
     }
 
     /** A catalogue usually lists only the first web page of a chapter. */
@@ -438,32 +439,37 @@ public final class Library {
         Events.post(Events.BOOK, bookId);
     }
 
-    /** Only the tail can grow, except for a gap verified against a displayed profile. */
-    private static void appendLinked(long bookId, long chapterId, String nextUrl) {
-        appendLinked(bookId, chapterId, nextUrl, false);
-    }
+    private enum LinkSource { CHAPTER, TAIL, SHELF }
 
-    private static void appendLinked(long bookId, long chapterId, String nextUrl, boolean allowListedTail) {
+    /** Only the tail can grow, except for a gap verified against a displayed profile. */
+    private static boolean appendLinked(long bookId, long chapterId, String nextUrl, LinkSource from) {
         String key = Urls.normalize(nextUrl);
         SQLiteDatabase db = Db.get();
         synchronized (Library.class) {
-            if (Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=? AND urlKey=?", String.valueOf(bookId), key) > 0) return;
-            int n = Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(bookId));
-            Book owner = Db.book(bookId);
-            Chapter source = Db.chapter(chapterId);
-            if (owner == null || (!owner.linked && !allowListedTail) || source == null || source.bookId != bookId) return;
             db.beginTransaction();
             try {
+                Book owner = Db.book(bookId);
+                Chapter source = Db.chapter(chapterId);
+                if (owner == null || (!owner.linked && from == LinkSource.CHAPTER)
+                        || source == null || source.bookId != bookId) return false;
+                if (from == LinkSource.SHELF && !shelfTail(owner, source)) return false;
+                if (Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=? AND urlKey=?", String.valueOf(bookId), key) > 0) return false;
+                int n = Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(bookId));
                 if (source.idx == n - 1) {
                     Db.insertChapter(bookId, n, "", nextUrl, key);
                     db.execSQL("UPDATE books SET chapterCount=?, linked=1 WHERE id=?", new Object[]{n + 1, bookId});
-                } else if (!owner.linked || !ProfileLinks.fillGap(bookId, chapterId, nextUrl)) return;
+                    if (from == LinkSource.SHELF) {
+                        db.execSQL("UPDATE books SET newCount=newCount+1, updatedAt=? WHERE id=?",
+                                new Object[]{System.currentTimeMillis(), bookId});
+                    }
+                } else if (from == LinkSource.SHELF || !owner.linked || !ProfileLinks.fillGap(bookId, chapterId, nextUrl)) return false;
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();
             }
         }
         Events.post(Events.BOOK, bookId);
+        return true;
     }
 
     // ------------------------------------------------------------------ chapter list
@@ -816,11 +822,13 @@ public final class Library {
         }
     }
 
-    private static String fetchChapter(final Book b, final Chapter c, boolean force, final Soon soon, final File f, boolean verifyTail) throws IOException {
-
-        String referer = Texts.or(b.tocUrl, b.detailUrl);
+    private static String chapterReferer(Book b, Chapter c) {
         Chapter previous = c.idx > 0 ? Db.chapterAt(b.id, c.idx - 1) : null;
-        if (previous != null) referer = previous.url;
+        return previous != null ? previous.url : Texts.or(b.tocUrl, b.detailUrl);
+    }
+
+    private static String fetchChapter(final Book b, final Chapter c, boolean force, final Soon soon, final File f, boolean verifyTail) throws IOException {
+        String referer = chapterReferer(b, c);
         // a book without a chapter list learns of the next chapter only from the last one's page
         boolean needNext = verifyTail || b.linked && c.idx == Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(b.id)) - 1;
         final boolean[] told = {false};
@@ -954,17 +962,36 @@ public final class Library {
         Events.post(Events.CACHE, bookId);
     }
 
-    /** Checks every shelf book for new chapters. @return total number of new chapters. */
+    /** A known successor already has a row. An uncached last row is a link still waiting to be read. */
+    private static boolean shelfTail(Book book, Chapter last) {
+        return book != null && book.inShelf && !book.local() && !PrivateFolder.locked(book)
+                && last != null && last.bookId == book.id && last.idx == book.chapterCount - 1
+                && last.cached && file(book.id, last.id).isFile() && !Urls.host(last.url).isEmpty();
+    }
+
+    /** Inspect just the last page. Never replace cached text, follow the link or refresh the catalogue. */
     public static int checkUpdates() {
         int total = 0;
-        for (Book b : Db.books("inShelf=1 AND linked=0", null)) {
-            if (PrivateFolder.locked(b)) continue;
-            try {
-                total += refreshToc(b);
-            } catch (IOException ignored) {
+        for (long id : Db.cachedShelfTails()) {
+            synchronized (lock(TEXT_LOCKS, id)) {
+                // A reader or cache job may have found the link while we waited.
+                if (!App.prefs().getBoolean("auto_check_updates", false)) break;
+                Chapter last = Db.chapter(id);
+                if (last == null) continue;
+                Book book = Db.book(last.bookId);
+                if (!shelfTail(book, last)) continue;
+                try {
+                    PageFetcher.forget(last.url);
+                    PageResult page = PageFetcher.fetch(last.url, chapterReferer(book, last), true);
+                    ChapterContent cc = page.chapter;
+                    if (page.type != PageResult.Type.CHAPTER || cc == null || cc.errorPage || cc.nextHijacked || cc.nextInChapter
+                            || cc.nextUrl == null || !Urls.sameSite(last.url, cc.nextUrl)) continue;
+                    if (appendLinked(book.id, last.id, cc.nextUrl, LinkSource.SHELF)) total++;
+                } catch (IOException ignored) {
+                    // Leave this book untouched until the next scheduled check.
+                }
             }
         }
-        Events.post(Events.SHELF, 0);
         return total;
     }
 

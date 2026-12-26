@@ -24,7 +24,7 @@ final class HingedOpening extends FrameLayout {
     private final Rect pageClip = new Rect();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final boolean needsPaper;
-    private float angle, spine, top, height, edge;
+    private float angle, spine, top, width, height, edge;
 
     HingedOpening(Context context, View page, Book book, int[] source, String style) {
         super(context);
@@ -50,7 +50,7 @@ final class HingedOpening extends FrameLayout {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
         getLocationOnScreen(location);
-        float width = source[2] + (w - source[2]) * t;
+        width = source[2] + (w - source[2]) * t;
         height = source[3] + (h - source[3]) * t;
         top = (source[1] - location[1]) * (1 - t);
         spine = (source[0] - location[0]) * (1 - t);
@@ -89,6 +89,11 @@ final class HingedOpening extends FrameLayout {
         canvas.concat(projection);
         int w = source[2], h = source[3];
         if (edge > spine) {
+            // Drawing the jacket directly bypasses the parent's clip. Keep its crop inside
+            // the projected sheet and compensate for the changing page aspect ratio.
+            canvas.clipRect(0, 0, w, h);
+            float sx = width / w, sy = height / h, scale = Math.max(sx, sy);
+            canvas.scale(scale / sx, scale / sy, w / 2f, h / 2f);
             jacket.draw(canvas);
             paint.setColor(Math.round(46 * (float) Math.sin(angle)) << 24);
             canvas.drawRect(0, 0, w, h, paint);

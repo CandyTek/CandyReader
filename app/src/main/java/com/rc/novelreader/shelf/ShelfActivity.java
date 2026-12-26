@@ -62,7 +62,6 @@ public class ShelfActivity extends Activity implements Events.Listener, BookImpo
     private static final int REQ_EXPORT = 11, REQ_IMPORT = 12, REQ_BACKUP = 13, REQ_RESTORE = 14;
     private static final int REQ_QR = 15, REQ_SCAN = 16;
     private boolean backupWithText;
-    private static final long AUTO_CHECK_INTERVAL = 2 * 3600 * 1000L;
     private static final String[] ORDERS = {
             "pinned DESC, lastReadAt DESC", "pinned DESC, addedAt DESC",
             "pinned DESC, COALESCE(pickedTitle,title) COLLATE LOCALIZED", "pinned DESC, updatedAt DESC, lastReadAt DESC"};
@@ -79,6 +78,7 @@ public class ShelfActivity extends Activity implements Events.Listener, BookImpo
     private TextView status;
     private EditText search;
     private boolean checking;
+    private final Runnable autoCheck = this::scheduleUpdates;
     private long exportBookId;
 
     @Override
@@ -309,6 +309,8 @@ public class ShelfActivity extends Activity implements Events.Listener, BookImpo
     }
 
     @Override protected void onPause() {
+        App.MAIN.removeCallbacks(autoCheck);
+        BookOpening.cancelCapture(this);
         browserExit.finish();
         super.onPause();
     }
@@ -556,8 +558,25 @@ public class ShelfActivity extends Activity implements Events.Listener, BookImpo
     protected void onResume() {
         super.onResume();
         reload();
+        scheduleUpdates();
+    }
+
+    private void scheduleUpdates() {
+        if (!App.prefs().getBoolean("auto_check_updates", false)) return;
+        long interval = updateIntervalMillis();
         long last = App.prefs().getLong("last_update_check", 0);
-        if (App.prefs().getBoolean("auto_check_updates", false) && hasShelfBooks && System.currentTimeMillis() - last > AUTO_CHECK_INTERVAL) checkUpdates();
+        long elapsed = System.currentTimeMillis() - last;
+        boolean due = elapsed < 0 || elapsed >= interval;
+        if (due && hasShelfBooks) checkUpdates();
+        App.MAIN.postDelayed(autoCheck, due ? interval : interval - elapsed);
+    }
+
+    private static long updateIntervalMillis() {
+        try {
+            int minutes = Integer.parseInt(App.prefs().getString("auto_check_interval", "120"));
+            if (minutes > 0) return minutes * 60_000L;
+        } catch (NumberFormatException ignored) {}
+        return 120 * 60_000L;
     }
 
     @Override

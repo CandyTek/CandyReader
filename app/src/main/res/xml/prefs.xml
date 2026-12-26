@@ -42,11 +42,9 @@
             android:key="auto_check_updates"
             android:summary="@string/pref_auto_check_sum"
             android:title="@string/pref_auto_check" />
-        <SwitchPreference
-            android:defaultValue="false"
-            android:key="check_at_end"
-            android:summary="@string/pref_check_end_sum"
-            android:title="@string/pref_check_end" />
+        <EditTextPreference android:key="auto_check_interval" android:defaultValue="120"
+            android:dependency="auto_check_updates" android:title="@string/pref_auto_check_interval"
+            android:inputType="number" android:singleLine="true" />
         <SwitchPreference
             android:defaultValue="true"
             android:key="auto_retry"

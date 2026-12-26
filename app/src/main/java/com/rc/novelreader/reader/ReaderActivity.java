@@ -144,11 +144,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             start(a, bookId, -1);
             return;
         }
-        int[] xy = new int[2];
-        cover.getLocationOnScreen(xy);
-        Intent intent = readerIntent(a, book)
-                .putExtra("coverBounds", new int[]{xy[0], xy[1], cover.getWidth(), cover.getHeight()});
-        a.startActivity(intent, com.rc.novelreader.shelf.BookOpening.transition(a, cover).toBundle());
+        com.rc.novelreader.shelf.BookOpening.start(a, readerIntent(a, book), cover);
     }
 
     static void startAt(Context context, Chapter chapter, int offset) {
@@ -324,7 +320,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         if (chapters.isEmpty()) {
             savedIdx = idx;
             savedOffset = offset;
-            refreshToc(true, false);
+            refreshToc(true);
         } else {
             openAt(Math.max(0, Math.min(idx, chapters.size() - 1)), offset);
         }
@@ -875,8 +871,6 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             return;
         }
         App.toast(getString(end ? R.string.last_chapter : R.string.first_chapter));
-        // maybe the author has published more; an extra request to the site, so opt-in
-        if (end && !book.linked && App.prefs().getBoolean("check_at_end", false)) refreshToc(false, false);
     }
 
     /** A book without a chapter list ends in a page of its own, where the search for the next chapter is shown. */
@@ -1116,21 +1110,21 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         seek.setEnabled(!book.linked || chapters.size() > 2);
     }
 
-    /** @param initial the book has no chapters yet; @param manual asked for from the contents drawer */
-    private void refreshToc(final boolean initial, final boolean manual) {
+    /** Only a book without chapters needs a contents request before the user taps Refresh. */
+    private void refreshToc(final boolean initial) {
         if (refreshingToc) return;
         refreshingToc = true;
         final int before = chapters.size();
-        final String tip = initial ? getString(R.string.chapters_loading) : manual ? getString(R.string.toc_updating) : null;
-        if (tip != null) showTip(tip, 0);
+        final String tip = getString(initial ? R.string.chapters_loading : R.string.toc_updating);
+        showTip(tip, 0);
         final TextView chip = findViewById(R.id.tocRefresh);
         chip.setText(R.string.refreshing);
         chip.setEnabled(false);
         App.IO.execute(() -> {
             Throwable error = null;
-            if (tip != null) watchTip(tip);
+            watchTip(tip);
             try {
-                Library.refreshToc(book, manual);
+                Library.refreshToc(book, !initial);
             } catch (Throwable t) {
                 error = t;
             } finally {
@@ -1144,7 +1138,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
                 chip.setText(R.string.refresh);
                 chip.setEnabled(true);
                 reloadChapters();
-                if (manual) {
+                if (!initial) {
                     // the list is behind a human check: here it is, and Refresh works once it is passed
                     if (FetchError.captcha(err) && !book.tocUrl.isEmpty()) VerifyWindow.show(ReaderActivity.this, book.tocUrl, false, null);
                     if (err != null) App.toast(getString(R.string.toc_failed, explain(err)[0]));
@@ -2350,7 +2344,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             return true;
         });
         findViewById(R.id.tocScrim).setOnClickListener(v -> hideMenus());
-        findViewById(R.id.tocRefresh).setOnClickListener(v -> refreshToc(false, true));
+        findViewById(R.id.tocRefresh).setOnClickListener(v -> refreshToc(false));
         findViewById(R.id.tocReverse).setOnClickListener(v -> {
             tocReversed = !tocReversed;
             v.setSelected(tocReversed);

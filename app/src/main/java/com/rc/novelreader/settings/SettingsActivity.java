@@ -117,6 +117,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
                     return false;
                 });
             } else if ("loading_settings".equals(key)) {
+                bindPositiveNumber("auto_check_interval", "120");
                 bindPositiveNumber("reader_distance", "1");
                 bindPositiveNumber("reader_interval", "60");
             } else if ("ad_settings".equals(key)) {

@@ -13,6 +13,7 @@ import android.content.IntentFilter;
 import android.net.Uri;
 import android.preference.EditTextPreference;
 import android.preference.PreferenceScreen;
+import android.preference.SwitchPreference;
 
 import com.rc.novelreader.browser.LibraryActivity;
 import com.rc.novelreader.browser.UserScripts;
@@ -21,6 +22,7 @@ import com.rc.novelreader.data.Db;
 import com.rc.novelreader.data.Library;
 import com.rc.novelreader.data.LocalBooks;
 import com.rc.novelreader.data.PrivateFolder;
+import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.reader.ReplaceActivity;
 import com.rc.novelreader.settings.RulesActivity;
 import com.rc.novelreader.settings.ScriptsActivity;
@@ -108,6 +110,50 @@ public class ScreensTest {
             Ui.finish(shelf);
             for (String name : new String[]{"first.txt", "damaged.epub", "second.txt"})
                 new File(App.I.getCacheDir(), name).delete();
+        }
+    }
+
+    @Test public void shelfWaitsForTheConfiguredIntervalAndOnlyChecksWhenEnabled() throws Exception {
+        ShelfActivity shelf = null;
+        try (MiniSite site = new MiniSite()) {
+            long id = Library.openFromChapter(PageFetcher.fetch(site.url("/solo/4.html"), null, true))[0];
+            Library.setShelf(id, true);
+            site.soloChapters++;
+            site.resetHits();
+            shelf = Ui.launch(ShelfActivity.class);
+            Ui.finish(shelf);
+            shelf = null;
+            assertEquals(0, site.totalHits());
+            SettingsActivity settings = Ui.launch(SettingsActivity.class);
+            try {
+                SettingsActivity.Prefs prefs = Ui.openSettingsPage(settings, "loading_settings");
+                Ui.get(() -> {
+                    assertTrue(prefs.findPreference("check_at_end") == null);
+                    SwitchPreference toggle = (SwitchPreference) prefs.findPreference("auto_check_updates");
+                    EditTextPreference minutes = (EditTextPreference) prefs.findPreference("auto_check_interval");
+                    assertFalse(toggle.isChecked());
+                    assertFalse(minutes.isEnabled());
+                    assertEquals("120", minutes.getText());
+                    toggle.setChecked(true);
+                    assertTrue(minutes.isEnabled());
+                    assertFalse(minutes.getOnPreferenceChangeListener().onPreferenceChange(minutes, "0"));
+                    assertTrue(minutes.getOnPreferenceChangeListener().onPreferenceChange(minutes, "1"));
+                    minutes.setText("1");
+                    return null;
+                });
+            } finally {
+                Ui.finish(settings);
+            }
+            // Leave just enough of the minute to observe a foreground check without reopening the shelf.
+            App.prefs().edit().putLong("last_update_check", System.currentTimeMillis() - 57000).apply();
+            shelf = Ui.launch(ShelfActivity.class);
+            assertEquals(0, site.totalHits());
+            assertTrue(Ui.waitFor(10000, () -> Db.book(id).newCount == 1));
+            assertEquals(1, site.hits("/solo/4.html"));
+            assertEquals(1, site.totalHits());
+        } finally {
+            Ui.finish(shelf);
+            App.prefs().edit().remove("auto_check_updates").remove("auto_check_interval").remove("last_update_check").apply();
         }
     }
 

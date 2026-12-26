@@ -374,8 +374,9 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   `starUrl`/`starOn`; set `starUrl = null` after changing bookmarks, `homeDirty = true` to rebuild the start page.
 - `AdPageRules` keeps existing exact addresses and distinguishes host with effective port, host on all ports,
   and regular expressions. Navigation and subresource checks share an immutable compiled snapshot.
-- `WebPaging` uses the visible page height for volume keys, floating controls and taps in the top and bottom zones.
-  `web_blank_turn` stores a string. 0 disables taps and 2, 3 or 4 sets the fraction at each edge.
+- `WebPaging` uses the visible page height for volume keys, floating controls and taps.
+  `web_blank_turn` stores a string. 0 disables taps, 1 pages down anywhere on ordinary content,
+  and 2, 3 or 4 sets the fraction at each edge for paging up and down.
   Migrate the old boolean before inflating settings. A previous true value selects quarters.
   The optional `web_float_down_only` hides the upper button and its spacing together.
   The displayed document handles taps on plain text and whitespace alike. Leave interactive elements,
@@ -780,8 +781,7 @@ exceptions must reach the native parser intact. List updates are explicit user a
 
 | Key | What it gates | Without it |
 |---|---|---|
-| `auto_check_updates` | shelf re-reads contents pages on resume (2 h interval) | manual contents refresh in the reader |
-| `check_at_end` | reader re-reads the contents page at the last page | Refresh chip in the contents drawer |
+| `auto_check_updates` | Check cached last chapters on shelf resume and while visible. `auto_check_interval` is a positive number of minutes, default 120. | Manual contents refresh in the reader |
 | `preload_chapters` | Fetch one chapter per interval within `reader_distance` on each side | Fetch on a page turn. Cached neighbours still load locally. |
 | `search_suggest` | completions from the search engine | local history/bookmark suggestions |
 | `restore_tabs` | restoring the last session and opening the selected tab on startup | one home tab |
@@ -789,6 +789,11 @@ exceptions must reach the native parser intact. List updates are explicit user a
 | `app_update` | startup release check, 24 h after a successful check | "Check for a new version now" in the settings |
 | `app_update_preview` | include recent prereleases when checking | latest stable release |
 | `app_update_fallback` | try the publisher's updates.json when the API fails | open the release page manually |
+
+An uncached last row represents a known link waiting to be read. Skip it, local books and locked private
+books. `Library.checkUpdates` checks only the cached tail of both listed and linked books. It saves a new
+next link and badge together, without replacing cached text, loading the new chapter or fetching a catalogue.
+Reaching the end of a listed book never refreshes the catalogue. Linked books keep their explicit end page.
 
 Still automatic because the book cannot be read without them: the contents fetch when a legacy book has no chapters,
 and the WebView retry in `PageFetcher` when
@@ -829,6 +834,11 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
   A shelf rename sets `pickedTitle`. Match later chapters against the original `sourceTitle`.
   `BookOpening` positions the shelf snapshot and cover in screen coordinates across cutout insets.
   Capture the opaque shelf once at native size within the memory budget, then reuse it for every frame.
+  On API 26+ prefer PixelCopy before launching the reader. A full-color window copy may use up to
+  12 MiB and one eighth of free heap. Otherwise keep the 6 MiB RGB_565 budget and scale down if needed.
+  For a hinged opening repaint only the lifted cover's slot. The software fallback needs an explicit
+  round clip in `CoverView` because outlines only
+  clip hardware rendering and the cell allows its children to draw outside their bounds.
   Its frame clock advances on focused pre-draws. Startup stalls must leave intermediate frames visible.
 - `ShelfImport` handles pasted text and confirmed web addresses (including QR results). Use the same
   off-screen `WebFetcher` for all web imports. Persist the one rendered document without fetching

@@ -152,7 +152,8 @@ public class WebDisplayTest {
                 SettingsActivity.Prefs prefs = Ui.openSettingsPage(settings, "controls_settings");
                 Ui.get(() -> {
                     ListPreference zones = (ListPreference) prefs.findPreference("web_blank_turn");
-                    assertEquals(4, zones.getEntries().length);
+                    assertEquals(5, zones.getEntries().length);
+                    assertEquals(settings.getString(R.string.web_blank_down), zones.getEntries()[zones.findIndexOfValue("1")]);
                     assertEquals("0", zones.getValue());
                     zones.setValue("4");
                     return true;
@@ -177,6 +178,16 @@ public class WebDisplayTest {
                 assertTrue("down 1/" + divisor, Ui.waitFor(3000, () -> Math.abs(tab.web.getScrollY() - step) < 6));
                 BrowserScreenTest.tapLink(tab, 1 - y);
                 assertTrue("up 1/" + divisor, Ui.waitFor(3000, () -> tab.web.getScrollY() < 6));
+            }
+            Ui.main(() -> {
+                App.prefs().edit().putString("web_blank_turn", "1").apply();
+                tab.applySettings();
+            });
+            int turns = 0;
+            for (float y : new float[]{.1f, .5f, .9f}) {
+                BrowserScreenTest.tapLink(tab, y);
+                int expected = ++turns * step;
+                assertTrue("down at " + y, Ui.waitFor(3000, () -> Math.abs(tab.web.getScrollY() - expected) < 10));
             }
             Ui.main(() -> {
                 App.prefs().edit().putString("web_blank_turn", "0").apply();
@@ -224,6 +235,14 @@ public class WebDisplayTest {
             BrowserScreenTest.tapLink(tab, .15f);
             assertTrue("up on text", Ui.waitFor(3000, () -> tab.web.getScrollY() < 6));
 
+            Ui.main(() -> {
+                App.prefs().edit().putString("web_blank_turn", "1").apply();
+                tab.applySettings();
+            });
+            js("document.body.children[4].addEventListener('click',function(e){e.preventDefault()})");
+            BrowserScreenTest.tapLink(tab, .45f);
+            Ui.sleep(450);
+            assertEquals(0, (int) Ui.get(() -> tab.web.getScrollY()));
             js("document.body.children[8].innerHTML='<a style=\"display:inline\" href=\"#next\"><span>下一章</span></a>'");
             BrowserScreenTest.tapLink(tab, .85f);
             assertTrue("follow link", Ui.waitFor(3000, () -> tab.web.getUrl().endsWith("#next")));

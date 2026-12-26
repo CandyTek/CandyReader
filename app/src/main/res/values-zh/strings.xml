@@ -315,9 +315,8 @@
     <string name="pref_aggressive">小说站严格模式</string>
     <string name="pref_aggressive_sum">识别为小说站后&#xFF0C;拦截该站的第三方脚本、框架、弹窗与跳转</string>
     <string name="pref_auto_check">自动检查书架更新</string>
-    <string name="pref_auto_check_sum">打开书架时检查目录更新&#xFF0C;最多每 2 小时一次。</string>
-    <string name="pref_check_end">读到最后一页时检查新章节</string>
-    <string name="pref_check_end_sum">读完最后一章时重新读取目录页</string>
+    <string name="pref_auto_check_sum">在书架上按间隔检查已缓存的末章。发现新章节时只保存链接。</string>
+    <string name="pref_auto_check_interval">书架更新检查间隔&#xFF08;分钟&#xFF09;</string>
     <string name="pref_auto_retry">加载失败的章节自动重试</string>
     <string name="pref_auto_retry_sum">阅读期间按设定间隔重试。也可以点按重试。</string>
     <string name="retry_in">%d 秒后自动重试</string>
@@ -1014,7 +1013,8 @@
     <string name="strict_click_summary">点击时只允许站内跳转。仍可长按或右键点击站外链接&#xFF0C;从菜单中打开。</string>
     <string name="mute_ad_toasts">关闭广告拦截吐司</string>
     <string name="frequent_page_colors">更频繁地跟随网页颜色</string>
-    <string name="web_blank_turn">轻点网页上下区域翻页</string>
+    <string name="web_blank_turn">网页点击翻页</string>
+    <string name="web_blank_down">全屏点击向下翻页</string>
     <string name="web_blank_halves">上下分区&#xFF08;各 1/2&#xFF09;</string>
     <string name="web_blank_thirds">上下各 1/3 分区</string>
     <string name="web_blank_quarters">上下各 1/4 分区</string>

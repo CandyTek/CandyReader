@@ -369,6 +369,17 @@ public final class Db extends SQLiteOpenHelper {
         return count("SELECT COUNT(*) FROM chapters WHERE bookId=? AND cached=1", String.valueOf(bookId));
     }
 
+    /** Collect IDs only. The update worker must release the cursor before going online. */
+    static List<Long> cachedShelfTails() {
+        List<Long> ids = new ArrayList<>();
+        try (Cursor c = get().rawQuery("SELECT c.id FROM books b JOIN chapters c"
+                + " ON c.bookId=b.id AND c.idx=b.chapterCount-1"
+                + " WHERE b.inShelf=1 AND b.urlKey NOT LIKE 'local:%' AND c.cached=1", null)) {
+            while (c.moveToNext()) ids.add(c.getLong(0));
+        }
+        return ids;
+    }
+
     public static long insertChapter(long bookId, int idx, String title, String url, String urlKey) {
         ContentValues v = new ContentValues();
         v.put("bookId", bookId);

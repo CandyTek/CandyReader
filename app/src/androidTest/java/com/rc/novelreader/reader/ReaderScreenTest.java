@@ -292,6 +292,8 @@ public class ReaderScreenTest {
         Ui.main(longPress);
         Ui.tapText(reader.getString(R.string.clear_preceding));
         Ui.tapText(reader.getString(R.string.cancel));
+        // Accessibility can acknowledge Cancel before the dialog has released the window.
+        assertTrue(Ui.waitFor(3000, reader::hasWindowFocus));
         assertEquals(site.chapters, Db.chapters(id).size());
         Ui.main(longPress);
         Ui.tapText(reader.getString(R.string.clear_preceding));
@@ -543,8 +545,15 @@ public class ReaderScreenTest {
         long id = book();
         open(id, 11);
         assertTrue(settled(20000));
-        int at = turn(30, true);
-        assertTrue("past the end: " + at, at <= 12);
+        int requests = site.hits("/b/");
+        App.prefs().edit().putBoolean("check_at_end", true).apply(); // Left over from an older build.
+        try {
+            int at = turn(30, true);
+            assertTrue("past the end: " + at, at <= 12);
+            assertEquals(requests, site.hits("/b/"));
+        } finally {
+            App.prefs().edit().remove("check_at_end").apply();
+        }
         turn(3, false);
         Ui.main(() -> reader.page.open(6, 0));
         assertTrue(settled(20000));
