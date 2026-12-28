@@ -54,6 +54,25 @@ public class BookFilesTest {
         assertEquals(txt.lastModified(), books.get(0).modified);
     }
 
+    @Test public void folderSearchStaysInsideTheSelectedPathAndRecursionIsOptional() throws Exception {
+        File root = storage.newFolder("shared").getCanonicalFile();
+        File direct = make(root, "Books/First.txt");
+        make(root, "Books/Other/Second.epub");
+        make(root, "Elsewhere/Third.docx");
+        File chosen = direct.getParentFile();
+        List<File> volumes = Collections.singletonList(root);
+        assertTrue(BookFiles.sharedFolder(volumes, root));
+        assertTrue(BookFiles.sharedFolder(volumes, chosen));
+        assertFalse(BookFiles.sharedFolder(volumes, storage.newFolder("shared2").getCanonicalFile()));
+        assertFalse(BookFiles.sharedFolder(volumes, direct));
+        assertFalse(BookFiles.sharedFolder(volumes, new File(chosen, "../Elsewhere")));
+        List<File> scope = Collections.singletonList(chosen);
+        List<Entry> books = BookFiles.find(scope, false, count -> true);
+        assertEquals(1, books.size());
+        assertEquals(direct, books.get(0).file);
+        assertEquals(2, BookFiles.find(scope, true, count -> true).size());
+    }
+
     @Test public void filterUsesMetadataAndCombinesNameFolderTypeAndInclusiveSize() {
         Entry a = new Entry(new File("Reading/a.TxT"), 1023, 50, Format.TXT);
         Entry b = new Entry(new File("Reading/B.epub"), 1024, 40, Format.EPUB);

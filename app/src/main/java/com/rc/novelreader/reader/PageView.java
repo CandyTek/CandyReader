@@ -608,6 +608,21 @@ public class PageView extends View {
         return (int) Math.ceil(columnHeight(cur) / (contentBottom - contentTop));
     }
 
+    /** End of the visible spread, or a viewport of whole lines starting at the spoken line. */
+    int speechPageEnd(int idx, int start) {
+        if (!ready() || idx != cur.idx) return -1;
+        ChapterLayout layout = cur.layout;
+        if (mode != SCROLL) {
+            int next = (layout.pageOfOffset(start) / cols + 1) * cols;
+            return next < layout.pages.size() ? layout.pageOffset(next) : cur.text.length();
+        }
+        int line = layout.lineOfOffset(start);
+        if (line < 0) return cur.text.length();
+        float top = start == 0 ? 0 : layout.lines.get(line).top;
+        int next = Math.max(line + 1, layout.lineAt(top + contentBottom - contentTop));
+        return next < layout.lines.size() ? layout.lines.get(next).offset : cur.text.length();
+    }
+
     int chapterPage() {
         if (!ready()) return 0;
         if (mode != SCROLL) return page;
@@ -2347,13 +2362,17 @@ public class PageView extends View {
 
     /** Brings the text offset of the current chapter on screen (follows the voice). */
     public void reveal(int idx, int offset) {
+        reveal(idx, offset, false);
+    }
+
+    void reveal(int idx, int offset, boolean wholePage) {
         if (!ready() || cur.idx != idx || dragDir != 0 || selSlot != null) return;
         if (mode == SCROLL) {
             float y = cur.layout.yOfOffset(offset), viewH = contentBottom - contentTop;
-            if (y < scrollY || y > scrollY + viewH * 0.8f) {
+            if (wholePage || y < scrollY || y > scrollY + viewH * 0.8f) {
                 anchorOffset = -1;
                 scroller.forceFinished(true);
-                scrollY = Math.max(0, y - paint.getTextSize());
+                scrollY = wholePage ? y : Math.max(0, y - paint.getTextSize());
                 clampScroll(false);
             }
         } else {

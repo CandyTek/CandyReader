@@ -14,6 +14,8 @@ public final class Events {
     public static final int CACHE = 2;
     /** The set of books on the shelf changed. */
     public static final int SHELF = 3;
+    /** An unnamed tail link returned to the book's contents and is now the reader's end page. */
+    public static final int BOOK_END = 4;
 
     public interface Listener {
         void onEvent(int type, long bookId);

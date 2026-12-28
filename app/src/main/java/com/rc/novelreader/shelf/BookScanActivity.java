@@ -1,15 +1,8 @@
 package com.rc.novelreader.shelf;
 
-import android.Manifest;
-import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
-import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -36,8 +29,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** A manual, metadata-only search of shared volumes. Only checked files reach the importer. */
-public final class BookScanActivity extends Activity implements BookImport.Host {
-    private static final int ACCESS = 1;
+public final class BookScanActivity extends StorageActivity implements BookImport.Host {
+    static final int IMPORTED = RESULT_FIRST_USER;
     private static final String TAG = "scan";
     private BookScan scan;
     private BookScanRows rows;
@@ -47,14 +40,19 @@ public final class BookScanActivity extends Activity implements BookImport.Host 
     private CheckBox all;
     private TextView count, status;
     private String[] types, orders, shortOrders;
-    private boolean requested, resumed, importing;
-    private AlertDialog access, dialog;
+    private boolean importing;
+    private AlertDialog dialog;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setBackgroundDrawableResource(R.color.surface);
         setContentView(R.layout.activity_book_scan);
-        requested = state != null && state.getBoolean("requested");
+        String folder = getIntent().getStringExtra("folder");
+        if (folder != null) {
+            TextView title = findViewById(R.id.scanTitle);
+            title.setText(FolderActivity.label(new java.io.File(folder)));
+            title.setContentDescription(folder);
+        }
         importing = state != null && state.getBoolean("importing");
         scan = (BookScan) getFragmentManager().findFragmentByTag(TAG);
         if (scan == null) {
@@ -132,82 +130,21 @@ public final class BookScanActivity extends Activity implements BookImport.Host 
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putBoolean("requested", requested);
         out.putBoolean("importing", importing);
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        resumed = true;
-        if (!importing) resumeScan();
-    }
+    @Override boolean needsStorage() { return !importing; }
 
-    @Override protected void onPause() {
-        resumed = false;
-        if (access != null) access.dismiss();
-        access = null;
-        super.onPause();
+    @Override void onStorageUnavailable() { list.setVisibility(View.GONE); }
+
+    @Override void onStorageReady() {
+        scan.start(getIntent().getStringExtra("folder"), getIntent().getBooleanExtra("recursive", false));
+        render(false);
     }
 
     @Override protected void onDestroy() {
         if (dialog != null) dialog.dismiss();
         super.onDestroy();
-    }
-
-    private void pickFiles() {
-        // Let the shelf launch its normal picker, which does not require shared-storage access.
-        setResult(RESULT_OK);
-        finish();
-    }
-
-    private boolean permitted() {
-        return Build.VERSION.SDK_INT >= 30 ? Environment.isExternalStorageManager()
-                : checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void resumeScan() {
-        if (isFinishing()) return;
-        if (permitted()) {
-            scan.start();
-            render(false);
-            return;
-        }
-        list.setVisibility(View.GONE);
-        access = new AlertDialog.Builder(this).setTitle(R.string.sh_scan_books)
-                .setMessage(requested ? R.string.sh_scan_denied : Build.VERSION.SDK_INT >= 30
-                        ? R.string.sh_scan_permission : R.string.sh_scan_permission_legacy)
-                .setNegativeButton(R.string.cancel, (d, w) -> finish())
-                .setNeutralButton(R.string.sh_import_file, (d, w) -> pickFiles())
-                .setPositiveButton(R.string.sh_scan_allow, (d, w) -> requestAccess())
-                .setOnCancelListener(d -> finish()).show();
-    }
-
-    private void requestAccess() {
-        requested = true;
-        if (Build.VERSION.SDK_INT < 30) {
-            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, ACCESS);
-            return;
-        }
-        try {
-            startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:" + getPackageName())), ACCESS);
-        } catch (RuntimeException missing) {
-            try {
-                startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), ACCESS);
-            } catch (RuntimeException unavailable) {
-                pickFiles();
-            }
-        }
-        // Settings does not return a grant in its result. Check again in onResume.
-    }
-
-    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
-        super.onRequestPermissionsResult(request, permissions, grants);
-        if (request == ACCESS && resumed) {
-            if (access != null) access.dismiss();
-            access = null;
-            resumeScan();
-        }
     }
 
     void render(boolean resetScroll) {
@@ -330,7 +267,7 @@ public final class BookScanActivity extends Activity implements BookImport.Host 
     private void submit() {
         if (importing || !scan.ready() || scan.selected.isEmpty()) return;
         if (!permitted()) {
-            resumeScan();
+            ensureStorage();
             return;
         }
         importing = true;
@@ -353,5 +290,8 @@ public final class BookScanActivity extends Activity implements BookImport.Host 
         status.setText(message);
     }
 
-    @Override public void importFinished() { finish(); }
+    @Override public void importFinished() {
+        setResult(IMPORTED);
+        finish();
+    }
 }

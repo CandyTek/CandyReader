@@ -257,6 +257,25 @@ public final class MiniSite implements Closeable {
             return html(contents("/b/", "万古剑神", 4 * n - 3, 4 * n).replace("</body>", nav + "</body>"));
         }
         if (path.equals("/works/71")) return html(contents("/shared/", "山间来信", 12));
+        if (path.startsWith("/return/") && n >= 1 && n <= 3) {
+            String page = chapterPage("/return/", "归舟", n, 3, paragraphs(n, 14), "utf-8", n != 3)
+                    .replace("href=\"/return/\"", "href=\"/list/32/\"");
+            if (n == 3) page = page.replace("</body>", "<a href='/list/32/index.html#end'>下一章</a></body>");
+            return html(page);
+        }
+        if (path.equals("/final/2.html")) {
+            return html(chapterPage("/final/", "冬雪", 2, 2, paragraphs(2, 14), "utf-8", true)
+                    .replace("</body>", "<a href='/final/'>下一章</a></body>"));
+        }
+        if (path.equals("/bounce/1.html")) {
+            return html(chapterPage("/bounce/", "星野", 1, 2, paragraphs(3, 14), "utf-8", true));
+        }
+        if (path.equals("/bounce/2.html")) {
+            a = new Answer();
+            a.code = 302;
+            a.location = "/bounce/index.html#list";
+            return a;
+        }
         if (path.startsWith("/shared/") && n >= 1 && n <= 12) {
             return html(chapterPage("/shared/", "山间来信", n, 12, paragraphs(n, 12), "utf-8", true)
                     .replace("href=\"/shared/\"", "href=\"/works/71\""));

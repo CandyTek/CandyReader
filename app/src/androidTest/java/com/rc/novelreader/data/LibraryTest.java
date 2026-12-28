@@ -213,6 +213,45 @@ public class LibraryTest {
         assertEquals(0, site.totalHits());
     }
 
+    @Test public void aNextLinkBackToTheSavedContentsNeverAddsOrLoadsTheCatalogue() throws Exception {
+        long id = Library.openFromChapter(PageFetcher.fetch(site.url("/return/2.html"), null, true))[0];
+        Book book = Db.book(id);
+        assertEquals(site.url("/list/32/"), book.tocUrl);
+        Chapter last = Db.chapterAt(id, 1);
+        Library.loadChapter(book, last, false);
+        assertEquals(2, Db.book(id).chapterCount);
+        assertFalse(Library.extendLinked(book));
+        Library.openFromChapter(PageFetcher.fetch(last.url, null, true));
+        Library.setShelf(id, true);
+        try {
+            App.prefs().edit().putBoolean("auto_check_updates", true).apply();
+            assertEquals(0, Library.checkUpdates());
+            assertEquals(2, Db.book(id).chapterCount);
+            assertEquals(0, site.hits("/list/32/index.html"));
+        } finally {
+            App.prefs().edit().remove("auto_check_updates").apply();
+        }
+        site.resetHits();
+        PageResult end = PageFetcher.fetch(site.url("/final/2.html"), null, true, true, null, true);
+        assertTrue(end.chapter.nextIsToc);
+        assertEquals(1, site.totalHits());
+    }
+
+    @Test public void startupRepairsOnlyAnUncachedUnnamedTailMatchingTheRecordedContents() throws Exception {
+        long id = Library.openFromChapter(PageFetcher.fetch(site.url("/return/2.html"), null, true))[0];
+        Chapter real = Db.chapterAt(id, 1);
+        Library.repair();
+        assertEquals(real.id, Db.chapterAt(id, 1).id);
+        String link = site.url("/list/32/index.html#chapter");
+        Db.get().execSQL("UPDATE chapters SET url=?,urlKey=? WHERE id=?",
+                new Object[]{link, com.rc.novelreader.util.Urls.normalize(link), real.id});
+        Library.repair();
+        Library.repair();
+        assertEquals(1, Db.book(id).chapterCount);
+        assertNull(Db.chapter(real.id));
+        assertTrue(Db.chapterAt(id, 0).cached);
+    }
+
     @Test public void shelfChecksOnlyCachedTailsAndSavesJustOneNewLinkPerBook() throws Exception {
         Book listed = open("/b/");
         Library.setShelf(listed.id, true);

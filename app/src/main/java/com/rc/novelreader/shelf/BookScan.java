@@ -49,10 +49,10 @@ public final class BookScan extends Fragment {
         super.onDestroy();
     }
 
-    void start() {
+    void start(String folder, boolean recursive) {
         if (started) return;
         started = true;
-        App.IO.execute(this::walk);
+        App.IO.execute(() -> walk(folder, recursive));
     }
 
     boolean ready() { return books != null && !filtering; }
@@ -111,7 +111,7 @@ public final class BookScan extends Fragment {
             ((BookScanActivity) getActivity()).render(resetScroll);
     }
 
-    private static List<File> volumes(Context context) {
+    static List<File> volumes(Context context) {
         List<File> roots = new ArrayList<>();
         roots.add(Environment.getExternalStorageDirectory());
         if (Build.VERSION.SDK_INT >= 30) {
@@ -133,9 +133,14 @@ public final class BookScan extends Fragment {
         return roots;
     }
 
-    private void walk() {
+    private void walk(String folder, boolean recursive) {
         long[] nextUpdate = {0};
-        List<Entry> result = BookFiles.find(volumes(App.I), found -> {
+        List<File> roots = volumes(App.I);
+        if (folder != null) {
+            File dir = new File(folder);
+            roots = BookFiles.sharedFolder(roots, dir) ? Collections.singletonList(dir) : Collections.emptyList();
+        }
+        List<Entry> result = BookFiles.find(roots, folder == null || recursive, found -> {
             if (stopped) return false;
             long now = SystemClock.uptimeMillis();
             if (now >= nextUpdate[0]) {
@@ -152,6 +157,10 @@ public final class BookScan extends Fragment {
             if (stopped) return;
             books = result;
             count = books.size();
+            if (folder != null) {
+                selected.addAll(books);
+                checkedVisible = count;
+            }
             if (filtered() || order != Order.NAME_ASC) refresh(false);
             else {
                 visible = books;

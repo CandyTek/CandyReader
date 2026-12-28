@@ -4,17 +4,16 @@ import android.content.Context;
 import android.os.Build;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 
 import com.rc.novelreader.App;
 import com.rc.novelreader.util.Texts;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.ArrayDeque;
 import java.util.Locale;
 
 /**
- * Reads the book aloud with the system's text-to-speech engine: one passage (a paragraph, or a few sentences of
- * a long one) at a time, so the page can follow and the passage being spoken can be marked.
+ * Reads one passage at a time. Offline voices can synthesize the next passage during playback.
  */
 final class Speaker {
     interface Host {
@@ -23,6 +22,8 @@ final class Speaker {
 
         /** The voice reached this offset (not all engines report it). */
         void onSpeakProgress(int idx, int offset);
+
+        default int speechPageEnd(int idx, int start) { return -1; }
 
         /** The chapter is finished: move to the next one and call {@link #speak} again, or {@link #stop}. */
         void onSpeakChapterEnd(int idx);
@@ -33,19 +34,30 @@ final class Speaker {
         void onSpeakError(int reason);
     }
 
-    static final int NO_ENGINE = 1, NO_VOICE = 2, ONLINE_FAILED = 3;
+    static final int NO_ENGINE = 1, NO_VOICE = 2, ONLINE_FAILED = 3, STALLED = 4;
 
     /** The speaker that is talking, for the notification's stop button. */
     static Speaker current;
 
     private final Context ctx;
     private final boolean bookSession;
+    private final SpeechPower power;
     private Host host;
     private TextToSpeech tts;
+    private String engine;
+    private Voice voice;
+    private SpeechClip playing;
+    // A run of one-word replies may last much less than the time needed to synthesize one line.
+    private static final int BUFFER_MS = 8000;
+    private final ArrayDeque<SpeechClip> queued = new ArrayDeque<>(OfflineVoice.MAX_AHEAD);
+    private boolean prepareAhead, directOnly;
+    private int connection;
+    private final Runnable timeout = () -> failed(STALLED);
+    private final Runnable follow = this::followClip;
     private boolean ready, active, paused, waiting;
-    private int idx, pos, seq, spoken, failures;
+    /** Current range in the displayed chapter. The heading uses [-1, 0). */
+    private int idx, pos, end, seq, spoken, failures;
     private String title = "", text = "";
-    private final List<int[]> passages = new ArrayList<>();
     private Locale locale;
     private final Runnable sleep = this::stop;
     private long sleepAt;
@@ -54,6 +66,7 @@ final class Speaker {
         ctx = c.getApplicationContext();
         host = h;
         this.bookSession = bookSession;
+        power = bookSession ? new SpeechPower(this, ctx) : null;
     }
 
     boolean active() {
@@ -80,35 +93,44 @@ final class Speaker {
     /** Starts (or continues with) chapter idx at the text offset. */
     void speak(int idx, String title, String text, int offset) {
         if (host == null) return; // A chapter load may complete after the reader closed.
+        if (active) cancelOutput();
         this.idx = idx;
         this.title = title == null ? "" : title;
         this.text = text == null ? "" : text;
         waiting = false;
-        resumeAt = 0;
-        split();
-        pos = 0;
-        while (pos < passages.size() - 1 && passages.get(pos)[1] <= offset) pos++;
+        spoken = 0;
+        pos = SpeechParts.start(this.text, offset);
         // the heading is announced when the chapter is read from its start
-        if (offset <= 0 && !this.title.isEmpty()) pos = -1;
+        if (offset <= 0 && SpeechParts.readable(this.title, 0, this.title.length())) pos = -1;
         if (!active) {
             active = true;
             paused = false;
             if (current != null && current != this) current.stop();
             if (bookSession) {
                 current = this;
-                SpeakService.start(ctx);
+                power.start();
             }
+            configurePlayback();
         }
         host.onSpeakState();
-        if (online()) {
-            next();
-            return;
+        begin();
+    }
+
+    private void begin() {
+        if (!active || paused || waiting) return;
+        if (online() || ready) next();
+        else {
+            watch(45000);
+            if (tts != null) return;
+            int token = ++connection;
+            try {
+                tts = new TextToSpeech(ctx, status -> App.MAIN.post(() -> {
+                    if (token == connection) onInit(status);
+                }));
+            } catch (RuntimeException unavailable) {
+                failed(NO_ENGINE);
+            }
         }
-        if (tts == null) {
-            tts = new TextToSpeech(ctx, status -> App.MAIN.post(() -> onInit(status)));
-            return;
-        }
-        if (ready) next();
     }
 
     // ------------------------------------------------------------------ a speech service on the web
@@ -229,166 +251,461 @@ final class Speaker {
     private void onInit(int status) {
         if (tts == null) return;
         if (status != TextToSpeech.SUCCESS) {
-            host.onSpeakError(NO_ENGINE);
-            stop();
+            failed(NO_ENGINE);
             return;
         }
         ready = true;
+        engine = tts.getDefaultEngine();
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override
             public void onStart(String id) {
+                App.MAIN.post(() -> {
+                    if (direct(id)) watchDirect();
+                });
+            }
+
+            @Override
+            public void onBeginSynthesis(String id, int hz, int format, int channels) {
+                App.MAIN.post(() -> {
+                    SpeechClip clip = clipFor(id);
+                    if (clip != null) clip.begin(hz, format, channels);
+                });
+            }
+
+            @Override
+            public void onAudioAvailable(String id, byte[] audio) {
+                if (id != null && id.startsWith("b")) App.MAIN.post(() -> audioAvailable(id, audio));
             }
 
             @Override
             public void onDone(final String id) {
-                App.MAIN.post(() -> done(id, false));
+                App.MAIN.post(() -> synthesized(id, false));
             }
 
             @Override
             public void onError(final String id) {
-                App.MAIN.post(() -> done(id, true));
+                App.MAIN.post(() -> synthesized(id, true));
+            }
+
+            @Override
+            public void onStop(String id, boolean interrupted) {
+                // Our own stops invalidate their IDs before asking the engine to cancel.
+                App.MAIN.post(() -> synthesized(id, true));
             }
 
             @Override
             public void onRangeStart(final String id, final int start, int end, int frame) {
                 App.MAIN.post(() -> {
-                    if (!active || !id.equals("u" + seq) || pos < 0 || pos >= passages.size()) return;
-                    spoken = start;
-                    host.onSpeakProgress(idx, passages.get(pos)[0] + resumeAt + start);
+                    SpeechClip clip = clipFor(id);
+                    if (clip != null) clip.mark(start, frame);
+                    else if (direct(id)) {
+                        watchDirect();
+                        progress(start);
+                    }
                 });
             }
         });
-        if (active && !paused) next();
+        if (active && !paused && !online()) next();
     }
 
-    /** Characters of the current passage already spoken when it was paused. */
-    private int resumeAt;
+    private int endOf(int start) {
+        if (start < 0) return 0;
+        int mode = bookSession ? ReaderPrefs.ttsSplit : SpeechParts.PARAGRAPH;
+        int page = mode == SpeechParts.PAGE ? host.speechPageEnd(idx, start) : -1;
+        return SpeechParts.end(text, start, mode, page,
+                bookSession ? TextToSpeech.getMaxSpeechInputLength() - 1 : 200);
+    }
 
-    private void split() {
-        passages.clear();
-        int n = text.length(), p = 0;
-        while (p < n) {
-            int nl = text.indexOf('\n', p);
-            if (nl < 0) nl = n;
-            int a = p;
-            while (a < nl) {
-                int b = nl;
-                if (nl - a > 160) {
-                    // a long paragraph goes sentence by sentence, a few at a time
-                    b = a + 60;
-                    while (b < nl && "。！？!?…".indexOf(text.charAt(b)) < 0) b++;
-                    while (b < nl && "。！？!?…”’」』\"".indexOf(text.charAt(b)) >= 0) b++;
-                    if (nl - b < 20) b = nl;
-                }
-                passages.add(new int[]{a, b});
-                a = b;
-            }
-            p = nl + 1;
+    private String passage(int start, int until) {
+        return start < 0 ? title : text.substring(start, until);
+    }
+
+    /** Use the same boundaries for synthesis and playback, even across consecutive silent lines. */
+    private int readableStart(int from) {
+        int start = SpeechParts.start(text, from);
+        while (start < text.length()) {
+            int until = endOf(start);
+            if (SpeechParts.readable(text, start, until)) break;
+            start = SpeechParts.start(text, until);
         }
+        return start;
     }
 
     private void next() {
-        if (!active || paused || (!ready && !online())) return;
-        if (pos >= passages.size()) {
+        if (!active || paused || waiting) return;
+        App.MAIN.removeCallbacks(timeout);
+        if (pos >= 0) pos = readableStart(pos);
+        if (pos >= text.length()) {
             waiting = true;
             host.onSpeakChapterEnd(idx);
             return;
         }
-        String say;
-        if (pos < 0) {
-            say = title;
-            host.onSpeakPassage(idx, 0, 0);
-        } else {
-            int[] p = passages.get(pos);
-            say = text.substring(Math.min(p[1], p[0] + resumeAt), p[1]);
-            host.onSpeakPassage(idx, p[0], p[1]);
-        }
+        spoken = 0;
+        end = endOf(pos);
+        // Rotation or a font change can move a page boundary while its audio is being prepared.
+        SpeechClip pending = queued.peek();
+        if (pending != null && (pending.passage != pos || pending.end != end)) cancelOutput();
+        host.onSpeakPassage(idx, Math.max(0, pos), end);
         if (online()) {
-            spoken = 0;
-            seq++;
-            if (say.trim().isEmpty()) done("u" + seq, false);
-            else speakOnline(say, "u" + seq);
+            if (!queued.isEmpty()) cancelOutput();
+            speakOnline(passage(pos, end), "u" + ++seq);
+        } else if (!ready) {
+            begin();
+        } else if (!queued.isEmpty()) {
+            // The previous passage finished before (or after) this one was synthesized.
+            playPrepared();
+        } else {
+            request(pos, end);
+        }
+    }
+
+    /** Only the current passage may use direct playback. Never queue a web request here. */
+    private void request(int index, int until) {
+        String say = passage(index, until);
+        boolean ahead = index != pos;
+        if (!ahead) watch(60000);
+        try {
+            Locale want = Texts.mostlyCjk(say.length() > 20 ? say : text) ? Locale.CHINA : Locale.getDefault();
+            if (!want.equals(locale)) {
+                locale = want;
+                voice = null;
+                int result = tts.setLanguage(want);
+                if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED)
+                    host.onSpeakError(NO_VOICE);
+            }
+            boolean adjust = ReaderPrefs.ttsRate != 100 || ReaderPrefs.ttsPitch != 100;
+            if (bookSession || adjust) {
+                try {
+                    voice = tts.getVoice();
+                } catch (RuntimeException unavailable) {
+                    voice = null;
+                }
+            }
+            // Some neural engines crash on short phrases at high synthesis rates. A confirmed
+            // local voice can still adjust the current clip when preparing ahead is turned off.
+            boolean localAdjustment = adjust && confirmedOffline();
+            if (!directOnly && (prepareAhead && OfflineVoice.available(engine, voice) || localAdjustment)) {
+                if (ahead && queued.size() >= OfflineVoice.aheadLimit(voice)) return;
+                SpeechClip clip = null;
+                try {
+                    tts.setSpeechRate(1f);
+                    tts.setPitch(1f);
+                    clip = new SpeechClip(ctx, "b" + ++seq, index, until);
+                    if (clip.synthesize(tts, say)) {
+                        queued.addLast(clip);
+                        return;
+                    }
+                } catch (java.io.IOException | RuntimeException unsupported) {
+                    // Some engines only support direct playback.
+                }
+                if (clip != null) clip.close();
+                directOnly = true;
+            }
+            if (!ahead) {
+                tts.setSpeechRate(localAdjustment ? 1f : ReaderPrefs.ttsRate / 100f);
+                tts.setPitch(localAdjustment ? 1f : ReaderPrefs.ttsPitch / 100f);
+                if (say.length() > TextToSpeech.getMaxSpeechInputLength())
+                    say = say.substring(0, TextToSpeech.getMaxSpeechInputLength());
+                if (tts.speak(say, TextToSpeech.QUEUE_FLUSH, null, "u" + ++seq) != TextToSpeech.SUCCESS)
+                    failed(STALLED);
+            }
+        } catch (RuntimeException disconnected) {
+            if (ahead) directOnly = true;
+            else failed(STALLED);
+        }
+    }
+
+    /** Only offer the exception for an installed voice that reports it needs the network. */
+    String networkVoice() {
+        if (online() || !ready || engine == null || engine.isEmpty() || !OfflineVoice.installed(voice)
+                || !voice.isNetworkConnectionRequired()) return null;
+        return voice.getName();
+    }
+
+    boolean confirmedOffline() {
+        return OfflineVoice.confirmed(engine, networkVoice());
+    }
+
+    void confirmOffline(String name, boolean confirmed) {
+        if (name == null || !name.equals(networkVoice())) return;
+        OfflineVoice.confirm(confirmed ? engine : null, confirmed ? name : null);
+        if (!paused) reset();
+        else {
+            interruptPassage();
+            configurePlayback();
+        }
+    }
+
+    private boolean direct(String id) {
+        return active && !paused && !waiting && ("u" + seq).equals(id);
+    }
+
+    private SpeechClip clipFor(String id) {
+        for (SpeechClip clip : queued) if (clip.id.equals(id)) return clip;
+        return playing != null && playing.id.equals(id) ? playing : null;
+    }
+
+    private void audioAvailable(String id, byte[] bytes) {
+        SpeechClip clip = clipFor(id);
+        if (clip == null) return;
+        if (clip.append(bytes)) playPrepared();
+        if (clip == playing && !paused) watch(remaining() + 45000L);
+    }
+
+    private void synthesized(String id, boolean error) {
+        SpeechClip clip = clipFor(id);
+        if (clip != null) {
+            if (error) clipFailed(clip);
+            else {
+                if (clip == playing && clip.switchToFile()) {
+                    App.MAIN.removeCallbacks(follow);
+                    playing = null;
+                    queued.addFirst(clip);
+                    if (!paused) watch(15000);
+                }
+                clip.prepare(() -> {
+                    if (playing == null) playPrepared();
+                    else fillQueue();
+                }, () -> clipFinished(clip), () -> clipFailed(clip));
+                if (playing == clip && !paused) prepareNext();
+            }
+        } else if (direct(id)) {
+            if (error) failed(STALLED);
+            else advance();
+        }
+    }
+
+    private void playPrepared() {
+        SpeechClip pending = queued.peek();
+        if (paused || pending == null || playing != null || pending.passage != pos) return;
+        if (!pending.ready) {
+            watch(60000);
             return;
         }
-        if (tts == null) {
-            // the web service was switched off while it was speaking
-            stop();
-            return;
+        playing = queued.removeFirst();
+        startClip();
+    }
+
+    private void startClip() {
+        try {
+            playing.start(ReaderPrefs.ttsRate / 100f, ReaderPrefs.ttsPitch / 100f);
+            if (playing.complete) prepareNext();
+            else watch(45000L);
+            followClip();
+        } catch (RuntimeException invalidAudio) {
+            clipFailed(playing);
         }
-        Locale want = Texts.mostlyCjk(say.length() > 20 ? say : text) ? Locale.CHINA : Locale.getDefault();
-        if (!want.equals(locale)) {
-            locale = want;
-            try {
-                int r = tts.setLanguage(want);
-                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) host.onSpeakError(NO_VOICE);
-            } catch (Exception ignored) {
+    }
+
+    private long remaining() {
+        return playing.remaining() * 100L / Math.max(30, ReaderPrefs.ttsRate);
+    }
+
+    private void prepareNext() {
+        watch(remaining() + 15000L);
+        fillQueue();
+    }
+
+    private void fillQueue() {
+        if (!prepareAhead || directOnly || paused || online() || playing == null
+                || !playing.complete || queued.size() >= OfflineVoice.MAX_AHEAD) return;
+        long prepared = 0;
+        int from = end;
+        for (SpeechClip clip : queued) {
+            int millis = clip.preparedMillis();
+            if (millis <= 0) return; // Never issue concurrent synthesis requests.
+            prepared += millis;
+            if (prepared * 100 >= BUFFER_MS * (long) ReaderPrefs.ttsRate) return;
+            from = clip.end;
+        }
+        int next = readableStart(from);
+        if (next < text.length()) request(next, endOf(next));
+    }
+
+    private void followClip() {
+        if (playing == null || paused) return;
+        try {
+            if (playing.streaming() && playing.pump()) {
+                clipFinished(playing);
+                return;
+            }
+            progress(playing.progress());
+            if (playing.streaming()) App.MAIN.postDelayed(follow, 40);
+            else if (playing.hasMarks()) App.MAIN.postDelayed(follow, 100);
+        } catch (RuntimeException invalidAudio) {
+            clipFailed(playing);
+        }
+    }
+
+    private void progress(int start) {
+        if (start < 0 || pos < 0 || start >= end - pos) return;
+        spoken = start;
+        host.onSpeakProgress(idx, pos + start);
+    }
+
+    private void clipFinished(SpeechClip clip) {
+        if (playing != clip) return;
+        App.MAIN.removeCallbacks(follow);
+        playing.close();
+        playing = null;
+        advance();
+    }
+
+    private void clipFailed(SpeechClip clip) {
+        if (clip == null || clip != playing && !queued.contains(clip)) return;
+        directOnly = true;
+        if (clip.passage == pos) {
+            // Repeat the failed passage through speak(), never skip it or interrupt its predecessor.
+            interruptPassage();
+            begin();
+        } else {
+            // Keep any playable passage before the failure.
+            while (!queued.isEmpty()) {
+                SpeechClip discarded = queued.removeLast();
+                discarded.close();
+                if (discarded == clip) break;
             }
         }
-        tts.setSpeechRate(ReaderPrefs.ttsRate / 100f);
-        tts.setPitch(ReaderPrefs.ttsPitch / 100f);
-        spoken = 0;
-        seq++;
-        if (say.trim().isEmpty()) {
-            done("u" + seq, false);
-            return;
-        }
-        if (say.length() > TextToSpeech.getMaxSpeechInputLength()) say = say.substring(0, TextToSpeech.getMaxSpeechInputLength());
-        tts.speak(say, TextToSpeech.QUEUE_FLUSH, null, "u" + seq);
+    }
+
+    private void configurePlayback() {
+        prepareAhead = bookSession && App.prefs().getBoolean("speech_buffer", true);
+        directOnly = false;
     }
 
     private void done(String id, boolean error) {
-        if (!active || paused || !id.equals("u" + seq)) return;
-        if (error) {
-            // one bad passage is skipped; an engine that fails on everything is given up on
-            if (++failures >= (online() ? 2 : 5)) {
-                host.onSpeakError(online() ? ONLINE_FAILED : NO_VOICE);
-                stop();
-                return;
-            }
-        } else failures = 0;
-        resumeAt = 0;
-        pos++;
+        if (!direct(id)) return;
+        if (!error) failures = 0;
+        if (error && ++failures >= 2) {
+            host.onSpeakError(ONLINE_FAILED);
+            stop();
+            return;
+        }
+        advance();
+    }
+
+    private void advance() {
+        App.MAIN.removeCallbacks(timeout);
+        spoken = 0;
+        pos = end;
         next();
+    }
+
+    private void watch(long millis) {
+        App.MAIN.removeCallbacks(timeout);
+        App.MAIN.postDelayed(timeout, millis);
+    }
+
+    private void watchDirect() {
+        // Voices without progress callbacks can be slow. Allow for the whole passage at the chosen rate.
+        int length = pos < 0 ? title.length() : end - pos;
+        watch(45000L + length * 80000L / Math.max(30, ReaderPrefs.ttsRate));
+    }
+
+    private void failed(int reason) {
+        if (!active || host == null) return;
+        paused = true;
+        interruptPassage();
+        disconnect();
+        if (power != null) power.update();
+        host.onSpeakState();
+        host.onSpeakError(reason);
     }
 
     void pause() {
         if (!active || paused) return;
         paused = true;
-        if (player != null) {
+        App.MAIN.removeCallbacks(timeout);
+        App.MAIN.removeCallbacks(follow);
+        if (playing != null || player != null) {
             try {
-                player.pause();
-            } catch (Exception ignored) {
+                if (playing != null) playing.pause();
+                else player.pause();
+            } catch (RuntimeException e) {
+                interruptPassage();
             }
         } else {
-            resumeAt += spoken;
-            seq++;
-            if (tts != null) tts.stop();
+            interruptPassage();
         }
+        if (power != null) power.update();
         host.onSpeakState();
     }
 
     void resume() {
         if (!active || !paused) return;
         paused = false;
+        if (power != null) power.update();
         host.onSpeakState();
+        if (playing != null) {
+            startClip();
+            return;
+        }
         if (player != null) {
             try {
                 player.start();
                 return;
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 releasePlayer();
             }
         }
-        if (!waiting) next();
+        begin();
+    }
+
+    /** Rebind even if a third-party engine died without reporting an error. Keep the sleep timer. */
+    void reset() {
+        if (!active || waiting) return;
+        interruptPassage();
+        disconnect();
+        paused = false;
+        failures = 0;
+        configurePlayback();
+        if (power != null) power.update();
+        host.onSpeakState();
+        begin();
     }
 
     /** New rate or pitch: say the rest of the passage with it. */
     void retune() {
-        if (!active || paused || waiting || tts == null || player != null || online()) return;
-        resumeAt += spoken;
+        if (!active || waiting || tts == null || player != null || online()) return;
+        if (playing != null) {
+            if (!paused) {
+                try {
+                    playing.tune(ReaderPrefs.ttsRate / 100f, ReaderPrefs.ttsPitch / 100f);
+                    watch(remaining() + (playing.complete ? 15000L : 45000L));
+                    fillQueue();
+                } catch (RuntimeException unsupported) {
+                    failed(STALLED);
+                }
+            }
+            return;
+        }
+        if (!queued.isEmpty()) return; // Parameters are applied when the clip starts.
+        resplit();
+    }
+
+    void resplit() {
+        if (!active || waiting) return;
+        interruptPassage();
+        begin();
+    }
+
+    private void interruptPassage() {
+        if (pos >= 0 && spoken > 0) pos = SpeechParts.start(text, pos + spoken);
+        cancelOutput();
+    }
+
+    private void cancelOutput() {
+        App.MAIN.removeCallbacks(timeout);
+        App.MAIN.removeCallbacks(follow);
         seq++;
-        tts.stop();
-        next();
+        spoken = 0;
+        releasePlayer();
+        if (playing != null) playing.close();
+        playing = null;
+        while (!queued.isEmpty()) queued.removeFirst().close();
+        if (tts != null) {
+            try { tts.stop(); } catch (RuntimeException ignored) {}
+        }
     }
 
     void stop() {
@@ -396,14 +713,11 @@ final class Speaker {
         sleepAt = 0;
         if (!active) return;
         active = paused = waiting = false;
-        resumeAt = 0;
-        seq++;
-        releasePlayer();
-        if (tts != null) tts.stop();
-        if (current == this) {
-            current = null;
-            SpeakService.stop(ctx);
-        }
+        failures = 0;
+        cancelOutput();
+        disconnect();
+        if (current == this) current = null;
+        if (power != null) power.stop();
         host.onSpeakState();
     }
 
@@ -426,6 +740,14 @@ final class Speaker {
         stop();
         // Pending audio downloads and TTS initialization can outlive the reader.
         host = null;
+        disconnect();
+    }
+
+    private void disconnect() {
+        connection++;
+        locale = null;
+        engine = null;
+        voice = null;
         if (tts != null) {
             // Android can retain the binder connection and its listener after shutdown.
             tts.setOnUtteranceProgressListener(null);

@@ -109,6 +109,7 @@ public final class ReaderPrefs {
     public static int autoSec = 15;
     /** Speech rate and pitch x100. */
     public static int ttsRate = 100, ttsPitch = 100;
+    static int ttsSplit = SpeechParts.PARAGRAPH;
 
     public static int[] gestures = GESTURES_DEFAULT.clone();
     /** A vertical drag along the left edge changes the brightness. */
@@ -188,6 +189,8 @@ public final class ReaderPrefs {
         autoSec = Math.max(2, p.getInt("r_auto_sec", 15));
         ttsRate = p.getInt("r_tts_rate", 100);
         ttsPitch = p.getInt("r_tts_pitch", 100);
+        ttsSplit = p.getInt("r_tts_split", SpeechParts.PARAGRAPH);
+        if (ttsSplit < SpeechParts.SENTENCE || ttsSplit > SpeechParts.PAGE) ttsSplit = SpeechParts.PARAGRAPH;
         custom = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(p.getString("r_themes", "[]"));
@@ -238,6 +241,7 @@ public final class ReaderPrefs {
                 .putString("r_zones", z.toString()).putInt("r_rest_every", restEvery).putInt("r_rest_for", restFor)
                 .putBoolean("r_filler", filler).putInt("r_orient", orient).putInt("r_eye", eye)
                 .putInt("r_auto_sec", autoSec).putInt("r_tts_rate", ttsRate).putInt("r_tts_pitch", ttsPitch)
+                .putInt("r_tts_split", ttsSplit)
                 .putString("r_themes", arr.toString())
                 .putString("r_gestures", g.toString()).putBoolean("r_edge_bright", edgeBright)
                 .putBoolean("r_edge_contents", edgeContents)

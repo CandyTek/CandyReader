@@ -35,6 +35,19 @@
             android:defaultValue="21000" android:dialogMessage="@string/reader_auto_shelf_hint"
             android:inputType="number" android:singleLine="true" />
     </PreferenceScreen>
+    <PreferenceScreen android:key="speech_settings" android:title="@string/pref_speech"
+        android:summary="@string/pref_speech_summary" android:icon="@drawable/ic_read_aloud">
+        <SwitchPreference android:key="speech_background" android:defaultValue="true"
+            android:title="@string/speech_background" android:summary="@string/speech_background_hint" />
+        <SwitchPreference android:key="speech_wake" android:defaultValue="false" android:dependency="speech_background"
+            android:title="@string/speech_wake" android:summary="@string/speech_wake_hint" />
+        <SwitchPreference android:key="speech_buffer" android:defaultValue="true"
+            android:title="@string/speech_buffer" android:summary="@string/speech_buffer_hint" />
+        <Preference android:key="speech_notifications" android:title="@string/speech_notifications" />
+        <Preference android:key="speech_battery" android:title="@string/speech_battery" />
+        <Preference android:key="speech_app" android:title="@string/speech_app" android:summary="@string/speech_app_hint" />
+        <Preference android:key="speech_engine" android:title="@string/speech_engine" android:summary="@string/speech_engine_hint" />
+    </PreferenceScreen>
     <PreferenceScreen android:key="loading_settings" android:title="@string/pref_page_loading"
         android:summary="@string/pref_page_loading_hint" android:icon="@drawable/ic_download">
         <SwitchPreference

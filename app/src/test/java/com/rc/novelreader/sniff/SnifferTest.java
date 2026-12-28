@@ -14,6 +14,21 @@ import org.junit.Test;
 import java.util.List;
 
 public class SnifferTest {
+    @Test public void nextBackToContentsIsAnExplicitEndButNotTheEndOfASplitChapter() {
+        String url = "https://pine.example/chapters/17.html";
+        String html = "<h1>第十七章 归途</h1><article>" + paras(8, "", "<p>", "</p>") + "</article>"
+                + "<a href='16.html'>上一章</a><a href='/books/9/'>目录</a>"
+                + "<a href='/books/9/index.html#list'>下一章</a>";
+        PageResult.ChapterContent last = new Sniffer().analyze(url, html).chapter;
+        assertTrue(last.nextIsToc);
+        assertFalse(last.nextHijacked);
+        assertNull(last.nextUrl);
+        PageResult.ChapterContent split = new Sniffer().analyze(url, html + "<a href='17_2.html'>下一页</a>").chapter;
+        assertFalse(split.nextIsToc);
+        assertTrue(split.nextInChapter);
+        assertEquals("https://pine.example/chapters/17_2.html", split.nextUrl);
+    }
+
     @Test public void profilePreviewShowsRuleMatchesAlongsideTheBrowserValues() {
         String url = "https://river.example/books/7/";
         String html = "<div class=work><h1>《山河》</h1><span data-by='作者:溪客'></span>"

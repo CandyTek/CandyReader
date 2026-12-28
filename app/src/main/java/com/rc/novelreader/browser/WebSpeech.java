@@ -20,6 +20,8 @@ import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.data.RuleStore;
 import com.rc.novelreader.net.WebFetcher;
+import com.rc.novelreader.reader.OfflineVoice;
+import com.rc.novelreader.reader.SpeechClip;
 import com.rc.novelreader.util.Texts;
 import org.json.JSONObject;
 
@@ -43,6 +45,8 @@ final class WebSpeech {
     private int paragraph, phraseStart, end, offset, utteranceStart;
     private String key, phrase;
     private Voice automatic;
+    private boolean confirmedLocal;
+    private SpeechClip clip;
     private final BackgroundColorSpan wordColor = new BackgroundColorSpan(0xffffdf78);
     private boolean playing, ready, finished, follow;
     private int rate;
@@ -164,9 +168,9 @@ final class WebSpeech {
 
     private void loadVoices(Locale language) {
         Set<Voice> available = engine.getVoices();
+        String packageName = engine.getDefaultEngine();
         if (available != null) for (Voice voice : available) {
-            if (!voice.isNetworkConnectionRequired() && (voice.getFeatures() == null ||
-                    !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) voices.add(voice);
+            if (OfflineVoice.available(packageName, voice)) voices.add(voice);
         }
         java.text.Collator collation = java.text.Collator.getInstance();
         Collections.sort(voices, (a, b) -> {
@@ -197,20 +201,28 @@ final class WebSpeech {
             error(R.string.rd_tts_no_voice);
             return false;
         }
+        confirmedLocal = selected.isNetworkConnectionRequired();
         return true;
     }
 
     private final UtteranceProgressListener listener = new UtteranceProgressListener() {
         @Override public void onStart(String id) {}
         @Override public void onDone(String id) {
-            App.MAIN.post(() -> { if (id.equals(key)) advance(); });
+            App.MAIN.post(() -> {
+                if (!id.equals(key)) return;
+                if (clip == null) advance();
+                else clip.prepare(() -> {
+                    try { clip.start(rate / 100f, 1f); }
+                    catch (RuntimeException failed) { error(R.string.rd_tts_no_voice); }
+                }, () -> { if (id.equals(key)) advance(); }, () -> error(R.string.rd_tts_no_voice));
+            });
         }
         @Override public void onError(String id) {
             App.MAIN.post(() -> { if (id.equals(key)) error(R.string.rd_tts_no_voice); });
         }
         @Override public void onRangeStart(String id, int start, int last, int frame) {
             App.MAIN.post(() -> {
-                if (!id.equals(key) || start < 0 || last <= start || last > end - utteranceStart) return;
+                if (!id.equals(key) || clip != null || start < 0 || last <= start || last > end - utteranceStart) return;
                 offset = utteranceStart + start;
                 int a = offset - phraseStart, b = utteranceStart + last - phraseStart;
                 TextView view = caption();
@@ -241,14 +253,34 @@ final class WebSpeech {
     }
 
     private void speak() {
+        if (key != null) engine.stop();
+        closeClip();
         utteranceStart = offset;
         key = Integer.toString(++utterance);
+        String text = paragraphs.get(paragraph).substring(offset, end);
+        // A user-confirmed local model can require normal-speed inference even for short sentences.
+        if (confirmedLocal && rate != 100) {
+            try {
+                engine.setSpeechRate(1f);
+                clip = new SpeechClip(activity, key, offset, end);
+                if (clip.synthesize(engine, text)) return;
+            } catch (IOException | RuntimeException unsupported) {
+                // The error path releases the temporary file and the audio focus.
+            }
+            error(R.string.rd_tts_no_voice);
+            return;
+        }
         engine.setSpeechRate(rate / 100f);
-        if (engine.speak(paragraphs.get(paragraph).substring(offset, end), TextToSpeech.QUEUE_FLUSH,
-                null, key) == TextToSpeech.ERROR) error(R.string.rd_tts_no_voice);
+        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, key) == TextToSpeech.ERROR) error(R.string.rd_tts_no_voice);
+    }
+
+    private void closeClip() {
+        if (clip != null) clip.close();
+        clip = null;
     }
 
     private void advance() {
+        closeClip();
         key = null;
         String line = paragraphs.get(paragraph);
         offset = end;
@@ -269,6 +301,7 @@ final class WebSpeech {
     }
 
     private void pause() {
+        closeClip();
         playing = false;
         key = null;
         if (engine != null) engine.stop();
@@ -287,7 +320,6 @@ final class WebSpeech {
 
     private void jump(int index) {
         if (index < 0 || index >= paragraphs.size()) return;
-        key = null;
         finished = false;
         paragraph = index;
         offset = phraseStart = 0;
@@ -382,6 +414,7 @@ final class WebSpeech {
 
     void stop() {
         if (!active()) return;
+        closeClip();
         ++session;
         key = null;
         page("close()");

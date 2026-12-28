@@ -13,10 +13,22 @@ cd "$(dirname "$0")/.."
 [ app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk -nt app/src/androidTest ] || echo "WARNING: the test package may be stale (did the build fail?)"
 adb -s "$D" install -r app/build/outputs/apk/debug/NovelSniffer-debug.apk >/dev/null
 adb -s "$D" install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk >/dev/null
+# Opt in only for a local model the tester already confirmed in the reader. Other app data stays cleared.
+if [ "${KEEP_TEST_VOICE:-0}" = 1 ]; then
+  voice=$(adb -s "$D" exec-out run-as com.rc.novelreader cat shared_prefs/speech_device.xml)
+  case "$voice" in *'name="voice"'*) ;; *) echo "Confirm the offline voice in the reader first."; exit 1;; esac
+fi
+restore_test_voice() {
+  if [ "${KEEP_TEST_VOICE:-0}" = 1 ]; then
+    printf '%s\n' "$voice" | adb -s "$D" shell -T "run-as com.rc.novelreader sh -c 'mkdir -p shared_prefs && cat > shared_prefs/speech_device.xml'"
+  fi
+}
 adb -s "$D" shell pm clear com.rc.novelreader >/dev/null
+restore_test_voice
 adb -s "$D" logcat -c
 adb -s "$D" shell am instrument -w ${1:+-e class "$1"} com.rc.novelreader.test/com.rc.novelreader.testing.SuiteRunner 2>&1 \
   | grep -v -e '^\s*at org.junit' -e '^\s*at java.lang.reflect' -e '^\s*at java.util.concurrent' -e '^\s*at java.lang.Thread'
 echo "--- crashes in logcat:"
 adb -s "$D" logcat -d -s AndroidRuntime:E | grep -e FATAL -e 'Caused by' -e 'at com.rc' | head -20
 adb -s "$D" shell pm clear com.rc.novelreader >/dev/null
+restore_test_voice

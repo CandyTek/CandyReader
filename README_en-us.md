@@ -314,8 +314,17 @@ automatic additions. The existing exit preference still applies to unshelved boo
 - **Screen**: stays on always, for N minutes after the last touch (default 10), or as the system decides;
   orientation lock; warm eye-care tint.
 - **Break reminder**: after N minutes of reading the reader locks for M minutes.
-- **Read aloud** with the system text-to-speech engine: the spoken passage is marked and the page follows,
-  speed, pitch, sleep timer, continues into the next chapter and with the screen off.
+- **Read aloud** follows and highlights the spoken passage. Adjust speed and pitch, set a sleep timer,
+  and keep listening across chapters or with the screen off. **Split by** offers sentence, comma,
+  paragraph (default) and page. A page covers both columns in a spread or a screen of whole lines
+  when scrolling. Longer passages are split as needed to fit the system speech limit.
+- Offline voices prepare audio within the current chapter until eight seconds or six passages are ready.
+  The reader skips punctuation-only passages and highlights each reply separately. Engines with streaming
+  output can start playing before synthesis finishes. If Android lists a local model as online, first
+  select the local model in the engine, then choose **Voice → Treat this voice as offline**. This
+  applies to one engine and voice on this device. Earlier confirmations keep the two-passage limit until
+  you turn the option off and confirm again. Turn it off before switching to a cloud service.
+  **Reset** reconnects without resetting the sleep timer. Voices without word timing repeat the current passage.
 - **Filler filter** removes clear author notes, requests for votes, donor thanks and promotions at chapter
   boundaries. Repetition alone does not remove dialogue or narration. Switch off the filter to read the
   original text. The cached copy stays intact.

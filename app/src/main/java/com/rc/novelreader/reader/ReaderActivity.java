@@ -38,6 +38,7 @@ import com.rc.novelreader.data.ReadingPlaces;
 import com.rc.novelreader.data.GlyphImages;
 import com.rc.novelreader.data.GlyphOcr;
 import com.rc.novelreader.net.FetchError;
+import com.rc.novelreader.net.Http;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.shelf.DownloadService;
 import com.rc.novelreader.shelf.PrivateFolderDialog;
@@ -85,6 +86,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     private final com.rc.novelreader.sniff.FillerFilter filler = new com.rc.novelreader.sniff.FillerFilter();
     private View eyeView, restView, selBar, speechPanel;
     private TextView restText, speakToggle, speakTimer, rateValue, pitchValue;
+    private final TextView[] speakParts = new TextView[4];
     /** The user moved to another place while the book is read aloud: the voice follows once the text is there. */
     private boolean speakFollow;
     private boolean autoOn, autoPaused;
@@ -385,6 +387,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     @Override
     protected void onPause() {
+        if (speaker != null && !SpeechPower.background()) speaker.pause();
         if (drawer != null) drawer.settle();
         cacheFlagsChanged = true;
         if (page != null) page.settleMotion();
@@ -607,6 +610,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             App.MAIN.post(() -> {
                 loading.remove(c.id);
                 if (isDestroyed()) return;
+                if (err instanceof Http.ToContents) return; // BOOK_END owns the page.
                 if (asked[0]) postponeAutomatic();
                 if (version != displayVersion && (original[0] != null || keep != null)) {
                     // A language change or jump cancelled this rendering, not the cache write.
@@ -1156,6 +1160,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     public void onEvent(int type, long id) {
         if (id != bookId) return;
         if (type == Events.BOOK) reloadChapters();
+        else if (type == Events.BOOK_END) reloadChapters(true);
         else if (type == Events.SHELF) {
             Book fresh = Db.book(bookId);
             if (fresh != null) {
@@ -1199,6 +1204,10 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     /** The chapter list changed in the database: swap it in without losing the reader's place. */
     private void reloadChapters() {
+        reloadChapters(false);
+    }
+
+    private void reloadChapters(boolean returnedToContents) {
         Book fresh = Db.book(bookId);
         if (fresh == null) {
             finish();
@@ -1246,6 +1255,16 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
             // (it was found by a load that began earlier): the page there must not stay as it is.
             if (chapters.size() > was && was > 0 && page.holds(was) && !seeking && seekAfter < 0) requestChapter(was);
             return;
+        }
+        if (returnedToContents && hasTail() && chapters.size() == was - 1) {
+            if (page.currentIdx() == chapters.size()) {
+                // The placeholder already occupies the slot where the regular end page belongs.
+                page.reindex(chapters.size());
+                endSeek(chapters.size(), null);
+                return;
+            }
+            endKnown = chapters.get(chapters.size() - 1).id;
+            endKnownAt = android.os.SystemClock.elapsedRealtime();
         }
         int idx = -1;
         for (Chapter c : chapters) {
@@ -2005,7 +2024,38 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         }), lp);
         speakTimer = panelChip(R.string.rd_sleep_timer, v -> sheets.sleepTimer(speaker));
         row.addView(speakTimer, lp);
-        row.addView(panelChip(R.string.rd_voice, v -> sheets.voiceMenu()), lp);
+        row.addView(panelChip(R.string.rd_voice, v -> sheets.voiceMenu(speaker)), lp);
+        row.addView(panelChip(R.string.rd_tts_reset, v -> {
+            if (speaker.active()) {
+                if (speaker.waiting()) App.toast(getString(R.string.loading));
+                else {
+                    App.toast(getString(R.string.rd_tts_restart));
+                    speaker.reset();
+                }
+            } else startSpeech(page.currentOffset());
+        }), lp);
+        row = panelRow(sp);
+        TextView split = new TextView(this);
+        split.setText(R.string.rd_speech_split);
+        split.setTextSize(13);
+        split.setTextColor(0xFF8C9792);
+        row.addView(split, new LinearLayout.LayoutParams(App.dp(72), ViewGroup.LayoutParams.WRAP_CONTENT));
+        int[] modes = {R.string.rd_split_sentence, R.string.rd_split_comma,
+                R.string.rd_split_paragraph, R.string.rd_split_page};
+        for (int i = 0; i < modes.length; i++) {
+            final int mode = i;
+            TextView choice = panelChip(modes[i], v -> {
+                if (ReaderPrefs.ttsSplit == mode) return;
+                ReaderPrefs.ttsSplit = mode;
+                ReaderPrefs.save();
+                bindSpeech();
+                speaker.resplit();
+            });
+            if (Build.VERSION.SDK_INT >= 26) choice.setAutoSizeTextTypeUniformWithConfiguration(
+                    10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            speakParts[i] = choice;
+            row.addView(choice, lp);
+        }
         rateValue = stepRow(sp, R.string.rd_rate, () -> tune(-10, 0), () -> tune(10, 0));
         pitchValue = stepRow(sp, R.string.rd_pitch, () -> tune(0, -10), () -> tune(0, 10));
         // controls of automatic reading; the text keeps moving under them so a new speed can be judged at once
@@ -2181,6 +2231,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
     }
 
     void bindSpeech() {
+        for (int i = 0; i < speakParts.length; i++) speakParts[i].setSelected(ReaderPrefs.ttsSplit == i);
         speakToggle.setText(!speaker.active() ? R.string.rd_start : speaker.paused() ? R.string.rd_resume : R.string.rd_pause);
         int left = speaker.sleepLeft();
         speakTimer.setText(left == 0 ? getString(R.string.rd_sleep_timer) : getString(R.string.rd_minutes, left));
@@ -2191,14 +2242,19 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
 
     private final Speaker.Host speechHost = new Speaker.Host() {
         @Override
+        public int speechPageEnd(int idx, int start) {
+            return page.speechPageEnd(idx, start);
+        }
+
+        @Override
         public void onSpeakPassage(int idx, int a, int b) {
             page.setHighlight(idx, a, b);
-            if (b > a) page.reveal(idx, a);
+            if (b > a) page.reveal(idx, a, ReaderPrefs.ttsSplit == SpeechParts.PAGE);
         }
 
         @Override
         public void onSpeakProgress(int idx, int offset) {
-            page.reveal(idx, offset);
+            if (ReaderPrefs.ttsSplit != SpeechParts.PAGE) page.reveal(idx, offset);
         }
 
         @Override
@@ -2225,6 +2281,7 @@ public class ReaderActivity extends Activity implements PageView.Host, Events.Li
         @Override
         public void onSpeakError(int reason) {
             App.toast(getString(reason == Speaker.NO_ENGINE ? R.string.rd_tts_no_engine
+                    : reason == Speaker.STALLED ? R.string.rd_tts_stalled
                     : reason == Speaker.ONLINE_FAILED ? R.string.rt_voice_stopped : R.string.rd_tts_no_voice));
         }
     };

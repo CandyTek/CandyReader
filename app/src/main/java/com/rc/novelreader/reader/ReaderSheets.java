@@ -363,11 +363,20 @@ final class ReaderSheets {
         }
     }
 
-    void voiceMenu() {
-        String[] items = {a.getString(R.string.rt_voice_system), state(R.string.rt_voice_online, onOff(ReaderPrefs.ttsOnline))};
-        dlg(R.string.rd_voice).setItems(items, (d, w) -> {
+    void voiceMenu(Speaker speaker) {
+        List<String> items = new ArrayList<>();
+        items.add(a.getString(R.string.rt_voice_system));
+        items.add(state(R.string.rt_voice_online, onOff(ReaderPrefs.ttsOnline)));
+        String voice = speaker.networkVoice();
+        boolean confirmed = speaker.confirmedOffline();
+        if (voice != null) items.add(state(R.string.speech_offline_voice, onOff(confirmed)));
+        dlg(R.string.rd_voice).setItems(items.toArray(new String[0]), (d, w) -> {
             if (w == 0) Speaker.openSystemSettings(a);
-            else tools.onlineVoice();
+            else if (w == 1) tools.onlineVoice();
+            else if (confirmed) speaker.confirmOffline(voice, false);
+            else dlg(R.string.speech_offline_voice).setMessage(a.getString(R.string.speech_offline_confirm, voice))
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.ok, (dialog, which) -> speaker.confirmOffline(voice, true)).show();
         }).show();
     }
 

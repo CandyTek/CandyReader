@@ -18,7 +18,8 @@ import com.rc.novelreader.R;
  * and would stop after the passage it was on). It does nothing itself: the reader's {@link Speaker} talks.
  */
 public class SpeakService extends Service {
-    private static final String CHANNEL = "speak", ACTION_STOP = "stop";
+    public static final String CHANNEL = "speak";
+    private static final String ACTION_STOP = "stop";
     private static final int NOTIFY_ID = 3;
 
     static void start(Context c) {

@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase;
 import com.rc.novelreader.App;
 import com.rc.novelreader.R;
 import com.rc.novelreader.net.FetchError;
+import com.rc.novelreader.net.Http;
 import com.rc.novelreader.net.PageFetcher;
 import com.rc.novelreader.sniff.ContentCleaner;
 import com.rc.novelreader.sniff.PageResult;
@@ -362,7 +363,8 @@ public final class Library {
             // A fresh browser snapshot can supply the missing next chapter for an older cached book.
             if (cc.nextUrl != null && !cc.nextInChapter) {
                 Book b = Db.book(c.bookId);
-                if (b != null && b.linked) appendLinked(b.id, c.id, cc.nextUrl, LinkSource.CHAPTER);
+                if (b != null && b.linked && hasSuccessor(b, cc))
+                    appendLinked(b.id, c.id, cc.nextUrl, LinkSource.CHAPTER);
             }
             return false;
         }
@@ -411,8 +413,15 @@ public final class Library {
                 && !info.title.isEmpty()) b.title = info.title;
     }
 
+    /** The last page can omit its contents link, or a script can supply the next address after sniffing. */
+    private static boolean hasSuccessor(Book book, ChapterContent page) {
+        if (page.nextUrl == null || page.nextIsToc) return false;
+        String key = Urls.normalize(page.nextUrl);
+        return !key.equals(Urls.normalize(book.tocUrl)) && !key.equals(Urls.normalize(page.tocUrl));
+    }
+
     private static void registerNext(Book book, long sourceId, ChapterContent page, boolean verifyTail) {
-        if (page.nextUrl == null) return;
+        if (!hasSuccessor(book, page)) return;
         if (page.nextInChapter) insertContinuation(book.id, sourceId, page.nextUrl);
         else if (book.linked || verifyTail) appendLinked(book.id, sourceId, page.nextUrl,
                 verifyTail ? LinkSource.TAIL : LinkSource.CHAPTER);
@@ -452,6 +461,7 @@ public final class Library {
                 Chapter source = Db.chapter(chapterId);
                 if (owner == null || (!owner.linked && from == LinkSource.CHAPTER)
                         || source == null || source.bookId != bookId) return false;
+                if (key.equals(Urls.normalize(owner.tocUrl))) return false;
                 if (from == LinkSource.SHELF && !shelfTail(owner, source)) return false;
                 if (Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=? AND urlKey=?", String.valueOf(bookId), key) > 0) return false;
                 int n = Db.count("SELECT COUNT(*) FROM chapters WHERE bookId=?", String.valueOf(bookId));
@@ -855,7 +865,16 @@ public final class Library {
             c.cached = true;
             if (soon != null) soon.onText(first);
         };
-        PageResult r = PageFetcher.fetch(c.url, referer, true, needNext, early, verifyTail || force && needNext);
+        String contents = needNext && c.idx > 0 && !c.cached && c.title.isEmpty() && Urls.sameSite(c.url, b.tocUrl)
+                ? Urls.normalize(b.tocUrl) : null;
+        PageResult r;
+        try {
+            if (contents != null && contents.equals(c.urlKey)) throw new Http.ToContents();
+            r = PageFetcher.fetch(c.url, referer, true, needNext, early, verifyTail || force && needNext, contents);
+        } catch (Http.ToContents end) {
+            if (repairContentsLink(c.id, contents)) throw end;
+            throw new FetchError(FetchError.NO_TEXT, 0, null);
+        }
         ChapterContent cc = r.chapter;
         if (cc == null) throw new FetchError(FetchError.NO_TEXT, 0, null);
         if (cc.errorPage) throw new FetchError(FetchError.ERROR_PAGE, 0, cc.title);
@@ -877,7 +896,7 @@ public final class Library {
         Db.get().update("chapters", v, "id=?", new String[]{String.valueOf(c.id)});
         c.cached = true;
         registerNext(b, c.id, cc, verifyTail);
-        if (verifyTail && cc.nextUrl != null && Db.chapterAt(b.id, c.idx + 1) == null)
+        if (verifyTail && hasSuccessor(b, cc) && Db.chapterAt(b.id, c.idx + 1) == null)
             throw new IOException(App.I.getString(R.string.cache_next_unresolved));
         return body;
     }
@@ -985,7 +1004,7 @@ public final class Library {
                     PageResult page = PageFetcher.fetch(last.url, chapterReferer(book, last), true);
                     ChapterContent cc = page.chapter;
                     if (page.type != PageResult.Type.CHAPTER || cc == null || cc.errorPage || cc.nextHijacked || cc.nextInChapter
-                            || cc.nextUrl == null || !Urls.sameSite(last.url, cc.nextUrl)) continue;
+                            || !hasSuccessor(book, cc) || !Urls.sameSite(last.url, cc.nextUrl)) continue;
                     if (appendLinked(book.id, last.id, cc.nextUrl, LinkSource.SHELF)) total++;
                 } catch (IOException ignored) {
                     // Leave this book untouched until the next scheduled check.
@@ -1095,7 +1114,44 @@ public final class Library {
         try {
             Db.get().execSQL("UPDATE books SET linked=1 WHERE linked=0 AND lastCheckAt=0"
                     + " AND IFNULL(lastChapter,'')='' AND chapterCount>0");
+            // Older builds could save an unnamed contents link as an unread last chapter.
+            // Leave named chapters, cached text and real pending chapters alone.
+            List<Long> candidates = new ArrayList<>();
+            try (android.database.Cursor c = Db.get().rawQuery("SELECT c.id,c.urlKey,b.tocUrl FROM books b JOIN chapters c"
+                    + " ON c.bookId=b.id AND c.idx=b.chapterCount-1 WHERE b.linked=1 AND b.chapterCount>1"
+                    + " AND b.urlKey NOT LIKE 'local:%' AND b.tocUrl<>'' AND c.cached=0 AND c.title=''", null)) {
+                while (c.moveToNext()) {
+                    if (Urls.normalize(c.getString(2)).equals(c.getString(1))) candidates.add(c.getLong(0));
+                }
+            }
+            for (long id : candidates) repairContentsLink(id, null);
         } catch (RuntimeException ignored) {
+        }
+    }
+
+    private static boolean repairContentsLink(long chapterId, String redirectedTo) {
+        synchronized (lock(TEXT_LOCKS, chapterId)) {
+            SQLiteDatabase db = Db.get();
+            long bookId;
+            db.beginTransaction();
+            try {
+                Chapter last = Db.chapter(chapterId);
+                if (last == null || last.idx <= 0 || last.cached || !last.title.isEmpty()
+                        || file(last.bookId, chapterId).exists()) return false;
+                bookId = last.bookId;
+                Book b = Db.book(bookId);
+                if (b == null || !b.linked || b.local() || b.chapterCount != last.idx + 1 || b.tocUrl.isEmpty()
+                        || !Urls.normalize(b.tocUrl).equals(redirectedTo == null ? last.urlKey : redirectedTo)) return false;
+                db.delete("chapters", "id=?", new String[]{String.valueOf(chapterId)});
+                db.execSQL("UPDATE books SET chapterCount=?,newCount=MAX(0,newCount-1),"
+                                + "curOffset=CASE WHEN curIdx>=? THEN 0 ELSE curOffset END,curIdx=MIN(curIdx,?) WHERE id=?",
+                        new Object[]{last.idx, last.idx, last.idx - 1, bookId});
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+            Events.post(Events.BOOK_END, bookId);
+            return true;
         }
     }
 

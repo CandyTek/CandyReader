@@ -119,6 +119,7 @@ Two more layers run on a device (section 4): `sh tools/devtest.sh` (instrumentat
 ```sh
 sh tools/devtest.sh                                         # full suite, about twelve minutes on the test device
 sh tools/devtest.sh com.rc.novelreader.data.LibraryTest     # some classes, comma separated
+KEEP_TEST_VOICE=1 sh tools/devtest.sh                      # keep only a confirmed local voice on this device
 ```
 
 - **Never run `gradlew connectedAndroidTest`**: it installs and runs on every attached device, the owner's
@@ -288,7 +289,7 @@ browser/
   TabThumbs.java         a half-size picture per tab (Tab.thumb, files/tabthumbs/<tab id>.jpg), drawn from the
                          view on screen
   TabSwitcher.java       the two tab views made of those pictures: the grid and the swipe carousel
-  ToolsPanel.java        five-column tools menu, pagination, position editor and fixed footer. The saved
+  ToolsPanel.java        five-column tools menu, ToolsPager, position editor and fixed footer. The saved
                          order uses resource names; state-dependent labels share one stable order key.
   SearchEngines.java     the engines of the pref "search_engine", their icon, the drop-down that switches
   SearchEnginesActivity.java  named custom engines and default selection, opened from the picker or Settings
@@ -385,6 +386,8 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   navigates paragraphs, while sentence-sized utterances keep pause/resume useful without word timing.
   The page uses DOM ranges for following and CSS highlights on supporting WebViews. Both the marks and the
   system speech engine are released when the document changes, the user closes the toolbar or the browser pauses.
+- `ToolsPager` translates the adjacent tool grids together. Horizontal drags cancel tile clicks.
+  The header buttons use the same settling animation. Keep vertical scrolling and editing outside the pager.
 - `ReadingView` owns a temporary `ArticleReader` dialog. It shares `PageView`, `ReaderDisplayPanel`
   and `ReaderPrefs` with the reader. Do not create a book, a reading place or a chapter request here.
   `reading-page.js` discovers controls without activating them. `ReadingLinks` keeps separate page and
@@ -537,10 +540,21 @@ adblock/assets/          full build's EasyList, native engine resources and thir
 - Screen: `keepAwake()` sets `FLAG_KEEP_SCREEN_ON` and clears it N minutes after the last
   `onUserInteraction`. Break reminder: `restTick` counts foreground reading time (not while speech runs); the
   end of the break is stored in the pref `r_rest_until`, so leaving the reader does not skip it.
-- Speech: `Speaker` feeds the engine one passage at a time and asks the activity for the next chapter
-  (`onSpeakChapterEnd`); `deliver()` restarts it when that chapter's text arrives. `SpeakService` is only a
-  foreground keep-alive so the process is not frozen with the screen off. Detach the TTS progress listener
-  before shutdown in both the reader and browser. The system connection can outlive the activity.
+- `Speaker` asks for the next chapter through `onSpeakChapterEnd` after playback finishes.
+  `deliver()` restarts speech when that chapter arrives. `SpeechParts` works in displayed UTF-16 offsets.
+  `r_tts_split` selects sentence, comma, paragraph (default) or the current spread/scroll viewport.
+  For offline book voices, `speech_buffer` prepares audio serially within this chapter until the queue
+  covers eight seconds at the selected speed or holds six passages. Older voice confirmations permit two.
+  Skip punctuation-only passages both when queuing and when advancing. Keep each reply highlighted separately.
+  Android 7+ can supply PCM while the WAV is still being written. Keep the file path for other engines
+  and finished clips. Apply speed and pitch at playback and update highlighting from playback time.
+  A user can confirm a mislabelled local voice in the reader. Keep this exception in `speech_device`
+  on the device, scoped to the engine and voice name, outside backups. WebSpeech also honours it.
+  Fall back to direct speech for unsupported voices. Never prefetch online audio or a chapter for speech.
+  Reset invalidates previous synthesis callbacks and reconnects without clearing the stop timer.
+  Detach the TTS progress listener before shutdown in both the reader and browser.
+  `SpeechPower` controls the foreground `SpeakService` and the optional CPU lock during playback.
+  Background reading defaults on. The partial wake lock defaults off and is released on pause or stop.
 - Paper backgrounds are whatever pictures lie in `assets/paper` (`.jpg`, `.jpeg`, `.webp`, `.png`): the
   folder is listed, **no file name appears in code** (owner's rule, 2026-11-16), and each file becomes a theme
   with the key `a<file>` after the five flat ones. `Backgrounds.measure` tells from the picture what it is:
@@ -650,6 +664,9 @@ adblock/assets/          full build's EasyList, native engine resources and thir
   of a linked book retries that chapter (`onEdge`), since its page is what names the next one.
 - `Library.extendLinked` re-fetches the last chapter, so the reader replaces its in-memory text afterwards and
   says "last chapter" only when the site was asked and had nothing; a failure is reported as a failure.
+- When a next control returns to the contents, `nextIsToc` suppresses scripted probes. Check the book's
+  saved contents URL as well. For an unnamed, uncached tail that redirects to those contents, remove
+  just the placeholder and report `BOOK_END`. Keep real chapters, offsite hijacks and failures distinct.
 - **The end of a linked book is a page (owner's request, 2026-11-19: one place for it, no floating tip).**
   `PageView.setTail` gives the book one page more than it has chapters; turning to it (from a READY last
   chapter; scroll mode: pulling on past the end) asks the host for chapter number `chapterCount()`, which
@@ -842,8 +859,11 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
   Its frame clock advances on focused pre-draws. Startup stalls must leave intermediate frames visible.
 - `ShelfImport` handles pasted text and confirmed web addresses (including QR results). Use the same
   off-screen `WebFetcher` for all web imports. Persist the one rendered document without fetching
-  a catalogue or neighboring chapters. `BookScanActivity` asks for shared-storage access only on explicit
-  manual scans. Its retained `BookScan` lists and filters metadata on a worker. Only checked files reach
+  a catalogue or neighboring chapters. `StorageActivity` handles storage access for the two manual entry
+  points. `FolderActivity` lists one level at a time and stores recent paths in its private preferences.
+  Deleting a recent path never touches storage. Pass just the directory and recursion flag to
+  `BookScanActivity`. Its retained `BookScan` lists and filters metadata on a worker. Folder searches
+  initially select all results, whole-volume searches start unselected. Only checked files reach
   `BookImport`. Keep large results and import queues out of activity result extras. Select all affects only
   visible entries, and filtered-out selections remain checked.
 - Directory trimming is online-only. Register no long-click listener for local books, so accessibility
@@ -941,9 +961,13 @@ its own cancellation flag and slow-mode request interval. Lower limits take effe
   typeset in pages) are not supported: a chapter is identified by its address everywhere (`chapters.urlKey`).
   Supporting them means driving the page's own reader in the hidden WebView and storing chapters without an
   address; calling the site's fragment API directly would be a hard-coded site.
-- The Android 13 test device has eSpeak NG installed for the browser's system-voice tests. The book reader's
-  passage loop, highlight, pause and chapter hand-over were exercised through the online voice against a
-  server that answers every request with a beep. The system-voice smoke test checks closing the reader during speech.
+- The Android 13 test device uses Talkify 1.1.4 with ZipVoice-distill and the default female voice.
+  It reports a network requirement even in local mode. After verifying the local model, confirm this
+  voice under Read aloud → Voice. Use `KEEP_TEST_VOICE=1` to retain that confirmation across test clears.
+  We checked streaming, preparing the next passage, switching from PCM to a file after a long pause,
+  reset after force-stopping the engine and speed changes. The book reader's passage loop, highlight,
+  pause and chapter hand-over were also exercised through the online voice against a server that answers
+  every request with a beep. The system-voice smoke test checks closing the reader during speech.
   The Android 13 browser imported TTF and OTF files from the system picker. Local pages displayed both,
   as well as a system font found by name and a typed 123% text size. The reader selected a system CJK
   collection and kept its font and character offset after reopening a local TXT. Importing files through

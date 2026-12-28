@@ -538,6 +538,68 @@ public class ReaderScreenTest {
         assertEquals(2, (int) Ui.get(() -> reader.page.currentIdx()));
     }
 
+    @Test public void speechSplitFollowsSpreadsAndViewportsAndChangingItKeepsSpeechPaused() throws Exception {
+        site.longChapter = 1;
+        open(book(), 0);
+        assertTrue(settled(15000));
+        boolean oldTwo = ReaderPrefs.twoPage;
+        int oldSplit = ReaderPrefs.ttsSplit;
+        try {
+            Ui.get(() -> {
+                PageView p = reader.page;
+                ReaderPrefs.mode = PageView.NONE;
+                ReaderPrefs.twoPage = true;
+                reader.changed();
+                int w = p.getWidth(), h = p.getHeight();
+                p.layout(0, 0, 720, 1280);
+                assertEquals(p.currentLayout().pageOffset(1), p.speechPageEnd(0, 0));
+                p.layout(0, 0, 1920, 1080);
+                assertEquals(p.currentLayout().pageOffset(2), p.speechPageEnd(0, 0));
+                assertEquals(-1, p.speechPageEnd(1, 0));
+                p.layout(0, 0, w, h);
+                ReaderPrefs.mode = PageView.SCROLL;
+                reader.changed();
+                int end = p.speechPageEnd(0, 0);
+                assertTrue(end > 0 && p.speechPageEnd(0, end) > end);
+                p.reveal(0, end, true);
+                assertEquals(end, p.currentOffset());
+                reader.onCenterTap();
+                reader.findViewById(R.id.btnSpeak).performClick();
+                Speaker.current.pause();
+                return true;
+            });
+            int[] options = {R.string.rd_split_sentence, R.string.rd_split_comma,
+                    R.string.rd_split_paragraph, R.string.rd_split_page};
+            for (int i = 0; i < options.length; i++) {
+                Ui.tapText(reader.getString(options[i]));
+                final int mode = i;
+                assertTrue(Ui.waitFor(2000, () -> ReaderPrefs.ttsSplit == mode && Speaker.current.paused()));
+                assertEquals(mode, App.prefs().getInt("r_tts_split", -1));
+            }
+        } finally {
+            Ui.main(() -> {
+                ReaderPrefs.twoPage = oldTwo;
+                ReaderPrefs.ttsSplit = oldSplit;
+                ReaderPrefs.save();
+            });
+        }
+    }
+
+    @Test public void nextRedirectToKnownContentsShowsTheEndPageAndStopsThere() throws Exception {
+        long id = Library.openFromChapter(PageFetcher.fetch(site.url("/bounce/1.html"), null, true))[0];
+        Library.setShelf(id, true);
+        assertEquals(2, Db.book(id).chapterCount);
+        site.resetHits();
+        open(id, 1);
+        assertTrue(Ui.waitFor(10000, () -> reader.page.isError() && Db.book(id).chapterCount == 1));
+        assertEquals(1, (int) Ui.get(() -> reader.page.currentIdx()));
+        Ui.main(() -> reader.onEdge(true));
+        Ui.sleep(400);
+        assertEquals(1, site.hits("/bounce/2.html"));
+        assertEquals(1, site.totalHits());
+        assertEquals(0, Db.book(id).curIdx);
+    }
+
     @Test(timeout = 300000)
     public void endOfBookAndSavedPlace() throws Exception {
         // The chapter in which we save a page turn must span multiple pages even in wide landscape.

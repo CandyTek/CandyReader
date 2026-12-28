@@ -43,6 +43,8 @@ public final class PageResult {
         public boolean nextInChapter;
         /** The page has a "next" control whose target is another site (an ad swapped in): fetch again for the real link. */
         public boolean nextHijacked;
+        /** The next control explicitly returns to this book's contents. No scripted probe is needed. */
+        public boolean nextIsToc;
         /** The text is the site's own error or "still loading" message, not a chapter (see {@link ErrorPage}). */
         public boolean errorPage;
         /** Weighted length of text (see Texts.wlen). */

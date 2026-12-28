@@ -4,7 +4,6 @@ import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -30,6 +29,7 @@ final class ToolsPanel {
     private final Dialog dialog;
     private final LinearLayout header, grid;
     private final ScrollView scroll;
+    private ToolsPager pager;
     private final TextView hint;
     private final boolean paged = !"expanded".equals(App.prefs().getString("tools_layout", "paged"));
     private boolean editing;
@@ -70,27 +70,7 @@ final class ToolsPanel {
         panel.addView(hint);
         grid = new LinearLayout(activity);
         grid.setOrientation(LinearLayout.VERTICAL);
-        scroll = new ScrollView(activity) {
-            private float startX, startY;
-
-            @Override public boolean dispatchTouchEvent(MotionEvent e) {
-                if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                    startX = e.getX();
-                    startY = e.getY();
-                } else if (paged && !editing && e.getActionMasked() == MotionEvent.ACTION_UP) {
-                    float dx = e.getX() - startX;
-                    if (Math.abs(dx) > App.dp(40) && Math.abs(dx) > 2 * Math.abs(e.getY() - startY)) {
-                        MotionEvent cancel = MotionEvent.obtain(e);
-                        cancel.setAction(MotionEvent.ACTION_CANCEL);
-                        super.dispatchTouchEvent(cancel);
-                        cancel.recycle();
-                        turn(dx < 0 ? 1 : -1);
-                        return true;
-                    }
-                }
-                return super.dispatchTouchEvent(e);
-            }
-        };
+        scroll = new ScrollView(activity);
         scroll.addView(grid);
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
 
@@ -121,14 +101,6 @@ final class ToolsPanel {
         return (items.size() + PAGE_SIZE - 1) / PAGE_SIZE;
     }
 
-    private void turn(int delta) {
-        int next = page + delta;
-        if (next < 0 || next >= pages()) return;
-        page = next;
-        scroll.scrollTo(0, 0);
-        render();
-    }
-
     private void toggleEditor() {
         if (editing) {
             List<String> order = new ArrayList<>();
@@ -142,6 +114,11 @@ final class ToolsPanel {
     }
 
     private void render() {
+        renderHeader();
+        renderGrid();
+    }
+
+    private void renderHeader() {
         header.removeAllViews();
         if (editing) header.addView(button(R.string.save, this::toggleEditor));
         hint.setVisibility(editing ? View.VISIBLE : View.GONE);
@@ -153,19 +130,36 @@ final class ToolsPanel {
             header.addView(count);
             arrow(1);
         }
-        renderGrid();
     }
 
     private void renderGrid() {
         grid.removeAllViews();
-        int start = paged && !editing ? page * PAGE_SIZE : 0;
-        int end = paged && !editing ? start + PAGE_SIZE : items.size();
+        pager = null;
+        if (!paged || editing) {
+            rows(grid, 0, items.size());
+            return;
+        }
+        pager = new ToolsPager(activity, page, current -> {
+            page = current;
+            scroll.scrollTo(0, 0);
+            renderHeader();
+        });
+        for (int start = 0; start < items.size(); start += PAGE_SIZE) {
+            LinearLayout sheet = new LinearLayout(activity);
+            sheet.setOrientation(LinearLayout.VERTICAL);
+            rows(sheet, start, start + PAGE_SIZE);
+            pager.addView(sheet, -1, -2);
+        }
+        grid.addView(pager, -1, -2);
+    }
+
+    private void rows(LinearLayout parent, int start, int end) {
         for (int first = start; first < end; first += COLUMNS) {
             LinearLayout row = new LinearLayout(activity);
             row.setBaselineAligned(false);
             row.setWeightSum(COLUMNS);
             row.setMinimumHeight(App.dp(72));
-            grid.addView(row);
+            parent.addView(row);
             for (int i = first; i < Math.min(first + COLUMNS, items.size()); i++) {
                 row.addView(tile(i), new LinearLayout.LayoutParams(0, -2, 1));
             }
@@ -256,7 +250,7 @@ final class ToolsPanel {
 
     private void arrow(int delta) {
         ImageButton b = iconButton(delta < 0 ? R.drawable.ic_back : R.drawable.ic_forward,
-                delta < 0 ? R.string.rd_zone_prev : R.string.rd_zone_next, () -> turn(delta));
+                delta < 0 ? R.string.rd_zone_prev : R.string.rd_zone_next, () -> pager.turn(delta));
         b.setEnabled(page + delta >= 0 && page + delta < pages());
         b.setAlpha(b.isEnabled() ? 1f : 0.3f);
         header.addView(b);

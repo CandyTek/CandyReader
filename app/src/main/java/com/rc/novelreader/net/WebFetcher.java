@@ -60,7 +60,7 @@ public final class WebFetcher {
     public interface Progress { void update(int percent); }
 
     public static String[] renderBook(String url, Progress progress) throws IOException {
-        return fetch(url, null, 25000, null, progress);
+        return fetch(url, null, 25000, null, progress, null);
     }
 
     /**
@@ -70,11 +70,11 @@ public final class WebFetcher {
      * Must not be called on the main thread.
      */
     public static String[] fetch(final String url, final String referer, final long timeoutMs, NextProbe probe) throws IOException {
-        return fetch(url, referer, timeoutMs, probe, null);
+        return fetch(url, referer, timeoutMs, probe, null, null);
     }
 
-    private static String[] fetch(final String url, final String referer, final long timeoutMs,
-                                  NextProbe probe, Progress progress) throws IOException {
+    static String[] fetch(final String url, final String referer, final long timeoutMs,
+                          NextProbe probe, Progress progress, String contentsKey) throws IOException {
         if (Looper.myLooper() == Looper.getMainLooper()) throw new IllegalStateException("main thread");
         synchronized (LOCK) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
@@ -183,8 +183,21 @@ public final class WebFetcher {
                         @Override
                         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                             String u = request.getUrl().toString();
+                            if (request.isForMainFrame() && returnsToContents(u)) return true;
                             // background fetches never leave the site (ad redirects) or open other apps
                             return !u.startsWith("http") || (request.isForMainFrame() && !Urls.sameSite(u, url));
+                        }
+
+                        @Override
+                        public boolean shouldOverrideUrlLoading(WebView view, String u) {
+                            return returnsToContents(u) || super.shouldOverrideUrlLoading(view, u);
+                        }
+
+                        private boolean returnsToContents(String target) {
+                            if (contentsKey == null || !contentsKey.equals(Urls.normalize(target))) return false;
+                            nav.contents = target;
+                            done.countDown();
+                            return true;
                         }
                     });
                     Map<String, String> headers = new HashMap<>();
@@ -208,8 +221,9 @@ public final class WebFetcher {
                 Thread.currentThread().interrupt();
             }
             try {
+                if (nav.contents != null && out[1] == null) throw new Http.ToContents();
                 if (probe != null && out[1] != null && !out[1].isEmpty() && probe.wanted(out[0], out[1])) {
-                    out[2] = scrollForNext(out[0] == null ? url : out[0], probe);
+                    out[2] = scrollForNext(out[0] == null ? url : out[0], probe, nav);
                 }
             } finally {
                 App.MAIN.post(() -> {
@@ -228,6 +242,8 @@ public final class WebFetcher {
 
     /** What the callbacks saw of the main document while it loaded. */
     private static final class Nav {
+        /** A redirect before capture ends the book. After capture it ends just the search for a successor. */
+        volatile String contents;
         /** Error status of the last main-frame answer, 0 when none. */
         int status;
         /** Why the last main-frame load failed (no answer at all), or null. */
@@ -292,13 +308,14 @@ public final class WebFetcher {
      * (readers that append the next chapter when the reader reaches the bottom and move the address bar on).
      * Returns the address the page moves to (same site only), or null when nothing happens.
      */
-    private static String scrollForNext(String startUrl, NextProbe probe) throws IOException {
+    private static String scrollForNext(String startUrl, NextProbe probe, Nav nav) throws IOException {
         final long deadline = SystemClock.uptimeMillis() + 9000;
         String startKey = Urls.normalize(startUrl);
         long clickedAt = 0;
         String inspectedLink = null;
         boolean clickedControl = false;
         while (SystemClock.uptimeMillis() < deadline) {
+            if (nav.contents != null) return nav.contents;
             String at = evaluate("location.href");
             if (!Urls.sameSite(at, startUrl)) throw new FetchError(FetchError.OFFSITE, 0, Urls.host(at));
             if (!Urls.normalize(at).equals(startKey)) return at;
@@ -324,6 +341,7 @@ public final class WebFetcher {
             }
         }
         // Scrolling can reveal a link without navigating. Inspect the same loaded document again.
+        if (nav.contents != null) return nav.contents;
         String[] part = snapshot(startUrl);
         if (!Urls.normalize(part[1]).equals(startKey)) return part[1];
         if (probe.wanted(part[1], part[2]) && clickedControl)

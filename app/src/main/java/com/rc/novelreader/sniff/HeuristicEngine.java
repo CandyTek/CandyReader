@@ -128,7 +128,7 @@ public final class HeuristicEngine {
             }
             if (!nav.nextInChapter) nav.nextInChapter = Urls.zeroBasedContinuation(url, nav.next, chapterTitle);
             serialDirectory(content, chapterTitle, url, nav);
-            if (nav.next == null && !nav.nextOffsite && toc != null) {
+            if (nav.next == null && !nav.nextOffsite && !nav.nextIsToc && toc != null) {
                 for (int i = 0; i + 1 < toc.links.size(); i++) {
                     Link here = toc.links.get(i), following = toc.links.get(i + 1);
                     if (Urls.normalize(here.url).equals(Urls.normalize(url))
@@ -167,7 +167,8 @@ public final class HeuristicEngine {
                 c.nextUrl = nav.next;
                 c.prevUrl = nav.prev;
                 c.nextInChapter = nav.nextInChapter;
-                c.nextHijacked = nav.next == null && nav.nextOffsite;
+                c.nextIsToc = nav.nextIsToc;
+                c.nextHijacked = nav.next == null && nav.nextOffsite && !nav.nextIsToc;
                 c.tocUrl = nav.toc;
                 String detail = Urls.resolve(url, meta.get("og:novel:book_url"));
                 c.detailUrl = Urls.sameSite(url, detail) ? detail : nav.detail;
@@ -360,7 +361,7 @@ public final class HeuristicEngine {
         }
         if (last < first || !installments.containsKey(last + 1)) return;
         content.raw = story;
-        if (nav.next == null && !nav.nextOffsite) {
+        if (nav.next == null && !nav.nextOffsite && !nav.nextIsToc) {
             nav.next = installments.get(last + 1);
             nav.hasNext = nav.hasChapterNav = true;
         }
@@ -611,7 +612,7 @@ public final class HeuristicEngine {
         String rawNext, rawPrevPage, nextPage;
         boolean nextInChapter, hasNext, hasPrev, hasChapterNav, hasPageNav, tocFromLink, tocGuessed, byRule;
         /** A next control exists but points at another site (ad hijack): the real link is unknown. */
-        boolean nextOffsite;
+        boolean nextOffsite, nextIsToc;
     }
 
     /** Normalised link label: letters and digits only, lower-case, CJK without spaces. */
@@ -849,7 +850,8 @@ public final class HeuristicEngine {
         }
         if (n.next != null) {
             String k = Urls.normalize(n.next);
-            if (k.equals(curKey) || k.equals(tocKey)) n.next = null;
+            n.nextIsToc = k.equals(tocKey);
+            if (k.equals(curKey) || n.nextIsToc) n.next = null;
         }
         if (n.prev != null) {
             String k = Urls.normalize(n.prev);

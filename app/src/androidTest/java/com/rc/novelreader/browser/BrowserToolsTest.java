@@ -24,6 +24,52 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class BrowserToolsTest {
+    @Test public void pagedToolsFollowTheFingerThenSettleOrCancelWithoutClicking() {
+        int[] selected = {0}, taps = {0};
+        ToolsPager pager = Ui.get(() -> {
+            android.widget.FrameLayout parent = new android.widget.FrameLayout(App.I);
+            ToolsPager pages = new ToolsPager(App.I, 0, page -> selected[0] = page);
+            parent.addView(pages, 1000, 400);
+            for (int i = 0; i < 3; i++) {
+                View tile = new View(App.I);
+                tile.setOnClickListener(v -> taps[0]++);
+                pages.addView(tile);
+            }
+            parent.measure(View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY));
+            parent.layout(0, 0, 1000, 400);
+            long t = SystemClock.uptimeMillis();
+            touch(pages, t, 0, MotionEvent.ACTION_DOWN, 800);
+            touch(pages, t, 100, MotionEvent.ACTION_MOVE, 400);
+            assertEquals(-400f, pages.getChildAt(0).getTranslationX(), 1f);
+            assertEquals(600f, pages.getChildAt(1).getTranslationX(), 1f);
+            assertEquals(View.VISIBLE, pages.getChildAt(1).getVisibility());
+            assertEquals(0, selected[0]);
+            touch(pages, t, 200, MotionEvent.ACTION_UP, 150);
+            return pages;
+        });
+        assertTrue(Ui.waitFor(2000, () -> pager.getChildAt(1).getTranslationX() == 0));
+        assertEquals(1, selected[0]);
+        Ui.main(() -> {
+            long t = SystemClock.uptimeMillis();
+            touch(pager, t, 0, MotionEvent.ACTION_DOWN, 200);
+            touch(pager, t, 160, MotionEvent.ACTION_MOVE, 650);
+            touch(pager, t, 170, MotionEvent.ACTION_CANCEL, 650);
+        });
+        assertTrue(Ui.waitFor(2000, () -> pager.getChildAt(1).getTranslationX() == 0));
+        assertEquals(1, selected[0]);
+        assertEquals(0, taps[0]);
+        Ui.main(() -> pager.turn(-1));
+        assertTrue(Ui.waitFor(2000, () -> pager.getChildAt(0).getTranslationX() == 0));
+        assertEquals(0, selected[0]);
+    }
+
+    private static void touch(View view, long t, int elapsed, int action, int x) {
+        MotionEvent event = MotionEvent.obtain(t, t + elapsed, action, x, 180, 0);
+        view.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
     @Test public void scriptsRunIndependentlyAndReturnPageResults() throws Exception {
         try (MiniSite site = new MiniSite()) {
             UserScripts.Script invalid = new UserScripts.Script(), valid = new UserScripts.Script();

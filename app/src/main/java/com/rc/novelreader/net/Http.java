@@ -35,7 +35,12 @@ public final class Http {
     private static final Pattern CHARSET = Pattern.compile("charset\\s*=\\s*[\"']?\\s*([\\w\\-]+)", Pattern.CASE_INSENSITIVE);
 
     public static Resp get(String url, String referer) throws IOException {
-        Object[] r = fetch(url, referer, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+        return get(url, referer, null);
+    }
+
+    static Resp get(String url, String referer, String contentsKey) throws IOException {
+        Object[] r = fetch(url, referer, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                false, contentsKey);
         Resp resp = new Resp();
         resp.code = (Integer) r[0];
         resp.url = (String) r[1];
@@ -44,19 +49,17 @@ public final class Http {
     }
 
     public static byte[] getBytes(String url, String referer) throws IOException {
-        Object[] r = fetch(url, referer, "image/avif,image/webp,image/*,*/*;q=0.8");
+        Object[] r = fetch(url, referer, "image/avif,image/webp,image/*,*/*;q=0.8", false, null);
         if ((Integer) r[0] >= 400) throw new IOException("HTTP " + r[0]);
         return (byte[]) r[2];
     }
 
-    /** @return {status, final url, body bytes, content-type}. Redirects are followed by hand so cookies and scheme changes work. */
-    private static Object[] fetch(String url, String referer, String accept) throws IOException {
-        return fetch(url, referer, accept, false);
-    }
+    /** A site's next-chapter endpoint sent the reader back to the saved contents. */
+    public static final class ToContents extends IOException {}
 
     /** Subscriptions must be complete before they can replace a working rule set. */
     public static String filterList(String url) throws IOException {
-        Object[] r = fetch(url, null, "text/plain,*/*;q=0.1", true);
+        Object[] r = fetch(url, null, "text/plain,*/*;q=0.1", true, null);
         int status = (Integer) r[0];
         if (status != 200) throw new IOException("HTTP " + status);
         String mime = (String) r[3];
@@ -64,7 +67,8 @@ public final class Http {
         return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap((byte[]) r[2])).toString();
     }
 
-    private static Object[] fetch(String url, String referer, String accept, boolean list) throws IOException {
+    /** @return {status, final url, body bytes, content-type}. Follow redirects manually for cookies and scheme changes. */
+    private static Object[] fetch(String url, String referer, String accept, boolean list, String contentsKey) throws IOException {
         CookieManager cookies = list ? null : cookieManager();
         final String asked = url;
         for (int hop = 0; hop < 8; hop++) {
@@ -92,6 +96,7 @@ public final class Http {
                     if (loc == null) throw new IOException("HTTP " + code + " without Location");
                     referer = url;
                     url = new URL(new URL(url), loc).toString();
+                    if (contentsKey != null && contentsKey.equals(Urls.normalize(url))) throw new ToContents();
                     continue;
                 }
                 InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();

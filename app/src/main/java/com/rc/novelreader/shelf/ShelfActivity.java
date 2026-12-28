@@ -687,6 +687,8 @@ public class ShelfActivity extends Activity implements Events.Listener, BookImpo
         android.view.SubMenu imports = menu.addSubMenu(R.string.sh_import);
         menuIcon(imports.getItem(), R.drawable.ic_add);
         importItems(imports);
+        menuItem(menu, R.string.sh_import_folder, R.drawable.ic_folder,
+                () -> startActivityForResult(new Intent(this, FolderActivity.class), REQ_SCAN));
         menuItem(menu, R.string.sh_scan_books, R.drawable.ic_search,
                 () -> startActivityForResult(new Intent(this, BookScanActivity.class), REQ_SCAN));
         menuItem(menu, R.string.rt_stats, R.drawable.ic_chart, this::showStats);

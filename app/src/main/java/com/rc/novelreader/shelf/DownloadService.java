@@ -22,6 +22,7 @@ import com.rc.novelreader.data.Library;
 import com.rc.novelreader.data.PrivateFolder;
 
 import com.rc.novelreader.net.FetchError;
+import com.rc.novelreader.net.Http;
 import com.rc.novelreader.net.RequestPace;
 
 import java.io.IOException;
@@ -349,6 +350,9 @@ public class DownloadService extends Service implements SharedPreferences.OnShar
                 }
                 index++;
             }
+        } catch (Http.ToContents endOfBook) {
+            job.total = job.done.get();
+            job.result = getString(R.string.cache_reached_end, index);
         } catch (IOException e) {
             // The text can already be on disk when only the search for its successor failed.
             if (pendingText != null) {

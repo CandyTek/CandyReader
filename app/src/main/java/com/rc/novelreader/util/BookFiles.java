@@ -83,7 +83,24 @@ public final class BookFiles {
         boolean keepGoing(int found);
     }
 
+    /** A recorded path may be stale or have become a symbolic link since it was selected. */
+    public static boolean sharedFolder(List<File> volumes, File dir) {
+        try {
+            if (!dir.equals(dir.getCanonicalFile()) || !dir.isDirectory() || !dir.canRead()) return false;
+            for (File volume : volumes) {
+                if (volume == null) continue;
+                File root = volume.getCanonicalFile();
+                if (dir.equals(root) || dir.getPath().startsWith(root.getPath() + File.separator)) return true;
+            }
+        } catch (IOException | SecurityException ignored) {}
+        return false;
+    }
+
     public static List<Entry> find(List<File> volumes, Progress progress) {
+        return find(volumes, true, progress);
+    }
+
+    public static List<Entry> find(List<File> volumes, boolean recursive, Progress progress) {
         List<Entry> found = new ArrayList<>();
         Set<File> visited = new HashSet<>();
         ArrayDeque<File> dirs = new ArrayDeque<>();
@@ -112,7 +129,7 @@ public final class BookFiles {
                     if (file.isDirectory()) {
                         if (dir.getName().equalsIgnoreCase("Android")
                                 && (name.equals("data") || name.equals("obb"))) continue;
-                        if (file.getCanonicalFile().equals(file)) dirs.add(file);
+                        if (recursive && file.getCanonicalFile().equals(file)) dirs.add(file);
                     } else {
                         Format type = format(name);
                         if (type == null || name.startsWith(".trashed-") || name.startsWith(".pending-")

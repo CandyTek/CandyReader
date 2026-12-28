@@ -45,6 +45,18 @@ public class CacheNavigationTest {
         return null;
     }
 
+    @Test public void redirectToSavedContentsCompletesWithoutFetchingTheDirectory() throws Exception {
+        Library.deleteBook(book);
+        book = Library.openFromChapter(PageFetcher.fetch(site.url("/bounce/1.html"), null, true))[0];
+        site.resetHits();
+        DownloadService.Job job = cache(-1);
+        assertEquals(job.result, 0, job.failed.get());
+        assertEquals(queue.getString(R.string.cache_reached_end, 1), job.result);
+        assertEquals(1, Db.book(book).chapterCount);
+        assertEquals(1, site.hits("/bounce/2.html"));
+        assertEquals(1, site.totalHits());
+    }
+
     @Test public void wholeBookFollowsControlsAndLinksRevealedByScrolling() {
         DownloadService.Job job = cache(-1);
         assertEquals(job.result, 0, job.failed.get());

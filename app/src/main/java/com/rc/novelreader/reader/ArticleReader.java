@@ -308,6 +308,7 @@ public final class ArticleReader extends Dialog implements PageView.Host, Speake
     }
     @Override public void onSpeakError(int reason) {
         App.toast(activity.getString(reason == Speaker.NO_ENGINE ? R.string.rd_tts_no_engine
+                : reason == Speaker.STALLED ? R.string.rd_tts_stalled
                 : reason == Speaker.ONLINE_FAILED ? R.string.rt_voice_stopped : R.string.rd_tts_no_voice));
     }
 

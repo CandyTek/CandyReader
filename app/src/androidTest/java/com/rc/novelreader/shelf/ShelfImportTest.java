@@ -217,6 +217,29 @@ public class ShelfImportTest {
         }
     }
 
+    @Test public void folderPickerOpensFromShelfAndFilterStartsAtTheSearchField() throws Exception {
+        assertTrue(Ui.get(() -> {
+            int[] search = new int[2], chip = new int[2];
+            ((android.view.View) shelf.findViewById(R.id.search).getParent()).getLocationOnScreen(search);
+            shelf.findViewById(R.id.filterFolder).getLocationOnScreen(chip);
+            return search[0] == chip[0];
+        }));
+        Instrumentation.ActivityMonitor monitor = SuiteRunner.I.addMonitor(FolderActivity.class.getName(), null, false);
+        FolderActivity picker = null;
+        try {
+            Ui.main(() -> shelf.findViewById(R.id.btnMenu).performClick());
+            tap(R.string.sh_import_folder);
+            picker = (FolderActivity) monitor.waitForActivityWithTimeout(5000);
+            assertNotNull(picker);
+            assertNotNull(picker.findViewById(R.id.folderList));
+            assertNotNull(picker.findViewById(R.id.folderRecursive));
+            assertTrue(Db.books(null, null).isEmpty());
+        } finally {
+            Ui.finish(picker);
+            SuiteRunner.I.removeMonitor(monitor);
+        }
+    }
+
     @Test public void storageScanHasItsOwnScreenAndCanFallBackToTheSystemPicker() throws Exception {
         IntentFilter filter = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
         filter.addCategory(Intent.CATEGORY_OPENABLE);

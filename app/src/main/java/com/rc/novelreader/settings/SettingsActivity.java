@@ -1,9 +1,16 @@
 package com.rc.novelreader.settings;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.preference.ListPreference;
 import android.preference.Preference;
 import android.preference.PreferenceFragment;
@@ -29,6 +36,7 @@ import com.rc.novelreader.browser.WebFont;
 import com.rc.novelreader.browser.WebTextSize;
 import com.rc.novelreader.data.FontFiles;
 import com.rc.novelreader.data.RuleStore;
+import com.rc.novelreader.reader.SpeakService;
 import com.rc.novelreader.shelf.BookOpening;
 import com.rc.novelreader.shelf.DownloadService;
 
@@ -76,6 +84,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
 
     public static class Prefs extends PreferenceFragment {
         private static final int PICK_WEB_FONT = 1;
+        private static final int NOTIFICATIONS = 2;
         private static final String PROJECT = "https://github.com/CandyTek/CandyReader";
         private static final java.util.concurrent.ExecutorService FILTER_CHANGES =
                 java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -136,6 +145,13 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
 
         @Override public boolean onPreferenceTreeClick(PreferenceScreen screen, Preference preference) {
             switch (preference.getKey()) {
+                case "speech_notifications": openNotifications(); break;
+                case "speech_battery": openSettings(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); break;
+                case "speech_app": openSettings(appInfo(getActivity().getPackageName())); break;
+                case "speech_engine":
+                    String engine = Settings.Secure.getString(getActivity().getContentResolver(), Settings.Secure.TTS_DEFAULT_SYNTH);
+                    openSettings(engine == null || engine.isEmpty() ? new Intent("com.android.settings.TTS_SETTINGS") : appInfo(engine));
+                    break;
                 case "web_font": fontDialog(); break;
                 case "text_zoom":
                     WebTextSize.show(getActivity(), zoom ->
@@ -186,6 +202,62 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
 
         private String shelfSummary(int chars) {
             return chars == 0 ? getString(R.string.rd_off) : getString(R.string.reader_auto_shelf_value, chars);
+        }
+
+        private Intent appInfo(String pkg) {
+            return new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg));
+        }
+
+        private void openSettings(Intent intent) {
+            try {
+                startActivity(intent);
+            } catch (RuntimeException missing) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_SETTINGS));
+                } catch (RuntimeException ignored) {
+                    App.toast(getString(R.string.no_app_found));
+                }
+            }
+        }
+
+        private void openNotifications() {
+            Activity a = getActivity();
+            if (Build.VERSION.SDK_INT >= 33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED && (!App.prefs().getBoolean("speech_notifications_asked", false)
+                    || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+                App.prefs().edit().putBoolean("speech_notifications_asked", true).apply();
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATIONS);
+                return;
+            }
+            if (Build.VERSION.SDK_INT < 26) {
+                openSettings(appInfo(a.getPackageName()));
+                return;
+            }
+            NotificationManager manager = a.getSystemService(NotificationManager.class);
+            Intent intent = manager.areNotificationsEnabled() && manager.getNotificationChannel(SpeakService.CHANNEL) != null
+                    ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, SpeakService.CHANNEL)
+                    : new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            openSettings(intent.putExtra(Settings.EXTRA_APP_PACKAGE, a.getPackageName()));
+        }
+
+        @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] grants) {
+            super.onRequestPermissionsResult(request, permissions, grants);
+            if (request == NOTIFICATIONS && isAdded()) bind();
+        }
+
+        private void bindSpeechPermissions() {
+            Activity a = getActivity();
+            NotificationManager manager = a.getSystemService(NotificationManager.class);
+            boolean allowed = Build.VERSION.SDK_INT < 24 || manager.areNotificationsEnabled();
+            if (Build.VERSION.SDK_INT >= 26 && allowed) {
+                NotificationChannel channel = manager.getNotificationChannel(SpeakService.CHANNEL);
+                allowed = channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
+            }
+            findPreference("speech_notifications").setSummary(allowed ? R.string.speech_notifications_on
+                    : R.string.speech_notifications_off);
+            boolean exempt = a.getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(a.getPackageName());
+            findPreference("speech_battery").setSummary(exempt ? getString(R.string.speech_battery_on)
+                    : getString(R.string.speech_battery_off, getString(R.string.app_name)));
         }
 
         private void bindPositiveNumber(String key, String defaultValue) {
@@ -246,6 +318,7 @@ public class SettingsActivity extends Activity implements PreferenceFragment.OnP
         private void bind() {
             if (getArguments() == null) return;
             switch (getPreferenceScreen().getKey()) {
+                case "speech_settings": bindSpeechPermissions(); break;
                 case "about_settings":
                     findPreference("switch_edition").setSummary(Updater.installed(getActivity()));
                     break;

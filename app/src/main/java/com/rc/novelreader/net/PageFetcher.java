@@ -166,6 +166,11 @@ public final class PageFetcher {
     /** When explicitly revisiting the tail, check for a scripted link even on usually static sites. */
     public static PageResult fetch(String url, String referer, boolean wantChapter, boolean needNext, Early early,
                                    boolean verifyTail) throws IOException {
+        return fetch(url, referer, wantChapter, needNext, early, verifyTail, null);
+    }
+
+    public static PageResult fetch(String url, String referer, boolean wantChapter, boolean needNext, Early early,
+                                   boolean verifyTail, String contentsKey) throws IOException {
         PageResult best = offered(url);
         if (good(best, wantChapter) && !(wantChapter && (best.chapter.nextHijacked || (needNext && lacksNext(best))))) return best;
         best = null;
@@ -181,10 +186,12 @@ public final class PageFetcher {
                 }
             }
             try {
-                PageResult r = fetchOnce(url, referer, wantChapter, needNext, attempt, early, verifyTail);
+                PageResult r = fetchOnce(url, referer, wantChapter, needNext, attempt, early, verifyTail, contentsKey);
                 boolean hijackedNext = wantChapter && r.chapter != null && r.chapter.nextHijacked;
                 if (best == null || !hijackedNext || quality(r, wantChapter) > quality(best, wantChapter)) best = r;
                 if (!hijackedNext) return r;
+            } catch (Http.ToContents end) {
+                throw end;
             } catch (Hijacked e) {
                 error = e;
             } catch (IOException e) {
@@ -197,10 +204,12 @@ public final class PageFetcher {
     }
 
     private static boolean lacksNext(PageResult r) {
-        return r != null && r.chapter != null && r.chapter.nextUrl == null && !r.chapter.nextHijacked;
+        return r != null && r.chapter != null && r.chapter.nextUrl == null
+                && !r.chapter.nextHijacked && !r.chapter.nextIsToc;
     }
 
-    private static PageResult fetchOnce(final String url, String referer, final boolean wantChapter, boolean needNext, final int attempt, final Early early, boolean verifyTail) throws IOException {
+    private static PageResult fetchOnce(final String url, String referer, final boolean wantChapter, boolean needNext,
+                                        final int attempt, final Early early, boolean verifyTail, String contentsKey) throws IOException {
         boolean lastTry = attempt == TRIES - 1;
         String host = Urls.host(url);
         PageResult best = null;
@@ -212,7 +221,7 @@ public final class PageFetcher {
         if (!noted("r", host)) {
             if (attempt == 0) stage(Watcher.CONNECT, attempt);
             try {
-                Http.Resp resp = Http.get(url, referer);
+                Http.Resp resp = Http.get(url, referer, contentsKey);
                 if (!Urls.sameSite(resp.url, url)) {
                     error = new Hijacked(Urls.host(resp.url));
                     if (!lastTry) throw error; // ask again
@@ -240,6 +249,8 @@ public final class PageFetcher {
                         }
                     }
                 }
+            } catch (Http.ToContents end) {
+                throw end;
             } catch (Hijacked e) {
                 throw e;
             } catch (Http.OffSite e) {
@@ -267,6 +278,8 @@ public final class PageFetcher {
         RequestPace.beforeRequest();
         String[] page = WebFetcher.fetch(url, referer, 25000, !(needNext && wantChapter) ? null : (at, html) -> {
             if (!Urls.sameSite(at == null ? url : at, url)) return false;
+            if (seen[0] == null && contentsKey != null && contentsKey.equals(Urls.normalize(at)))
+                throw new Http.ToContents();
             PageResult snapshot = App.SNIFFER.analyze(at == null ? url : at, html);
             if (seen[0] != null) {
                 // Keep the requested chapter's text. A button can replace the document in place.
@@ -277,6 +290,7 @@ public final class PageFetcher {
                 seen[0].chapter.nextUrl = snapshot.chapter.nextUrl;
                 seen[0].chapter.nextInChapter = snapshot.chapter.nextInChapter;
                 seen[0].chapter.nextHijacked = snapshot.chapter.nextHijacked;
+                seen[0].chapter.nextIsToc = snapshot.chapter.nextIsToc;
                 return lacksNext(seen[0]);
             }
             seen[0] = snapshot;
@@ -285,7 +299,7 @@ public final class PageFetcher {
             if (early != null) early.onChapter(seen[0]);
             stage(Watcher.FIND_NEXT, attempt);
             return true;
-        });
+        }, null, contentsKey);
         if (page != null && page[3] != null && page[1] == null) {
             // the engine could not load the address at all: its own "not available" page is not content
             if (error == null) error = new IOException(page[3]);
@@ -295,6 +309,8 @@ public final class PageFetcher {
         if (page != null) {
             try {
                 String at = page[0] == null ? url : page[0];
+                if (seen[0] == null && contentsKey != null && contentsKey.equals(Urls.normalize(at)))
+                    throw new Http.ToContents();
                 PageResult rendered = !Urls.sameSite(at, url) ? null : seen[0] != null ? seen[0] : App.SNIFFER.analyze(at, page[1]);
                 int status = page[3] == null ? 0 : Integer.parseInt(page[3]);
                 // An error status usually comes with an error page, which must never pass for a chapter. Only a page
