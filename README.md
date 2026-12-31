@@ -24,6 +24,12 @@
   <img src="img/night-mode.webp" alt="夜间模式下的同一页" width="30%">
 </p>
 
+<p align="center">
+  <img src="img/bookshelf.webp" alt="书架上的《三国演义》" width="30%">
+  <img src="img/browser.webp" alt="浏览器首页，搜索书名或输入网址" width="30%">&nbsp;
+  <img src="img/browser-tools.webp" alt="浏览器工具，识别小说、拦截广告和保存离线网页" width="30%">&nbsp;
+</p>
+
 ## 一章接一章，少些打扰
 
 轻点地址栏的**书本图标**，过滤广告，重排正文。没有目录也能沿着「下一章」链接继续读。
@@ -34,12 +40,6 @@
 - **读英文原著**　全功能版支持离线英译中，译文在手机上生成，随时能切回原文。
 
 ## 从网页到书架
-
-<p align="center">
-  <img src="img/browser.webp" alt="浏览器首页，搜索书名或输入网址" width="30%">&nbsp;
-  <img src="img/browser-tools.webp" alt="浏览器工具，识别小说、拦截广告和保存离线网页" width="30%">&nbsp;
-  <img src="img/bookshelf.webp" alt="书架上的《三国演义》" width="30%">
-</p>
 
 - **书架追更**　自动保存阅读进度。开启更新检查后，书架会标出有新章节的书。
 - **离线阅读**　出发前选「缓存后 50 章」或「缓存全本」，没信号也能翻页。
