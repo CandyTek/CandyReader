@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 284" width="1000" height="284" role="img" aria-labelledby="title">
+  <title id="title">糖果阅读 · Candy Reader</title>
+  <style>
+    svg {
+      --sky: #e0f1eb; --haze: #fff8e6; --sun: #f7be58; --cloud: #fffef5;
+      --far: #c0dfd2; --mid: #90c4b5; --hill: #599789; --shore: #327669;
+      --water: #d5ece4; --bank: #225950; --ink: #1c5148; --detail: #39786b;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --sky: #102d36; --haze: #486865; --sun: #ffe3a4; --cloud: #718b86;
+        --far: #3d6867; --mid: #2c5557; --hill: #20464a; --shore: #13373d;
+        --water: #386364; --bank: #0c282e; --ink: #f2f7ec; --detail: #b1dace;
+      }
+    }
+  </style>
+  <defs>
+    <clipPath id="frame"><rect width="1000" height="284" rx="24"/></clipPath>
+    <radialGradient id="sky" cx="80%" cy="60%" r="65%">
+      <stop stop-color="var(--haze)"/>
+      <stop offset="1" stop-color="var(--sky)"/>
+    </radialGradient>
+    <linearGradient id="lake" x2="0" y2="1">
+      <stop stop-color="var(--haze)"/>
+      <stop offset="1" stop-color="var(--water)"/>
+    </linearGradient>
+    <path id="pine" d="M0 0l-5 14 3-1-6 12 5-2-8 13 9-2v7h4v-7l9 2-8-13 5 2-6-12 3 1Z"/>
+  </defs>
+
+  <!-- The lake, hills and sailboat from the browser's home_landscape drawable. -->
+  <g clip-path="url(#frame)">
+    <rect width="1000" height="284" fill="url(#sky)"/>
+    <circle cx="802" cy="92" r="47" fill="var(--sun)"/>
+    <path fill="var(--cloud)" opacity=".8" d="M779 105q14-9 38-9 17-17 42-8 19-3 29 9 25 0 39 8Z
+      M491 154q15-7 30-6 19-18 44-7 15-3 21 5 23 1 31 8Z"/>
+    <path fill="var(--far)" d="M0 192l70 14 74-5 41 9 77-5 53 6 68-12 20 3 74-17 32 5 61-20 19 1 55-28 28 7 17-5 32-21 62 25 36-3 61-28 120 16v102H0Z"/>
+    <path fill="var(--mid)" d="M0 191l73 14 61 16 51-7 80 8 124-9 72-15 29 2 74-22 28 6 44-12 37 8 34-13 28 4 74-34 23 3 47-25 18 1 28-13 15 3 60-37v159H0Z"/>
+    <path fill="var(--hill)" d="M0 179l32 11 15-2 69 25 113 13 152 3 65-10 98-13 35-10 41 6 90-8 47-17 29-1 32-14 17 2 40-16 36-3 42-18 16 1 31-19v123H0Z"/>
+    <path fill="url(#lake)" d="M0 216Q503 224 1000 212v72H0Z"/>
+    <path fill="var(--cloud)" opacity=".85" d="M706 224h163l-96 3 57 3h-91l45-3Z
+      M472 247l176-4-77 5Z M734 261l131-3-58 5Z M555 230l116-2-15 3Z M444 268l70-2 50 3Z"/>
+    <g fill="var(--shore)">
+      <path d="M0 189l73 19 37 1 79 15 57 3 71 12 128 8H0Z
+        M734 229l71-16 38-13 26-2 20-12 42-9 69-36v91Z"/>
+      <use href="#pine" transform="translate(925 159) scale(.6)"/>
+      <use href="#pine" transform="translate(936 147) scale(.8)"/>
+      <use href="#pine" transform="translate(965 127)"/>
+    </g>
+    <g fill="var(--bank)">
+      <path d="M0 216l34 7 54 1 53 11 31 1 49 16 90 9 119 23H0Z
+        M789 284l49-15 42-5 32-19 25-4 33-16 30-7v66Z"/>
+      <use href="#pine" transform="translate(960 185) scale(1.2)"/>
+      <use href="#pine" transform="translate(937 207)"/>
+      <use href="#pine" transform="translate(922 221) scale(.7)"/>
+      <use href="#pine" transform="translate(987 152) scale(1.9)"/>
+    </g>
+    <g transform="translate(676 248)">
+      <path fill="var(--bank)" d="M-35-3Q-3 3 33-5L25 4H-24Z M2-52h2V0H2Z"/>
+      <path fill="#fffaf0" d="M0-51Q-22-33-24-7L0-11Z"/>
+      <path fill="#f5b854" d="M7-40v29l19 3Z"/>
+      <path fill="var(--bank)" opacity=".4" d="M-25 9h55l-39 3Z M-10 16h22L4 19Z"/>
+    </g>
+    <path fill="none" stroke="var(--detail)" stroke-width="3" stroke-linecap="round"
+      d="M592 83q15-2 24 8 6-13 24-16 M642 54q9 0 16 7 5-10 17-10 M651 102q10-2 16 5 5-7 14-8"/>
+  </g>
+
+  <!-- Same 66-unit icon viewport and paths as the store icon and ic_launcher_fg. -->
+  <g transform="translate(75 73) scale(1.75)">
+    <rect width="66" height="66" rx="15" fill="#2F6F62"/>
+    <g transform="translate(-21 -21)">
+      <path fill="#FFFFFF" d="M34,34H52c2,0 2,2 2,2v40c0,0 0,-3 -3,-3H34Z"/>
+      <path fill="#D6ECE6" d="M74,34H56c-2,0 -2,2 -2,2v40c0,0 0,-3 3,-3H74Z"/>
+      <path fill="#F2B84B" d="M62,34h7v17l-3.5,-3 -3.5,3Z"/>
+      <path fill="#2F6F62" d="M38,42h10v2H38Z M38,48h10v2H38Z M38,54h10v2H38Z M38,60h7v2H38Z"/>
+    </g>
+  </g>
+  <text x="223" y="139" fill="var(--ink)" font-family="Songti SC, STSong, SimSun, Noto Serif CJK SC, serif"
+    font-size="74" font-weight="bold" letter-spacing="6" lang="zh-CN">糖果阅读</text>
+  <text x="228" y="182" fill="var(--detail)" font-family="Arial, sans-serif"
+    font-size="21" font-weight="bold" letter-spacing="10">CANDY READER</text>
+</svg>

@@ -33,7 +33,7 @@ git push
 ## 发版清单
 
 1. 确定版本名和比上一版更大的 `versionCode`。同一批的包名、签名证书、版本名和版本码必须一致。正式版和测试版共享递增序列。例如 `1.0.3` 用 4，之后的 `1.1.0-beta.1` 用 5，`1.1.0` 用 6。
-2. 在仓库根目录用 PowerShell 构建。全功能版需要项目规定的 NDK、CMake、中文识别模型和翻译模型，见[主项目构建说明](../README.md)。缓存齐全后可加 `-Offline`。
+2. 在仓库根目录用 PowerShell 构建。全功能版需要项目规定的 NDK、CMake、中文识别模型和翻译模型，见[离线英译中](GUIDE.md#可选的离线英译中)和[中文 OCR 构建说明](GUIDE.md#正文中的字符图片与可选-ocr)。缓存齐全后可加 `-Offline`。
 
    ```powershell
    .\tools\build-update-apks.ps1 -Version 1.0.3 -VersionCode 4
