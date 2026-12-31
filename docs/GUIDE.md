@@ -1,4 +1,4 @@
-[← 返回首页](../README.md) · [English](../README_en-us.md)
+[← 返回首页](../README.md) · [English](GUIDE_en-us.md)
 
 # 糖果阅读使用与开发指南
 

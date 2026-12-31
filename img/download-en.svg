@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="274" height="46" viewBox="0 0 274 46" role="img" aria-labelledby="title">
+  <title id="title">Download Lite · Android 6.0+</title>
+  <rect width="274" height="46" rx="23" fill="#2F6F62"/>
+  <path fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+    d="M28 14v12m-5-5 5 5 5-5M20 27v4h16v-4"/>
+  <g fill="white" font-family="system-ui, sans-serif">
+    <text x="45" y="29" font-size="16" font-weight="bold">Download Lite</text>
+    <path stroke="white" opacity=".4" d="M167 15v16"/>
+    <text x="179" y="28" font-size="13">Android 6.0+</text>
+  </g>
+</svg>
